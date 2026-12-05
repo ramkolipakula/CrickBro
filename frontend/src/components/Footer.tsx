@@ -1,72 +1,94 @@
 import { Link } from 'react-router-dom';
+import { useCrickBroStore } from '../store/useCrickBroStore';
+import { StumpToggle } from './StumpToggle';
 
 export function Footer() {
+  const lowPowerMode = useCrickBroStore((s) => s.lowPowerMode);
+  const setLowPowerMode = useCrickBroStore((s) => s.setLowPowerMode);
+  const reducedMotion = useCrickBroStore((s) => s.reducedMotion);
+  const setReducedMotion = useCrickBroStore((s) => s.setReducedMotion);
+
   return (
-    <footer className="border-t border-hairline bg-surface/70 mt-16">
+    <footer className="border-t border-hairline bg-night-pitch/90 mt-16 relative z-10">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 py-10 grid grid-cols-1 md:grid-cols-12 gap-8">
-        <div className="md:col-span-5 space-y-2.5">
-          <div className="font-editorial text-xl text-forest">CrickBro</div>
-          <p className="text-xs text-inkMuted leading-relaxed max-w-sm">
-            An editorial cricket intelligence publication combining live provider scorecards, tactical over analysis, and Cricsheet historical match comparisons.
+        <div className="md:col-span-5 space-y-3">
+          <div className="flex items-baseline gap-2.5">
+            <span className="font-display text-2xl tracking-wider text-floodlight">CRICKBRO</span>
+            <span className="text-xs text-trophy font-medium">Feel Every Ball.</span>
+          </div>
+          <p className="text-xs text-floodlight-muted leading-relaxed max-w-sm">
+            Under the lights, legends are made. Live provider scorecards, tactical over intelligence, and Cricsheet historical replay inside a night-stadium broadcast frame.
           </p>
-          <p className="text-[11px] text-inkMuted leading-relaxed">
-            Disclaimer: Win probabilities, bowling allocation predictions, and key-over projections are statistical estimates derived from observed match state and are not guarantees.
+          <p className="text-[11px] text-floodlight-dim leading-relaxed">
+            Statistical estimates derived from observed match state are tactical projections, never guarantees.
           </p>
         </div>
 
         <div className="md:col-span-3 space-y-2 text-xs">
-          <div className="font-semibold text-ink">Explore</div>
-          <ul className="space-y-1.5 text-inkMuted">
+          <div className="font-medium text-floodlight">Broadcast Scenes</div>
+          <ul className="space-y-1.5 text-floodlight-muted">
             <li>
-              <Link to="/" className="hover:text-forest transition-colors">
-                Home
+              <Link to="/" className="hover:text-floodlight transition-colors">
+                The Tunnel (Home)
               </Link>
             </li>
             <li>
-              <Link to="/matches" className="hover:text-forest transition-colors">
-                Live & Upcoming Matches
+              <Link to="/matches" className="hover:text-floodlight transition-colors">
+                Live & Upcoming Fixtures
               </Link>
             </li>
             <li>
-              <Link to="/intelligence" className="hover:text-forest transition-colors">
-                CrickBro Intelligence
+              <Link to="/intelligence" className="hover:text-floodlight transition-colors">
+                The War Room (Intelligence)
               </Link>
             </li>
             <li>
-              <Link to="/scenarios" className="hover:text-forest transition-colors">
-                Historical Matches
+              <Link to="/scenarios" className="hover:text-floodlight transition-colors">
+                Historical Scenarios
               </Link>
             </li>
           </ul>
         </div>
 
-        <div className="md:col-span-4 space-y-2 text-xs">
-          <div className="font-semibold text-ink">Match Lab & Attribution</div>
-          <ul className="space-y-1.5 text-inkMuted">
+        <div className="md:col-span-4 space-y-3 text-xs">
+          <div className="font-medium text-floodlight">Playback & Attribution</div>
+          <div className="flex flex-wrap items-center gap-2">
+            <StumpToggle
+              checked={lowPowerMode}
+              onToggle={() => setLowPowerMode(!lowPowerMode)}
+              label="Toggle low power mode"
+              activeLabel="Low Power"
+              inactiveLabel="Full FX"
+            />
+            <StumpToggle
+              checked={reducedMotion}
+              onToggle={() => setReducedMotion(!reducedMotion)}
+              label="Toggle reduced motion"
+              activeLabel="Calm Motion"
+              inactiveLabel="Cinema Motion"
+            />
+          </div>
+          <ul className="space-y-1 text-floodlight-muted">
             <li>
-              <Link to="/simulation" className="hover:text-forest transition-colors">
+              <Link to="/simulation" className="hover:text-floodlight transition-colors">
                 Simulation & Custom Match Engine
               </Link>
             </li>
             <li>
-              <Link to="/replay" className="hover:text-forest transition-colors">
+              <Link to="/replay" className="hover:text-floodlight transition-colors">
                 Cricsheet Historical Replay
               </Link>
             </li>
-            <li className="pt-1">
-              Live data integration: <span className="text-ink font-medium">CricketData.org</span> (server-side cached).
-            </li>
-            <li>
-              Historical archive format:{' '}
+            <li className="pt-1 text-floodlight-dim">
+              Live feed: <span className="text-floodlight-muted">CricketData.org</span> · Archive:{' '}
               <a
                 href="https://cricsheet.org/"
                 target="_blank"
                 rel="noreferrer"
-                className="text-forest underline underline-offset-2 hover:text-forestMid"
+                className="text-telemetry underline underline-offset-2 hover:text-floodlight"
               >
                 Cricsheet.org
               </a>
-              .
             </li>
           </ul>
         </div>

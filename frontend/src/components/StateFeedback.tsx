@@ -1,33 +1,35 @@
 import type { ReactNode } from 'react';
-import { AlertCircle, RefreshCw } from 'lucide-react';
-import { AnalystCharacter } from './AnalystCharacter';
+import { RefreshCw } from 'lucide-react';
+import { CricketBallIcon, GroundsmanIcon, UmpireSignalIcon } from './icons/CricketIcons';
 
 export function LoadingSkeleton({
   rows = 3,
-  message = 'Loading match data from CrickBro...',
+  message = 'Scanning floodlights and telemetry...',
 }: {
   rows?: number;
   message?: string;
 }) {
   return (
     <div
-      className="bg-surface border border-hairline rounded-panel p-6 space-y-4 shadow-editorial"
+      className="cb-glass-card rounded-panel p-6 space-y-5"
       aria-live="polite"
     >
-      <div className="flex items-center gap-3 text-sm text-inkMuted">
-        <div className="h-2.5 w-2.5 rounded-full bg-forestMid" aria-hidden="true" />
-        <span>{message}</span>
+      <div className="flex items-center gap-3 text-sm text-floodlight-muted">
+        <span className="inline-flex items-center justify-center w-6 h-6 rounded-full bg-leather/20 text-leather-bright">
+          <CricketBallIcon className="w-4 h-4 cb-seam-spin" aria-hidden="true" />
+        </span>
+        <span className="font-mono text-xs">{message}</span>
       </div>
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
         {Array.from({ length: rows }).map((_, idx) => (
           <div
             key={idx}
-            className="rounded-card border border-hairline bg-paper/70 p-5 space-y-3"
+            className="rounded-card border border-hairline bg-surface-raised/60 p-5 space-y-3"
           >
-            <div className="h-3 w-24 rounded bg-hairline" />
-            <div className="h-4 w-3/4 rounded bg-hairline" />
-            <div className="h-4 w-2/3 rounded bg-hairline" />
-            <div className="h-3 w-1/2 rounded bg-hairline" />
+            <div className="h-3 w-24 rounded bg-floodlight/10" />
+            <div className="h-4 w-3/4 rounded bg-floodlight/10" />
+            <div className="h-4 w-2/3 rounded bg-floodlight/10" />
+            <div className="h-3 w-1/2 rounded bg-floodlight/10" />
           </div>
         ))}
       </div>
@@ -45,17 +47,19 @@ export function EmptyState({
   action?: ReactNode;
 }) {
   return (
-    <div className="bg-surface border border-hairline rounded-panel p-8 sm:p-10 text-center flex flex-col items-center gap-3 shadow-editorial">
-      <AnalystCharacter variant="empty" />
-      <h3 className="font-editorial text-xl text-forest">{title}</h3>
-      <p className="text-sm text-inkMuted max-w-md leading-relaxed">{description}</p>
+    <div className="cb-glass-card rounded-panel p-8 sm:p-10 text-center flex flex-col items-center gap-3">
+      <div className="w-16 h-16 rounded-full bg-surface-raised border border-hairline flex items-center justify-center text-floodlight-muted">
+        <GroundsmanIcon className="w-11 h-11" aria-hidden="true" />
+      </div>
+      <h3 className="font-display text-2xl tracking-wide text-floodlight">{title}</h3>
+      <p className="text-sm text-floodlight-muted max-w-md leading-relaxed">{description}</p>
       {action && <div className="pt-2">{action}</div>}
     </div>
   );
 }
 
 export function ErrorState({
-  title = 'Unable to load match data',
+  title = "DRS Review: Umpire's Call",
   message,
   onRetry,
   action,
@@ -67,14 +71,16 @@ export function ErrorState({
 }) {
   return (
     <div
-      className="bg-cricketRedSoft/60 border border-cricketRed/35 rounded-panel p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
+      className="cb-glass-card rounded-panel border-leather/45 bg-leather-soft/45 p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
       role="alert"
     >
-      <div className="flex items-start gap-3">
-        <AlertCircle className="h-5 w-5 text-cricketRed shrink-0 mt-0.5" aria-hidden="true" />
+      <div className="flex items-start gap-3.5">
+        <div className="w-10 h-10 rounded-control bg-leather/20 border border-leather/40 flex items-center justify-center text-leather-bright shrink-0">
+          <UmpireSignalIcon className="w-6 h-6" aria-hidden="true" />
+        </div>
         <div>
-          <h2 className="text-base font-semibold text-ink">{title}</h2>
-          <p className="text-xs text-inkMuted mt-1 leading-relaxed">{message}</p>
+          <h2 className="font-display text-xl tracking-wide text-floodlight">{title}</h2>
+          <p className="text-xs text-floodlight-muted mt-1 leading-relaxed">{message}</p>
         </div>
       </div>
       <div className="flex flex-wrap items-center gap-2 shrink-0">
@@ -82,10 +88,10 @@ export function ErrorState({
           <button
             type="button"
             onClick={onRetry}
-            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-control text-xs font-semibold bg-cricketRed text-paper hover:opacity-90 transition-opacity"
+            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-control text-xs font-semibold bg-leather text-floodlight hover:bg-leather-bright transition-colors"
           >
-            <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
-            Retry
+            <RefreshCw className="h-3.5 w-3.5" strokeWidth={1.5} aria-hidden="true" />
+            <span>Retry</span>
           </button>
         )}
         {action}
