@@ -1,0 +1,52 @@
+{
+  "apikey": "test-key",
+  "status": "success",
+  "data": [
+    {
+      "id": "live-ipl-2026-1",
+      "name": "Mumbai Indians vs Royal Challengers Bengaluru, 24th Match, IPL 2026",
+      "matchType": "t20",
+      "status": "Royal Challengers Bengaluru need 30 runs in 18 balls",
+      "venue": "Wankhede Stadium, Mumbai",
+      "date": "2026-12-04",
+      "dateTimeGMT": "2026-12-04T14:00:00",
+      "teams": ["Mumbai Indians", "Royal Challengers Bengaluru"],
+      "teamInfo": [
+        { "name": "Mumbai Indians", "shortname": "MI", "img": "https://cdn.example/mi.png" },
+        { "name": "Royal Challengers Bengaluru", "shortname": "RCB", "img": "https://cdn.example/rcb.png" }
+      ],
+      "score": [
+        { "r": 189, "w": 6, "o": 20.0, "inning": "Mumbai Indians Inning 1" },
+        { "r": 160, "w": 5, "o": 17.0, "inning": "Royal Challengers Bengaluru Inning 1" }
+      ],
+      "matchStarted": true,
+      "matchEnded": false,
+      "series_id": "ipl-2026"
+    },
+    {
+      "id": "recent-odi-2026-2",
+      "name": "Australia vs England, 2nd ODI, Ashes ODI Series",
+      "matchType": "odi",
+      "status": "Australia won by 4 wickets",
+      "venue": "SCG, Sydney",
+      "date": "2026-12-03",
+      "dateTimeGMT": "2026-12-03T03:30:00",
+      "teams": ["Australia", "England"],
+      "teamInfo": [
+        { "name": "Australia", "shortname": "AUS", "img": "https://cdn.example/aus.png" },
+        { "name": "England", "shortname": "ENG", "img": "https://cdn.example/eng.png" }
+      ],
+      "score": [
+        { "r": 272, "w": 8, "o": 50.0, "inning": "England Inning 1" },
+        { "r": 275, "w": 6, "o": 48.3, "inning": "Australia Inning 1" }
+      ],
+      "matchStarted": true,
+      "matchEnded": true,
+      "series_id": "aus-eng-odi"
+    }
+  ],
+  "info": {
+    "hitsToday": 5,
+    "hitsLimit": 100
+  }
+}

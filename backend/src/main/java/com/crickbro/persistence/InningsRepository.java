@@ -1,0 +1,10 @@
+package com.crickbro.persistence;
+
+import org.springframework.data.jpa.repository.JpaRepository;
+
+import java.util.List;
+import java.util.UUID;
+
+public interface InningsRepository extends JpaRepository<InningsEntity, UUID> {
+    List<InningsEntity> findByMatchIdOrderByInningsNumberAsc(UUID matchId);
+}

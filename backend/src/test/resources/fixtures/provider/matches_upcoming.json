@@ -1,0 +1,28 @@
+{
+  "apikey": "test-key",
+  "status": "success",
+  "data": [
+    {
+      "id": "upcoming-t20-2026-3",
+      "name": "India vs New Zealand, 1st T20I, NZ Tour of India",
+      "matchType": "t20",
+      "status": "Match not started",
+      "venue": "Eden Gardens, Kolkata",
+      "date": "2026-12-10",
+      "dateTimeGMT": "2026-12-10T13:30:00",
+      "teams": ["India", "New Zealand"],
+      "teamInfo": [
+        { "name": "India", "shortname": "IND", "img": "https://cdn.example/ind.png" },
+        { "name": "New Zealand", "shortname": "NZ", "img": "https://cdn.example/nz.png" }
+      ],
+      "score": [],
+      "matchStarted": false,
+      "matchEnded": false,
+      "series_id": "ind-nz-2026"
+    }
+  ],
+  "info": {
+    "hitsToday": 6,
+    "hitsLimit": 100
+  }
+}

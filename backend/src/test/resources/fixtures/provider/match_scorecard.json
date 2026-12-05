@@ -1,0 +1,59 @@
+{
+  "apikey": "test-key",
+  "status": "success",
+  "data": {
+    "id": "live-ipl-2026-1",
+    "name": "Mumbai Indians vs Royal Challengers Bengaluru, 24th Match, IPL 2026",
+    "matchType": "t20",
+    "status": "Royal Challengers Bengaluru need 30 runs in 18 balls",
+    "venue": "Wankhede Stadium, Mumbai",
+    "date": "2026-12-04",
+    "dateTimeGMT": "2026-12-04T14:00:00",
+    "teams": ["Mumbai Indians", "Royal Challengers Bengaluru"],
+    "teamInfo": [
+      { "name": "Mumbai Indians", "shortname": "MI", "img": "https://cdn.example/mi.png" },
+      { "name": "Royal Challengers Bengaluru", "shortname": "RCB", "img": "https://cdn.example/rcb.png" }
+    ],
+    "score": [
+      { "r": 189, "w": 6, "o": 20.0, "inning": "Mumbai Indians Inning 1" },
+      { "r": 160, "w": 5, "o": 17.0, "inning": "Royal Challengers Bengaluru Inning 1" }
+    ],
+    "scorecard": [
+      {
+        "inning": "Mumbai Indians Inning 1",
+        "team": "Mumbai Indians",
+        "batting": [
+          { "batsman": { "name": "R Sharma" }, "dismissal": "c Kohli b Siraj", "r": 54, "b": 32, "4s": 6, "6s": 3, "sr": 168.75 }
+        ],
+        "bowling": [
+          { "bowler": { "name": "M Siraj" }, "o": 4.0, "m": 0, "r": 34, "w": 2, "eco": 8.5, "wides": 1, "no-balls": 0 }
+        ]
+      },
+      {
+        "inning": "Royal Challengers Bengaluru Inning 1",
+        "team": "Royal Challengers Bengaluru",
+        "batting": [
+          { "batsman": { "name": "V Kohli" }, "dismissal": "not out", "r": 68, "b": 44, "4s": 7, "6s": 2, "sr": 154.55 },
+          { "batsman": { "name": "RM Patidar" }, "dismissal": "not out", "r": 24, "b": 14, "4s": 2, "6s": 1, "sr": 171.43 },
+          { "batsman": { "name": "F du Plessis" }, "dismissal": "b Bumrah", "r": 31, "b": 20, "4s": 4, "6s": 1, "sr": 155.0 }
+        ],
+        "bowling": [
+          { "bowler": { "name": "JJ Bumrah" }, "o": 2.0, "m": 0, "r": 12, "w": 2, "eco": 6.0, "wides": 0, "no-balls": 0 },
+          { "bowler": { "name": "Mohammed Siraj" }, "o": 3.0, "m": 0, "r": 30, "w": 1, "eco": 10.0, "wides": 1, "no-balls": 0 },
+          { "bowler": { "name": "HH Pandya" }, "o": 4.0, "m": 0, "r": 38, "w": 1, "eco": 9.5, "wides": 0, "no-balls": 0 },
+          { "bowler": { "name": "G Coetzee" }, "o": 4.0, "m": 0, "r": 42, "w": 1, "eco": 10.5, "wides": 2, "no-balls": 0 },
+          { "bowler": { "name": "PP Chawla" }, "o": 4.0, "m": 0, "r": 36, "w": 0, "eco": 9.0, "wides": 0, "no-balls": 0 }
+        ],
+        "fow": [
+          { "batsman": { "name": "F du Plessis" }, "score": 48, "overs": "5.2" }
+        ]
+      }
+    ],
+    "matchStarted": true,
+    "matchEnded": false
+  },
+  "info": {
+    "hitsToday": 7,
+    "hitsLimit": 100
+  }
+}

@@ -1,0 +1,29 @@
+{
+  "apikey": "test-key",
+  "status": "success",
+  "data": [
+    {
+      "teamName": "Mumbai Indians",
+      "players": [
+        { "name": "R Sharma" },
+        { "name": "HH Pandya" },
+        { "name": "JJ Bumrah" },
+        { "name": "Mohammed Siraj" },
+        { "name": "G Coetzee" },
+        { "name": "PP Chawla" }
+      ]
+    },
+    {
+      "teamName": "Royal Challengers Bengaluru",
+      "players": [
+        { "name": "V Kohli" },
+        { "name": "F du Plessis" },
+        { "name": "RM Patidar" }
+      ]
+    }
+  ],
+  "info": {
+    "hitsToday": 9,
+    "hitsLimit": 100
+  }
+}

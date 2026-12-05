@@ -1,0 +1,14 @@
+{
+  "apikey": "test-key",
+  "status": "success",
+  "data": {
+    "bbb": [
+      { "inning": 2, "over": 16, "ball": 5, "batsman": { "name": "V Kohli" }, "bowler": { "name": "PP Chawla" }, "runs": 4, "wicket": false, "commentary": "FOUR through extra cover" },
+      { "inning": 2, "over": 16, "ball": 6, "batsman": { "name": "V Kohli" }, "bowler": { "name": "PP Chawla" }, "runs": 1, "wicket": false, "commentary": "Single to long-off" }
+    ]
+  },
+  "info": {
+    "hitsToday": 8,
+    "hitsLimit": 100
+  }
+}
