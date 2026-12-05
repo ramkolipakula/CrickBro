@@ -20,6 +20,8 @@ describe('Phase 1 — Stadium at Night Design System & Layout Shell', () => {
       fallbackActive: false,
       lowPowerMode: false,
       reducedMotion: false,
+      introSeen: true,
+      replayRequested: false,
     });
   });
 
@@ -65,6 +67,11 @@ describe('Phase 1 — Stadium at Night Design System & Layout Shell', () => {
     const simSwitch = screen.getByRole('switch', { name: /toggle simulated match feed/i });
     await user.click(simSwitch);
     expect(screen.getByTestId('simulated-feed-badge')).toHaveTextContent('Simulated feed');
+
+    // Toggle seam cursor OFF via Footer StumpToggle switch
+    const cursorSwitch = screen.getByRole('switch', { name: /toggle cricket seam cursor/i });
+    await user.click(cursorSwitch);
+    expect(useCrickBroStore.getState().customCursorEnabled).toBe(false);
   });
 
   it('automatically falls back to typed mock data when backend fails and flags simulated mode', async () => {

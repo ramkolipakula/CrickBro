@@ -58,13 +58,19 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* Custom seam cursor hides OS cursor only on fine pointers when active */
-@media (hover: hover) and (pointer: fine) {
+/* Custom seam cursor hides OS cursor only on fine pointers after pointer move, keeping text inputs native */
+@media (any-hover: hover) and (any-pointer: fine) {
   body.cb-custom-cursor-active,
   body.cb-custom-cursor-active a,
   body.cb-custom-cursor-active button,
   body.cb-custom-cursor-active [role='button'] {
     cursor: none !important;
+  }
+
+  body.cb-custom-cursor-active input,
+  body.cb-custom-cursor-active textarea,
+  body.cb-custom-cursor-active select {
+    cursor: text !important;
   }
 }
 

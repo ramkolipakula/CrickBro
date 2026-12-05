@@ -25,8 +25,10 @@ export interface CrickBroState {
   // Motion & Performance
   reducedMotion: boolean;
   lowPowerMode: boolean;
+  customCursorEnabled: boolean;
   setReducedMotion: (reduced: boolean) => void;
   setLowPowerMode: (lowPower: boolean) => void;
+  setCustomCursorEnabled: (enabled: boolean) => void;
 
   // Cinematic Opening
   introSeen: boolean;
@@ -79,8 +81,10 @@ export const useCrickBroStore = create<CrickBroState>()(
 
       reducedMotion: getSystemReducedMotion(),
       lowPowerMode: false,
+      customCursorEnabled: true,
       setReducedMotion: (reducedMotion) => set({ reducedMotion }),
       setLowPowerMode: (lowPowerMode) => set({ lowPowerMode }),
+      setCustomCursorEnabled: (customCursorEnabled) => set({ customCursorEnabled }),
 
       introSeen: false,
       replayRequested: false,
@@ -105,6 +109,7 @@ export const useCrickBroStore = create<CrickBroState>()(
         reducedSound: state.reducedSound,
         feedMode: state.feedMode,
         lowPowerMode: state.lowPowerMode,
+        customCursorEnabled: state.customCursorEnabled,
         introSeen: state.introSeen,
       }),
     }

@@ -1,3 +1,4 @@
+import { Suspense, lazy } from 'react';
 import { Outlet, useLocation } from 'react-router-dom';
 import { useCrickBroStore } from '../store/useCrickBroStore';
 import { SmoothScrollProvider } from '../motion/lenis';
@@ -5,9 +6,16 @@ import { CustomCursor } from './CustomCursor';
 import { Footer } from './Footer';
 import { Navbar } from './Navbar';
 
+const LazyOpeningCinema = lazy(() =>
+  import('../experience/OpeningCinemaScene').then((m) => ({ default: m.OpeningCinemaScene }))
+);
+
 export function Layout() {
   const location = useLocation();
   const lowPowerMode = useCrickBroStore((s) => s.lowPowerMode);
+  const introSeen = useCrickBroStore((s) => s.introSeen);
+  const replayRequested = useCrickBroStore((s) => s.replayRequested);
+  const showOpening = !introSeen || replayRequested;
 
   return (
     <SmoothScrollProvider>
@@ -18,6 +26,12 @@ export function Layout() {
             <div className="pointer-events-none fixed inset-0 z-0 cb-vignette" aria-hidden="true" />
             <div className="pointer-events-none fixed inset-0 z-[1] cb-film-grain opacity-75" aria-hidden="true" />
           </>
+        )}
+
+        {showOpening && (
+          <Suspense fallback={null}>
+            <LazyOpeningCinema />
+          </Suspense>
         )}
 
         <CustomCursor />

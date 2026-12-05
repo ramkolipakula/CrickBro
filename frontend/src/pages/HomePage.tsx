@@ -14,9 +14,9 @@ import { AnalystCharacter } from '../components/AnalystCharacter';
 import { BeginnerTooltip } from '../components/BeginnerTooltip';
 import { LiquidVessel } from '../components/LiquidVessel';
 import { MatchCard } from '../components/MatchCard';
-import { OpeningCurtain } from '../components/OpeningCurtain';
 import { SimilarMatchesPanel } from '../components/SimilarMatchesPanel';
 import { LoadingSkeleton } from '../components/StateFeedback';
+import { useCrickBroStore } from '../store/useCrickBroStore';
 import {
   SAMPLE_HISTORICAL_PREVIEW,
   SAMPLE_INTELLIGENCE_SCENARIO,
@@ -33,7 +33,7 @@ export function HomePage() {
   const [historicalPreview, setHistoricalPreview] =
     useState<HistoricalScenarioSearchResponse | null>(null);
   const [loading, setLoading] = useState(true);
-  const [replayIntroTrigger, setReplayIntroTrigger] = useState(false);
+  const requestIntroReplay = useCrickBroStore((s) => s.requestIntroReplay);
 
   const matchesSectionRef = useRef<HTMLElement>(null);
   const intelligenceSectionRef = useRef<HTMLElement>(null);
@@ -92,18 +92,7 @@ export function HomePage() {
 
   return (
     <div className="space-y-14">
-      <OpeningCurtain
-        forceOpen={replayIntroTrigger}
-        onDismiss={() => setReplayIntroTrigger(false)}
-        onExploreMatches={() => {
-          matchesSectionRef.current?.scrollIntoView({ behavior: 'smooth' });
-        }}
-        onSeeHowItWorks={() => {
-          intelligenceSectionRef.current?.scrollIntoView({ behavior: 'smooth' });
-        }}
-      />
-
-      {/* Editorial Hero — Asymmetric Composition */}
+      {/* Editorial Hero — Asymmetric Composition (Phase 3 Tunnel Home target) */}
       <section className="relative rounded-panel border border-hairline bg-morning-pitch overflow-hidden shadow-editorial">
         <div className="bg-editorial-grid px-6 py-8 sm:px-10 sm:py-12 grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
           <div className="lg:col-span-7 space-y-5">
@@ -114,7 +103,7 @@ export function HomePage() {
               </span>
               <button
                 type="button"
-                onClick={() => setReplayIntroTrigger(true)}
+                onClick={() => requestIntroReplay()}
                 className="text-xs font-medium text-inkMuted hover:text-forest underline underline-offset-4 transition-colors"
               >
                 View opening scene

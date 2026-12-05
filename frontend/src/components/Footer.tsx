@@ -7,6 +7,8 @@ export function Footer() {
   const setLowPowerMode = useCrickBroStore((s) => s.setLowPowerMode);
   const reducedMotion = useCrickBroStore((s) => s.reducedMotion);
   const setReducedMotion = useCrickBroStore((s) => s.setReducedMotion);
+  const customCursorEnabled = useCrickBroStore((s) => s.customCursorEnabled);
+  const setCustomCursorEnabled = useCrickBroStore((s) => s.setCustomCursorEnabled);
 
   return (
     <footer className="border-t border-hairline bg-night-pitch/90 mt-16 relative z-10">
@@ -66,6 +68,13 @@ export function Footer() {
               label="Toggle reduced motion"
               activeLabel="Calm Motion"
               inactiveLabel="Cinema Motion"
+            />
+            <StumpToggle
+              checked={customCursorEnabled}
+              onToggle={() => setCustomCursorEnabled(!customCursorEnabled)}
+              label="Toggle cricket seam cursor"
+              activeLabel="Seam Cursor"
+              inactiveLabel="OS Cursor"
             />
           </div>
           <ul className="space-y-1 text-floodlight-muted">
