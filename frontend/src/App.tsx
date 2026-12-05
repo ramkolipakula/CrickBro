@@ -1,3 +1,4 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { Layout } from './components/Layout';
 import { CreateMatchPage } from './pages/CreateMatchPage';
@@ -10,6 +11,16 @@ import { LiveDiscoveryPage } from './pages/LiveDiscoveryPage';
 import { LiveMatchCentrePage } from './pages/LiveMatchCentrePage';
 import { MatchDetailsPage } from './pages/MatchDetailsPage';
 import { ReplayResultsPage } from './pages/ReplayResultsPage';
+
+const queryClient = new QueryClient({
+  defaultOptions: {
+    queries: {
+      retry: 1,
+      staleTime: 10_000,
+      refetchOnWindowFocus: false,
+    },
+  },
+});
 
 export function AppRoutes() {
   return (
@@ -36,8 +47,10 @@ export function AppRoutes() {
 
 export default function App() {
   return (
-    <BrowserRouter>
-      <AppRoutes />
-    </BrowserRouter>
+    <QueryClientProvider client={queryClient}>
+      <BrowserRouter>
+        <AppRoutes />
+      </BrowserRouter>
+    </QueryClientProvider>
   );
 }
