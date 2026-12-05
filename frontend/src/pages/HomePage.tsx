@@ -1,76 +1,63 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import {
-  ArrowRight,
-  Brain,
-  CalendarClock,
-  Compass,
-  History,
-  Radio,
-  Sparkles,
-} from 'lucide-react';
+import { ArrowRight, Compass, Film, Flame, Play, Radio, TrendingUp } from 'lucide-react';
 import { cricketApi } from '../api/client';
-import { AnalystCharacter } from '../components/AnalystCharacter';
-import { BeginnerTooltip } from '../components/BeginnerTooltip';
-import { LiquidVessel } from '../components/LiquidVessel';
+import { soundEngine } from '../audio/soundEngine';
 import { MatchCard } from '../components/MatchCard';
-import { SimilarMatchesPanel } from '../components/SimilarMatchesPanel';
 import { LoadingSkeleton } from '../components/StateFeedback';
-import { useCrickBroStore } from '../store/useCrickBroStore';
+import { HorizontalRail } from '../components/tunnel/HorizontalRail';
+import { MoviePosterMatchCard } from '../components/tunnel/MoviePosterMatchCard';
+import { SplitLineText } from '../components/tunnel/SplitLineText';
+import { TunnelHeroBackdrop } from '../components/tunnel/TunnelHeroBackdrop';
 import {
-  SAMPLE_HISTORICAL_PREVIEW,
-  SAMPLE_INTELLIGENCE_SCENARIO,
-} from '../data/sampleScenario';
-import type {
-  HistoricalScenarioSearchResponse,
-  LiveDashboardResponse,
-  TacticalIntelligenceReport,
-} from '../types/cricket';
+  fetchWithSimulationFallback,
+  MOCK_INTELLIGENCE_REPORT,
+  MOCK_LIVE_DASHBOARD,
+} from '../data/mockCricketData';
+import {
+  getTeamTint,
+  TUNNEL_HIGHLIGHTS,
+  TUNNEL_STORIES,
+  TUNNEL_TRENDING_MOMENTS,
+} from '../data/tunnelContent';
+import { selectIsSimulatedFeed, useCrickBroStore } from '../store/useCrickBroStore';
+import type { LiveDashboardResponse, TacticalIntelligenceReport } from '../types/cricket';
 
 export function HomePage() {
   const [dashboard, setDashboard] = useState<LiveDashboardResponse | null>(null);
   const [liveIntel, setLiveIntel] = useState<TacticalIntelligenceReport | null>(null);
-  const [historicalPreview, setHistoricalPreview] =
-    useState<HistoricalScenarioSearchResponse | null>(null);
   const [loading, setLoading] = useState(true);
-  const requestIntroReplay = useCrickBroStore((s) => s.requestIntroReplay);
 
-  const matchesSectionRef = useRef<HTMLElement>(null);
-  const intelligenceSectionRef = useRef<HTMLElement>(null);
+  const feedMode = useCrickBroStore((s) => s.feedMode);
+  const isSimulated = useCrickBroStore(selectIsSimulatedFeed);
+  const requestIntroReplay = useCrickBroStore((s) => s.requestIntroReplay);
 
   useEffect(() => {
     let active = true;
     setLoading(true);
 
-    Promise.allSettled([
-      cricketApi.getLiveDashboard(false),
-      cricketApi.searchHistoricalScenarios({
-        format: 'T20',
-        inningsNumber: 2,
-        oversRemaining: 3,
-        score: 160,
-        target: 190,
-        wicketsRemaining: 5,
-        requiredRunRate: 10.0,
-        limit: 2,
-      }),
-    ])
-      .then(async ([dashRes, histRes]) => {
+    fetchWithSimulationFallback(
+      () => cricketApi.getLiveDashboard(false),
+      () => MOCK_LIVE_DASHBOARD
+    )
+      .then(async (dashRes) => {
         if (!active) return;
-        if (dashRes.status === 'fulfilled') {
-          setDashboard(dashRes.value);
-          const firstLive = dashRes.value.liveMatches[0];
-          if (firstLive) {
-            try {
-              const intel = await cricketApi.getLiveIntelligence(firstLive.matchId);
-              if (active) setLiveIntel(intel);
-            } catch {
-              // Keep sample fallback when live match intelligence isn't ready
-            }
-          }
-        }
-        if (histRes.status === 'fulfilled') {
-          setHistoricalPreview(histRes.value);
+        const resolvedDash =
+          dashRes.data.liveMatches.length > 0 ||
+          dashRes.data.upcomingMatches.length > 0 ||
+          dashRes.data.recentMatches.length > 0
+            ? dashRes.data
+            : MOCK_LIVE_DASHBOARD;
+
+        setDashboard(resolvedDash);
+
+        const targetMatch = resolvedDash.liveMatches[0] ?? resolvedDash.upcomingMatches[0];
+        if (targetMatch) {
+          const intelRes = await fetchWithSimulationFallback(
+            () => cricketApi.getLiveIntelligence(targetMatch.matchId),
+            () => MOCK_INTELLIGENCE_REPORT
+          );
+          if (active) setLiveIntel(intelRes.data);
         }
       })
       .finally(() => {
@@ -80,350 +67,254 @@ export function HomePage() {
     return () => {
       active = false;
     };
-  }, []);
+  }, [feedMode]);
 
   const liveMatches = dashboard?.liveMatches ?? [];
   const upcomingMatches = dashboard?.upcomingMatches ?? [];
-  const previewIntel = liveIntel ?? SAMPLE_INTELLIGENCE_SCENARIO;
-  const usingSampleIntel = !liveIntel;
+  const recentMatches = dashboard?.recentMatches ?? [];
+  const railMatches = [...liveMatches, ...upcomingMatches, ...recentMatches];
 
-  const hasRealHistory = (historicalPreview?.matches.length ?? 0) > 0;
-  const previewHistory = hasRealHistory ? historicalPreview! : SAMPLE_HISTORICAL_PREVIEW;
+  const featuredMatch =
+    liveMatches[0] ??
+    upcomingMatches[0] ??
+    recentMatches[0] ??
+    MOCK_LIVE_DASHBOARD.liveMatches[0];
+
+  const teamATint = getTeamTint(featuredMatch.teams[0]?.name ?? 'India');
+  const teamBTint = getTeamTint(featuredMatch.teams[1]?.name ?? 'Australia');
+  const battingWinProb = liveIntel?.winProbability.battingWinProbability ?? 58.4;
 
   return (
     <div className="space-y-14">
-      {/* Editorial Hero — Asymmetric Composition (Phase 3 Tunnel Home target) */}
-      <section className="relative rounded-panel border border-hairline bg-morning-pitch overflow-hidden shadow-editorial">
-        <div className="bg-editorial-grid px-6 py-8 sm:px-10 sm:py-12 grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
-          <div className="lg:col-span-7 space-y-5">
+      {/* HERO — "The Tunnel" */}
+      <section className="relative rounded-panel border border-hairline bg-night-pitch overflow-hidden shadow-editorial">
+        <TunnelHeroBackdrop leftTint={teamATint} rightTint={teamBTint} />
+
+        <div className="relative z-10 px-6 py-10 sm:px-10 sm:py-14 grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-10 items-center">
+          {/* Left Cinema Title Column */}
+          <div className="lg:col-span-7 space-y-6">
             <div className="flex flex-wrap items-center gap-3">
-              <span className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-surface border border-hairline text-xs font-medium text-forest">
-                <span className="h-2 w-2 rounded-full bg-cricketRed" aria-hidden="true" />
-                <span>CrickBro · Matchday Intelligence</span>
+              <span className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-surface-raised border border-hairline text-xs font-mono text-floodlight-muted">
+                <span className="h-1.5 w-1.5 rounded-full bg-leather-bright" aria-hidden="true" />
+                <span>Scene 01 · The Tunnel</span>
               </span>
+
               <button
                 type="button"
-                onClick={() => requestIntroReplay()}
-                className="text-xs font-medium text-inkMuted hover:text-forest underline underline-offset-4 transition-colors"
+                onClick={() => {
+                  void soundEngine.play('batClick');
+                  requestIntroReplay();
+                }}
+                className="inline-flex items-center gap-1.5 text-xs font-medium text-floodlight-muted hover:text-floodlight underline underline-offset-4 transition-colors"
               >
-                View opening scene
+                <Play className="w-3 h-3" strokeWidth={1.5} aria-hidden="true" />
+                <span>Replay opening scene</span>
               </button>
             </div>
 
-            <h1 className="font-editorial text-4xl sm:text-5xl lg:text-[3.5rem] text-forest leading-[1.08]">
-              Cricket is more than the score.
-            </h1>
+            <SplitLineText
+              lines={['Under the lights,', 'legends are made.']}
+              className="font-display text-5xl sm:text-7xl lg:text-[5.25rem] tracking-wide text-floodlight leading-[0.96]"
+            />
 
-            <p className="text-base text-inkMuted max-w-xl leading-relaxed">
-              Live scores, match intelligence and historical situations that reveal what could happen next.
+            <p className="text-base sm:text-lg text-floodlight-muted max-w-xl leading-relaxed">
+              The hush before the first delivery, the crack off the sweet spot, the pressure of 99 under four banks of floodlights. Feel every ball with live telemetry.
             </p>
 
             <div className="flex flex-wrap items-center gap-3 pt-1">
               <Link
+                to={`/live/${featuredMatch.matchId}`}
+                onClick={() => void soundEngine.play('batClick')}
+                data-cursor="action"
+                className="inline-flex items-center gap-2 px-5 py-3 rounded-control text-sm font-semibold bg-floodlight text-night-pitch hover:bg-white transition-colors shadow-rim"
+              >
+                <span>Enter Match Cockpit</span>
+                <ArrowRight className="w-4 h-4" strokeWidth={1.5} aria-hidden="true" />
+              </Link>
+              <Link
                 to="/matches"
-                className="inline-flex items-center gap-2 px-5 py-3 rounded-control text-sm font-semibold bg-forest text-paper hover:bg-forestMid transition-colors shadow-editorial"
+                onClick={() => void soundEngine.play('leatherTap')}
+                className="inline-flex items-center gap-2 px-5 py-3 rounded-control text-sm font-medium bg-surface-raised border border-hairline text-floodlight hover:border-floodlight/30 transition-colors"
               >
-                <span>Explore Live Matches</span>
-                <ArrowRight className="h-4 w-4" aria-hidden="true" />
-              </Link>
-              <Link
-                to="/intelligence"
-                className="inline-flex items-center gap-2 px-5 py-3 rounded-control text-sm font-medium bg-surface border border-hairline text-ink hover:border-forestMid transition-colors"
-              >
-                <Brain className="h-4 w-4 text-forestMid" aria-hidden="true" />
-                <span>Discover Match Intelligence</span>
+                <Compass className="w-4 h-4 text-telemetry" strokeWidth={1.5} aria-hidden="true" />
+                <span>All Fixtures</span>
               </Link>
             </div>
-          </div>
 
-          {/* Right Editorial Visual: Morning Pitch Context + Bro + Live/Sample Vessel */}
-          <div className="lg:col-span-5">
-            <div className="bg-surface/90 backdrop-blur border border-hairline rounded-panel p-5 shadow-editorial space-y-4">
-              <div className="flex items-center justify-between gap-3 pb-3 border-b border-hairline">
-                <div className="flex items-center gap-3">
-                  <AnalystCharacter variant="compact" />
-                  <div>
-                    <div className="text-xs font-semibold text-forest">
-                      Bro · Matchday Briefing
-                    </div>
-                    <div className="text-[11px] text-inkMuted">
-                      {usingSampleIntel
-                        ? 'Sample scenario preview'
-                        : 'Live match calculation'}
-                    </div>
-                  </div>
-                </div>
-                <span className="text-[11px] font-mono px-2.5 py-0.5 rounded-full bg-pitchSoft text-forest border border-forest/15">
-                  {usingSampleIntel ? 'Sample' : 'Live'}
-                </span>
-              </div>
-
-              <div className="flex items-center justify-between gap-4">
-                <div className="space-y-1.5">
-                  <div className="text-xs font-medium text-inkMuted">
-                    {previewIntel.matchTitle}
-                  </div>
-                  <p className="text-xs text-ink leading-relaxed">
-                    {previewIntel.keyOver
-                      ? `Key window: Over ${previewIntel.keyOver.overNumber} (${previewIntel.keyOver.projectedBowler} · ~${previewIntel.keyOver.expectedRuns} expected runs).`
-                      : previewIntel.tacticalExplanation}
-                  </p>
-                </div>
-                <div className="shrink-0">
-                  <LiquidVessel
-                    percentage={previewIntel.winProbability.battingWinProbability}
-                    label="Batting Win"
-                    tone="forest"
-                    size="sm"
-                  />
-                </div>
-              </div>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      {/* Live Matches Section */}
-      <section ref={matchesSectionRef} className="space-y-5 scroll-reveal">
-        <div className="flex flex-wrap items-end justify-between gap-3">
-          <div>
-            <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-cricketRed">
-              <Radio className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>On the field now</span>
-            </div>
-            <h2 className="font-editorial text-2xl sm:text-3xl text-forest mt-1">
-              Live Matches
-            </h2>
-          </div>
-          <Link
-            to="/matches"
-            className="inline-flex items-center gap-1.5 text-xs font-semibold text-forestMid hover:text-forest"
-          >
-            <span>All fixtures & filters</span>
-            <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
-          </Link>
-        </div>
-
-        {loading ? (
-          <LoadingSkeleton rows={3} message="Checking live fixtures from backend provider..." />
-        ) : dashboard && !dashboard.configured ? (
-          <div className="bg-surface border border-hairline rounded-panel p-6 flex flex-col md:flex-row md:items-center justify-between gap-4 shadow-editorial">
-            <div className="flex items-start gap-4">
-              <AnalystCharacter variant="insight" className="shrink-0 hidden sm:inline-flex" />
-              <div className="space-y-1">
-                <div className="text-sm font-semibold text-forest">
-                  Live cricket feed awaits server API key configuration
-                </div>
-                <p className="text-xs text-inkMuted leading-relaxed max-w-2xl">
-                  {dashboard.providerNotice} CrickBro never fabricates live scores. You can still inspect archived matches, run historical Cricsheet replays, or test custom chases in Match Lab.
-                </p>
-              </div>
-            </div>
-            <div className="flex flex-wrap gap-2 shrink-0">
-              <Link
-                to="/scenarios"
-                className="px-3.5 py-2 rounded-control text-xs font-semibold bg-forest text-paper hover:bg-forestMid transition-colors"
-              >
-                Explore Archive
-              </Link>
-              <Link
-                to="/simulation"
-                className="px-3.5 py-2 rounded-control text-xs font-medium bg-paper border border-hairline text-ink hover:border-forestMid transition-colors"
-              >
-                Open Match Lab
-              </Link>
-            </div>
-          </div>
-        ) : liveMatches.length === 0 ? (
-          <div className="bg-surface border border-hairline rounded-panel p-6 text-sm text-inkMuted shadow-editorial">
-            No live fixtures are currently in progress from the provider. Check upcoming fixtures below or explore Historical Matches.
-          </div>
-        ) : (
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
-            {liveMatches.slice(0, 6).map((m, idx) => (
-              <MatchCard key={m.matchId} match={m} featured={idx === 0 && liveMatches.length > 1} />
-            ))}
-          </div>
-        )}
-      </section>
-
-      {/* Upcoming Matches Section */}
-      {dashboard?.configured && (
-        <section className="space-y-5 scroll-reveal">
-          <div className="flex flex-wrap items-end justify-between gap-3">
-            <div>
-              <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-forestMid">
-                <CalendarClock className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>Next on the calendar (your local timezone)</span>
-              </div>
-              <h2 className="font-editorial text-2xl sm:text-3xl text-forest mt-1">
-                Upcoming Fixtures
-              </h2>
-            </div>
-            <Link
-              to="/matches"
-              className="inline-flex items-center gap-1.5 text-xs font-semibold text-forestMid hover:text-forest"
-            >
-              <span>Browse full schedule</span>
-              <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
-            </Link>
-          </div>
-
-          {upcomingMatches.length === 0 ? (
-            <div className="bg-surface border border-hairline rounded-panel p-6 text-sm text-inkMuted shadow-editorial">
-              No upcoming fixtures returned by the provider right now.
-            </div>
-          ) : (
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
-              {upcomingMatches.slice(0, 3).map((m) => (
-                <MatchCard key={m.matchId} match={m} />
-              ))}
-            </div>
-          )}
-        </section>
-      )}
-
-      {/* CrickBro Intelligence Preview */}
-      <section ref={intelligenceSectionRef} className="space-y-5 scroll-reveal">
-        <div className="flex flex-wrap items-end justify-between gap-3">
-          <div>
-            <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-forestMid">
-              <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>
-                {usingSampleIntel
-                  ? 'Sample Scenario Illustration'
-                  : `Live Match Analysis · ${previewIntel.matchTitle}`}
+            {/* Quiet Broadcast Telemetry Strip */}
+            <div className="pt-2 flex flex-wrap items-center gap-6 text-xs font-mono text-floodlight-dim border-t border-hairline/70">
+              <span className="tabular-nums">
+                LIVE NOW <strong className="text-floodlight ml-1">{liveMatches.length}</strong>
+              </span>
+              <span className="tabular-nums">
+                UPCOMING <strong className="text-floodlight ml-1">{upcomingMatches.length}</strong>
+              </span>
+              <span className="tabular-nums">
+                PRESSURE INDEX{' '}
+                <strong className="text-trophy ml-1">
+                  {(liveIntel?.winProbability.pressureIndex ?? 82).toFixed(0)}/100
+                </strong>
               </span>
             </div>
-            <h2 className="font-editorial text-2xl sm:text-3xl text-forest mt-1">
-              How CrickBro Reads the Chase
-            </h2>
-          </div>
-          <Link
-            to="/intelligence"
-            className="inline-flex items-center gap-1.5 text-xs font-semibold text-forestMid hover:text-forest"
-          >
-            <span>Open Intelligence Desk</span>
-            <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
-          </Link>
-        </div>
-
-        <div className="bg-surface border border-hairline rounded-panel p-6 sm:p-8 shadow-editorial grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
-          <div className="lg:col-span-5 flex flex-col sm:flex-row items-center gap-6">
-            <LiquidVessel
-              percentage={previewIntel.winProbability.battingWinProbability}
-              label="Batting Win Est."
-              sublabel="Water-fill meter"
-              tone="forest"
-              size="lg"
-            />
-            <div className="space-y-2.5 text-center sm:text-left">
-              <div className="inline-flex items-center gap-1.5 text-xs font-semibold px-2.5 py-0.5 rounded-full bg-pitchSoft text-forest">
-                <span>
-                  {usingSampleIntel ? 'Sample Demonstration' : 'Live Telemetry'}
-                </span>
-              </div>
-              <h3 className="font-editorial text-xl text-forest">
-                {usingSampleIntel
-                  ? '30 runs needed from 18 balls.'
-                  : previewIntel.matchTitle}
-              </h3>
-              <p className="text-xs text-inkMuted leading-relaxed">
-                {previewIntel.tacticalExplanation}
-              </p>
-            </div>
           </div>
 
-          <div className="lg:col-span-7 space-y-4">
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 tabular-nums">
-              <div className="bg-paper border border-hairline rounded-card p-4">
-                <div className="flex items-center gap-1 text-xs text-inkMuted">
-                  <span>Key Over</span>
-                  <BeginnerTooltip
-                    term="Key Over"
-                    explanation="The upcoming over with the highest projected impact on win probability."
-                  />
-                </div>
-                <div className="text-2xl font-bold text-forest mt-1">
-                  {previewIntel.keyOver ? `Over ${previewIntel.keyOver.overNumber}` : '—'}
-                </div>
-                <div className="text-xs text-inkMuted mt-0.5">
-                  {previewIntel.keyOver?.projectedBowler ?? 'Analyzing'}
-                </div>
-              </div>
-
-              <div className="bg-paper border border-hairline rounded-card p-4">
-                <div className="flex items-center gap-1 text-xs text-inkMuted">
-                  <span>Match Pressure</span>
-                  <BeginnerTooltip term="Match Pressure" />
-                </div>
-                <div className="text-2xl font-bold text-cricketRed mt-1">
-                  {previewIntel.winProbability.pressureIndex} / 100
-                </div>
-                <div className="text-xs text-inkMuted mt-0.5">
-                  {previewIntel.winProbability.pressureIndex >= 60 ? 'High leverage' : 'Steady chase'}
-                </div>
-              </div>
-
-              <div className="bg-paper border border-hairline rounded-card p-4">
-                <div className="flex items-center gap-1 text-xs text-inkMuted">
-                  <span>Bowling Quota</span>
-                  <BeginnerTooltip term="Bowling Quota" />
-                </div>
-                <div className="text-2xl font-bold text-ink mt-1">
-                  {previewIntel.predictedAllocations[0]?.probability ?? '—'}%
-                </div>
-                <div className="text-xs text-inkMuted mt-0.5">Top sequence likelihood</div>
-              </div>
-            </div>
-
-            {previewIntel.predictedAllocations[0] && (
-              <div className="bg-pitchSoft/50 border border-forest/15 rounded-card p-4 space-y-2">
-                <div className="text-xs font-semibold text-forest">
-                  Predicted Bowling Allocation
-                </div>
-                <div className="flex flex-wrap gap-2">
-                  {previewIntel.predictedAllocations[0].assignments.map((a) => (
-                    <span
-                      key={a.overNumber}
-                      className="text-xs px-3 py-1 rounded-control bg-surface border border-hairline text-ink tabular-nums"
-                    >
-                      Over {a.overNumber}: <strong className="text-forest">{a.bowler}</strong>
-                    </span>
-                  ))}
-                </div>
-                <p className="text-xs text-inkMuted">
-                  {previewIntel.predictedAllocations[0].rationale}
-                </p>
-              </div>
+          {/* Right Movie-Poster Match Card */}
+          <div className="lg:col-span-5">
+            {loading && !dashboard ? (
+              <LoadingSkeleton rows={1} message="Preparing floodlights and match poster..." />
+            ) : (
+              <MoviePosterMatchCard
+                match={featuredMatch}
+                winProbBatting={battingWinProb}
+                isSimulated={isSimulated || featuredMatch.dataSource === 'SIMULATED_FEED'}
+              />
             )}
           </div>
         </div>
       </section>
 
-      {/* Historical Match Comparison Preview */}
-      <section className="space-y-5 scroll-reveal">
-        <div className="flex flex-wrap items-end justify-between gap-3">
-          <div>
-            <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-amberClay">
-              <History className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>Archive Memory</span>
-            </div>
-            <h2 className="font-editorial text-2xl sm:text-3xl text-forest mt-1">
-              Have teams chased a similar target before?
-            </h2>
-          </div>
+      {/* RAIL 1: Live Now */}
+      <HorizontalRail
+        title="Live Now & Next Under Lights"
+        subtitle="Real-time provider fixtures paired with automatic simulated match telemetry."
+        ariaLabel="Live and upcoming cricket matches"
+        action={
           <Link
-            to="/scenarios"
-            className="inline-flex items-center gap-1.5 text-xs font-semibold text-forestMid hover:text-forest"
+            to="/matches"
+            className="text-xs font-medium text-telemetry hover:text-floodlight inline-flex items-center gap-1 transition-colors"
           >
-            <Compass className="h-3.5 w-3.5" aria-hidden="true" />
-            <span>Search Historical Situations</span>
+            <span>Full calendar</span>
+            <ArrowRight className="w-3.5 h-3.5" strokeWidth={1.5} aria-hidden="true" />
           </Link>
-        </div>
+        }
+      >
+        {railMatches.map((match) => (
+          <div key={match.matchId} className="w-[300px] sm:w-[340px] shrink-0 snap-start">
+            <MatchCard match={match} />
+          </div>
+        ))}
+      </HorizontalRail>
 
-        <SimilarMatchesPanel data={previewHistory} isSample={!hasRealHistory} />
-      </section>
+      {/* RAIL 2: Highlights */}
+      <HorizontalRail
+        title="Highlights"
+        subtitle="Key deliveries, clean strikes, and yorkers cut from tonight's action."
+        ariaLabel="Match highlights"
+        action={
+          <span className="inline-flex items-center gap-1.5 text-xs font-mono text-floodlight-muted">
+            <Film className="w-3.5 h-3.5 text-trophy" strokeWidth={1.5} aria-hidden="true" />
+            <span>Reels preview</span>
+          </span>
+        }
+      >
+        {TUNNEL_HIGHLIGHTS.map((item) => {
+          const accentClass =
+            item.tone === 'gold'
+              ? 'text-trophy border-trophy/30 bg-trophy-soft'
+              : item.tone === 'crimson'
+                ? 'text-leather-bright border-leather/40 bg-leather-soft'
+                : item.tone === 'cyan'
+                  ? 'text-telemetry border-telemetry/30 bg-telemetry-soft'
+                  : 'text-turf-live border-turf-live/30 bg-turf/40';
+
+          return (
+            <Link
+              key={item.id}
+              to={item.to}
+              onClick={() => void soundEngine.play('leatherTap')}
+              className="cb-glass-card w-[275px] sm:w-[305px] shrink-0 snap-start rounded-card p-5 flex flex-col justify-between gap-4"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span className={`font-mono text-[11px] px-2 py-0.5 rounded border ${accentClass}`}>
+                  {item.overTag}
+                </span>
+                <span className="font-mono text-[11px] text-floodlight-dim">{item.matchLabel}</span>
+              </div>
+              <h3 className="font-display text-2xl tracking-wide text-floodlight leading-tight">
+                {item.title}
+              </h3>
+              <div className="pt-3 border-t border-hairline flex items-center justify-between text-xs text-floodlight-muted">
+                <span>{item.metric}</span>
+                <Radio className="w-3.5 h-3.5 text-floodlight-dim" strokeWidth={1.5} aria-hidden="true" />
+              </div>
+            </Link>
+          );
+        })}
+      </HorizontalRail>
+
+      {/* RAIL 3: Trending Moments */}
+      <HorizontalRail
+        title="Trending Moments"
+        subtitle="Pressure surges, projected key overs, and historical match ghosts."
+        ariaLabel="Trending tactical moments"
+        action={
+          <Link
+            to="/intelligence"
+            className="text-xs font-medium text-telemetry hover:text-floodlight inline-flex items-center gap-1 transition-colors"
+          >
+            <span>Open War Room</span>
+            <ArrowRight className="w-3.5 h-3.5" strokeWidth={1.5} aria-hidden="true" />
+          </Link>
+        }
+      >
+        {TUNNEL_TRENDING_MOMENTS.map((moment) => (
+          <Link
+            key={moment.id}
+            to={moment.to}
+            onClick={() => void soundEngine.play('leatherTap')}
+            className="cb-glass-card w-[290px] sm:w-[330px] shrink-0 snap-start rounded-card p-5 flex flex-col justify-between gap-4"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <span className="inline-flex items-center gap-1.5 text-[11px] font-mono text-telemetry">
+                <TrendingUp className="w-3.5 h-3.5" strokeWidth={1.5} aria-hidden="true" />
+                <span>{moment.swingLabel}</span>
+              </span>
+              <Flame className="w-3.5 h-3.5 text-trophy" strokeWidth={1.5} aria-hidden="true" />
+            </div>
+            <div className="space-y-1.5">
+              <h3 className="font-sans text-base font-semibold text-floodlight leading-snug">
+                {moment.headline}
+              </h3>
+              <p className="text-xs text-floodlight-muted leading-relaxed">{moment.context}</p>
+            </div>
+            <div className="text-xs font-medium text-floodlight-muted inline-flex items-center gap-1">
+              <span>Inspect scenario</span>
+              <ArrowRight className="w-3.5 h-3.5" strokeWidth={1.5} aria-hidden="true" />
+            </div>
+          </Link>
+        ))}
+      </HorizontalRail>
+
+      {/* RAIL 4: Stories */}
+      <HorizontalRail
+        title="Stories"
+        subtitle="Film chapters from the crease — tension, tactical chess, and archive ghosts."
+        ariaLabel="Cricket cinema stories"
+      >
+        {TUNNEL_STORIES.map((story) => (
+          <Link
+            key={story.id}
+            to={story.to}
+            onClick={() => void soundEngine.play('leatherTap')}
+            className="cb-glass-card w-[300px] sm:w-[360px] shrink-0 snap-start rounded-card p-6 flex flex-col justify-between gap-4"
+          >
+            <div className="flex items-center justify-between text-[11px] font-mono text-floodlight-dim">
+              <span className="text-trophy">{story.chapter}</span>
+              <span>{story.readTime}</span>
+            </div>
+            <div className="space-y-2">
+              <h3 className="font-display text-2xl tracking-wide text-floodlight leading-tight">
+                {story.title}
+              </h3>
+              <p className="text-xs text-floodlight-muted leading-relaxed">{story.excerpt}</p>
+            </div>
+            <div className="pt-2 border-t border-hairline flex items-center justify-between text-xs text-floodlight">
+              <span>Read chapter</span>
+              <ArrowRight className="w-3.5 h-3.5 text-floodlight-muted" strokeWidth={1.5} aria-hidden="true" />
+            </div>
+          </Link>
+        ))}
+      </HorizontalRail>
     </div>
   );
 }

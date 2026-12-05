@@ -52,7 +52,7 @@ describe('CrickBro Editorial Redesign Components & Pages', () => {
     expect(screen.getByRole('img', { name: /batting win: 64.2%/i })).toBeInTheDocument();
   });
 
-  it('renders HomePage editorial hero, live matches, and sample intelligence preview', async () => {
+  it('renders HomePage Tunnel hero and live match poster from API', async () => {
     window.sessionStorage.setItem('crickbro_opening_seen_v1', '1');
     vi.spyOn(cricketApi, 'getLiveDashboard').mockResolvedValueOnce({
       configured: true,
@@ -89,12 +89,6 @@ describe('CrickBro Editorial Redesign Components & Pages', () => {
       recentMatches: [],
     });
     vi.spyOn(cricketApi, 'getLiveIntelligence').mockRejectedValueOnce(new Error('Not ready'));
-    vi.spyOn(cricketApi, 'searchHistoricalScenarios').mockResolvedValueOnce({
-      archivedMatchesCount: 0,
-      evaluatedSnapshotsCount: 0,
-      message: 'Empty archive',
-      matches: [],
-    });
 
     render(
       <MemoryRouter>
@@ -104,13 +98,13 @@ describe('CrickBro Editorial Redesign Components & Pages', () => {
       </MemoryRouter>
     );
 
-    expect(screen.getByText('Cricket is more than the score.')).toBeInTheDocument();
+    expect(screen.getByText(/Under the lights,/i)).toBeInTheDocument();
 
     await waitFor(() => {
-      expect(screen.getByText('India')).toBeInTheDocument();
+      expect(screen.getAllByText('India').length).toBeGreaterThanOrEqual(1);
     });
-    expect(screen.getByText('Day 3 · India lead by 84 runs')).toBeInTheDocument();
-    expect(screen.getByText('30 runs needed from 18 balls.')).toBeInTheDocument();
+    expect(screen.getAllByText('Day 3 · India lead by 84 runs').length).toBeGreaterThanOrEqual(1);
+    expect(screen.getByTestId('movie-poster-match-card')).toBeInTheDocument();
   });
 
   it('renders IntelligencePage in clearly labeled Sample Demonstration Mode when no live matches exist', async () => {

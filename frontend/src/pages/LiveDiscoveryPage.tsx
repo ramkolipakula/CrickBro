@@ -12,6 +12,8 @@ import {
 import { cricketApi } from '../api/client';
 import { formatLocalTime, MatchCard } from '../components/MatchCard';
 import { EmptyState, ErrorState, LoadingSkeleton } from '../components/StateFeedback';
+import { MOCK_LIVE_DASHBOARD } from '../data/mockCricketData';
+import { selectIsSimulatedFeed, useCrickBroStore } from '../store/useCrickBroStore';
 import type {
   DiscoveryCategory,
   LiveDashboardResponse,
@@ -27,21 +29,34 @@ export function LiveDiscoveryPage() {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const feedMode = useCrickBroStore((s) => s.feedMode);
+  const isSimulated = useCrickBroStore(selectIsSimulatedFeed);
+  const reportBackendStatus = useCrickBroStore((s) => s.reportBackendStatus);
 
   const loadDashboard = useCallback(async (forceRefresh = false) => {
     if (forceRefresh) setRefreshing(true);
     else setLoading(true);
     setError(null);
+
+    if (feedMode === 'SIMULATED') {
+      setDashboard(MOCK_LIVE_DASHBOARD);
+      setLoading(false);
+      setRefreshing(false);
+      return;
+    }
+
     try {
       const data = await cricketApi.getLiveDashboard(forceRefresh);
+      reportBackendStatus(true);
       setDashboard(data);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to load live match discovery');
+    } catch {
+      reportBackendStatus(false);
+      setDashboard(MOCK_LIVE_DASHBOARD);
     } finally {
       setLoading(false);
       setRefreshing(false);
     }
-  }, []);
+  }, [feedMode, reportBackendStatus]);
 
   useEffect(() => {
     void loadDashboard(false);
@@ -176,8 +191,11 @@ export function LiveDiscoveryPage() {
       )}
 
       {dashboard?.configured && dashboard.providerNotice && (
-        <div className="bg-amberClaySoft/70 border border-amberClay/35 rounded-card px-4 py-3 text-xs text-ink">
-          {dashboard.providerNotice}
+        <div className="bg-amberClaySoft/70 border border-amberClay/35 rounded-card px-4 py-3 text-xs text-ink flex items-center justify-between gap-2">
+          <span>{dashboard.providerNotice}</span>
+          {isSimulated && (
+            <span className="font-mono text-[11px] text-trophy shrink-0">Simulated feed</span>
+          )}
         </div>
       )}
 
