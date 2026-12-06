@@ -4,6 +4,8 @@ import { Brain, RefreshCw } from 'lucide-react';
 import { cricketApi } from '../api/client';
 import { IntelligencePanel } from '../components/IntelligencePanel';
 import { LoadingSkeleton } from '../components/StateFeedback';
+import { BowlersRunUpRefresh } from '../components/warroom/BowlersRunUpRefresh';
+import { HeadToHeadFightCard } from '../components/warroom/HeadToHeadFightCard';
 import { SAMPLE_INTELLIGENCE_SCENARIO } from '../data/sampleScenario';
 import type {
   MatchSummaryResponse,
@@ -93,23 +95,23 @@ export function IntelligencePage() {
     selected.type === 'SAMPLE' ? 'SAMPLE' : `${selected.type}:${selected.matchId}`;
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-7">
       <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4 border-b border-hairline pb-6">
         <div className="space-y-1.5">
-          <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-forestMid">
-            <Brain className="h-4 w-4" aria-hidden="true" />
-            <span>CrickBro Intelligence Desk</span>
+          <div className="inline-flex items-center gap-1.5 text-xs font-mono text-telemetry">
+            <Brain className="h-4 w-4" strokeWidth={1.5} aria-hidden="true" />
+            <span>THE WAR ROOM · TACTICAL COMMAND CENTER</span>
           </div>
-          <h1 className="font-editorial text-3xl sm:text-4xl text-forest">
+          <h1 className="font-display text-4xl sm:text-5xl tracking-wide text-floodlight">
             Reading the Over Before It Is Bowled
           </h1>
-          <p className="text-sm text-inkMuted max-w-2xl">
-            Win probability, match pressure, bowling quota allocation, and key-over projections calculated directly from observed match state.
+          <p className="text-sm text-floodlight-muted max-w-2xl">
+            Win probability, match pressure, bowling quota allocation, and head-to-head telemetry derived from observed match state.
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
-          <label htmlFor="intel-match-select" className="text-xs font-medium text-inkMuted">
+          <label htmlFor="intel-match-select" className="text-xs font-medium text-floodlight-muted">
             Analyze Match
           </label>
           <select
@@ -125,7 +127,7 @@ export function IntelligencePage() {
                 if (kind === 'LOCAL') setSelected({ type: 'LOCAL', matchId: id });
               }
             }}
-            className="px-3.5 py-2 rounded-control bg-surface border border-hairline text-xs font-medium text-ink min-w-[240px]"
+            className="px-3.5 py-2 rounded-control bg-surface-card border border-hairline text-xs font-medium text-floodlight min-w-[240px]"
           >
             {liveMatches.length > 0 && (
               <optgroup label="Live Provider Matches">
@@ -150,25 +152,33 @@ export function IntelligencePage() {
             </optgroup>
           </select>
 
+          <BowlersRunUpRefresh
+            onRefresh={() => setSelected((s) => ({ ...s }))}
+            label="Run-Up Refresh"
+          />
+
           {selected.type !== 'SAMPLE' && (
             <button
               type="button"
               onClick={() => setSelected({ ...selected })}
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-control text-xs font-medium bg-surface border border-hairline text-ink hover:border-forestMid"
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-control text-xs font-medium bg-surface-card border border-hairline text-floodlight hover:border-floodlight/30"
             >
-              <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
+              <RefreshCw className="h-3.5 w-3.5" strokeWidth={1.5} aria-hidden="true" />
               <span>Recalculate</span>
             </button>
           )}
         </div>
       </div>
 
+      {/* Split-Screen Fight-Card Comparison */}
+      <HeadToHeadFightCard />
+
       {selected.type === 'SAMPLE' && (
-        <div className="bg-amberClaySoft/70 border border-amberClay/30 rounded-card px-4 py-3 text-xs text-ink flex flex-wrap items-center justify-between gap-2">
+        <div className="bg-trophy-soft border border-trophy/35 rounded-card px-4 py-3 text-xs text-floodlight flex flex-wrap items-center justify-between gap-2">
           <span>
             <strong>Sample Demonstration Mode:</strong> Showing an illustrative 160/5 chase scenario because no live or local match is selected.
           </span>
-          <Link to="/simulation" className="font-semibold text-forest underline underline-offset-2">
+          <Link to="/simulation" className="font-semibold text-telemetry underline underline-offset-2">
             Or score a custom match in Match Lab
           </Link>
         </div>
@@ -177,7 +187,7 @@ export function IntelligencePage() {
       {loadingList || loadingReport ? (
         <LoadingSkeleton rows={2} message="Running bowling allocation and win-probability projections..." />
       ) : error ? (
-        <div className="bg-cricketRedSoft/60 border border-cricketRed/35 rounded-panel p-5 text-xs text-ink">
+        <div className="bg-leather-soft border border-leather-bright/45 rounded-panel p-5 text-xs text-floodlight">
           {error}
         </div>
       ) : (

@@ -23,10 +23,10 @@ export function LiquidVessel({
 
   const fillPalette =
     tone === 'red'
-      ? { primary: '#B64035', secondary: '#CD5D52', text: 'text-cricketRed', bg: 'bg-cricketRedSoft/40' }
+      ? { primary: '#B3121E', secondary: '#D92330', text: 'text-leather-bright', bg: 'bg-leather-soft/45' }
       : tone === 'amber'
-      ? { primary: '#9A6B2F', secondary: '#B68443', text: 'text-amberClay', bg: 'bg-amberClaySoft/50' }
-      : { primary: '#123F32', secondary: '#2F6B50', text: 'text-forest', bg: 'bg-pitchSoft/50' };
+      ? { primary: '#C79624', secondary: '#E8B84A', text: 'text-trophy', bg: 'bg-trophy-soft/50' }
+      : { primary: '#1F7A4D', secondary: '#38B87C', text: 'text-turf-live', bg: 'bg-turf/45' };
 
   const dimensions =
     size === 'lg'
