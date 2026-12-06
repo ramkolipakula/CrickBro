@@ -10,6 +10,7 @@ import { IntelligencePage } from './pages/IntelligencePage';
 import { LiveDiscoveryPage } from './pages/LiveDiscoveryPage';
 import { LiveMatchCentrePage } from './pages/LiveMatchCentrePage';
 import { MatchDetailsPage } from './pages/MatchDetailsPage';
+import { PlayerBiopicPage } from './pages/PlayerBiopicPage';
 import { ReplayResultsPage } from './pages/ReplayResultsPage';
 
 const queryClient = new QueryClient({
@@ -39,6 +40,8 @@ export function AppRoutes() {
         <Route path="/replay/:matchId" element={<HistoricalReplayPage />} />
         <Route path="/replay/results" element={<ReplayResultsPage />} />
         <Route path="/replay/:matchId/results" element={<ReplayResultsPage />} />
+        <Route path="/players" element={<PlayerBiopicPage />} />
+        <Route path="/players/:playerId" element={<PlayerBiopicPage />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Route>
     </Routes>
