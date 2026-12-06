@@ -49,6 +49,26 @@ export function Footer() {
                 Historical Scenarios
               </Link>
             </li>
+            <li>
+              <Link to="/players/arjun-verma" className="hover:text-floodlight transition-colors">
+                Player Biopic
+              </Link>
+            </li>
+            <li>
+              <Link to="/reels" className="hover:text-floodlight transition-colors">
+                Highlights & Reels
+              </Link>
+            </li>
+            <li>
+              <Link to="/bro-zone" className="hover:text-floodlight transition-colors">
+                Bro Zone
+              </Link>
+            </li>
+            <li>
+              <Link to="/cabinet" className="hover:text-floodlight transition-colors">
+                3D Trophy Cabinet
+              </Link>
+            </li>
           </ul>
         </div>
 

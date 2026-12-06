@@ -1,6 +1,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { Layout } from './components/Layout';
+import { BroZonePage } from './pages/BroZonePage';
 import { CreateMatchPage } from './pages/CreateMatchPage';
 import { DashboardPage } from './pages/DashboardPage';
 import { HistoricalReplayPage } from './pages/HistoricalReplayPage';
@@ -13,6 +14,7 @@ import { MatchDetailsPage } from './pages/MatchDetailsPage';
 import { PlayerBiopicPage } from './pages/PlayerBiopicPage';
 import { ReelsPage } from './pages/ReelsPage';
 import { ReplayResultsPage } from './pages/ReplayResultsPage';
+import { TrophyCabinetPage } from './pages/TrophyCabinetPage';
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -44,6 +46,8 @@ export function AppRoutes() {
         <Route path="/players" element={<PlayerBiopicPage />} />
         <Route path="/players/:playerId" element={<PlayerBiopicPage />} />
         <Route path="/reels" element={<ReelsPage />} />
+        <Route path="/bro-zone" element={<BroZonePage />} />
+        <Route path="/cabinet" element={<TrophyCabinetPage />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Route>
     </Routes>

@@ -17,7 +17,8 @@ const primaryNav = [
   { to: '/', label: 'The Tunnel', end: true },
   { to: '/matches', label: 'Matches', end: false },
   { to: '/intelligence', label: 'War Room', end: false },
-  { to: '/scenarios', label: 'Scenarios', end: false },
+  { to: '/reels', label: 'Reels', end: false },
+  { to: '/bro-zone', label: 'Bro Zone', end: false },
 ];
 
 export function Navbar() {
