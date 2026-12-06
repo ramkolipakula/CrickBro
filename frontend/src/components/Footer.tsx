@@ -9,6 +9,8 @@ export function Footer() {
   const setReducedMotion = useCrickBroStore((s) => s.setReducedMotion);
   const customCursorEnabled = useCrickBroStore((s) => s.customCursorEnabled);
   const setCustomCursorEnabled = useCrickBroStore((s) => s.setCustomCursorEnabled);
+  const reducedSound = useCrickBroStore((s) => s.reducedSound);
+  const setReducedSound = useCrickBroStore((s) => s.setReducedSound);
 
   return (
     <footer className="border-t border-hairline bg-night-pitch/90 mt-16 relative z-10">
@@ -95,6 +97,13 @@ export function Footer() {
               label="Toggle cricket seam cursor"
               activeLabel="Seam Cursor"
               inactiveLabel="OS Cursor"
+            />
+            <StumpToggle
+              checked={reducedSound}
+              onToggle={() => setReducedSound(!reducedSound)}
+              label="Toggle reduced sound"
+              activeLabel="Soft Audio"
+              inactiveLabel="Full Audio"
             />
           </div>
           <ul className="space-y-1 text-floodlight-muted">
