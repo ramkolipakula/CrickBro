@@ -1,7 +1,11 @@
 package com.crickbro.persistence;
 
+import com.crickbro.cricketdata.MatchFormat;
+import com.crickbro.domain.MatchOutcomeType;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 
@@ -31,14 +35,49 @@ public class MatchEntity {
     @Column(name = "match_date")
     private LocalDate matchDate;
 
-    @Column(name = "overs_per_innings", nullable = false)
-    private int oversPerInnings;
+    @Column(name = "overs_per_innings")
+    private Integer oversPerInnings;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "format", nullable = false, length = 16)
+    private MatchFormat format = MatchFormat.T20;
+
+    @Column(name = "competition", length = 200)
+    private String competition;
+
+    @Column(name = "season", length = 32)
+    private String season;
+
+    @Column(name = "match_number", length = 64)
+    private String matchNumber;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "outcome_type", nullable = false, length = 32)
+    private MatchOutcomeType outcomeType = MatchOutcomeType.IN_PROGRESS;
+
+    @Column(name = "winner_team", length = 120)
+    private String winnerTeam;
+
+    @Column(name = "result_summary", length = 255)
+    private String resultSummary;
 
     @Column(name = "source", nullable = false, length = 32)
     private String source;
 
     @Column(name = "external_match_id", length = 120)
     private String externalMatchId;
+
+    @Column(name = "cricsheet_match_id", length = 120)
+    private String cricsheetMatchId;
+
+    @Column(name = "payload_sha256", length = 64)
+    private String payloadSha256;
+
+    @Column(name = "canonical_archive", nullable = false)
+    private boolean canonicalArchive = true;
+
+    @Column(name = "days_scheduled")
+    private Integer daysScheduled;
 
     @Column(name = "created_at", nullable = false)
     private Instant createdAt;
@@ -62,6 +101,41 @@ public class MatchEntity {
             Instant createdAt,
             Instant updatedAt
     ) {
+        this(
+                id, teamA, teamB, battingFirstTeam, venue, matchDate,
+                oversPerInnings,
+                oversPerInnings <= 20 ? MatchFormat.T20 : MatchFormat.ODI,
+                null, null, null,
+                MatchOutcomeType.IN_PROGRESS, null, null,
+                source, externalMatchId, null, null, true, null,
+                createdAt, updatedAt
+        );
+    }
+
+    public MatchEntity(
+            UUID id,
+            String teamA,
+            String teamB,
+            String battingFirstTeam,
+            String venue,
+            LocalDate matchDate,
+            Integer oversPerInnings,
+            MatchFormat format,
+            String competition,
+            String season,
+            String matchNumber,
+            MatchOutcomeType outcomeType,
+            String winnerTeam,
+            String resultSummary,
+            String source,
+            String externalMatchId,
+            String cricsheetMatchId,
+            String payloadSha256,
+            boolean canonicalArchive,
+            Integer daysScheduled,
+            Instant createdAt,
+            Instant updatedAt
+    ) {
         this.id = id;
         this.teamA = teamA;
         this.teamB = teamB;
@@ -69,8 +143,19 @@ public class MatchEntity {
         this.venue = venue;
         this.matchDate = matchDate;
         this.oversPerInnings = oversPerInnings;
+        this.format = format != null ? format : MatchFormat.T20;
+        this.competition = competition;
+        this.season = season;
+        this.matchNumber = matchNumber;
+        this.outcomeType = outcomeType != null ? outcomeType : MatchOutcomeType.IN_PROGRESS;
+        this.winnerTeam = winnerTeam;
+        this.resultSummary = resultSummary;
         this.source = source;
         this.externalMatchId = externalMatchId;
+        this.cricsheetMatchId = cricsheetMatchId;
+        this.payloadSha256 = payloadSha256;
+        this.canonicalArchive = canonicalArchive;
+        this.daysScheduled = daysScheduled;
         this.createdAt = createdAt;
         this.updatedAt = updatedAt;
     }
@@ -81,13 +166,26 @@ public class MatchEntity {
     public String getBattingFirstTeam() { return battingFirstTeam; }
     public String getVenue() { return venue; }
     public LocalDate getMatchDate() { return matchDate; }
-    public int getOversPerInnings() { return oversPerInnings; }
+    public Integer getOversPerInnings() { return oversPerInnings; }
+    public MatchFormat getFormat() { return format; }
+    public String getCompetition() { return competition; }
+    public String getSeason() { return season; }
+    public String getMatchNumber() { return matchNumber; }
+    public MatchOutcomeType getOutcomeType() { return outcomeType; }
+    public String getWinnerTeam() { return winnerTeam; }
+    public String getResultSummary() { return resultSummary; }
     public String getSource() { return source; }
     public String getExternalMatchId() { return externalMatchId; }
+    public String getCricsheetMatchId() { return cricsheetMatchId; }
+    public String getPayloadSha256() { return payloadSha256; }
+    public boolean isCanonicalArchive() { return canonicalArchive; }
+    public Integer getDaysScheduled() { return daysScheduled; }
     public Instant getCreatedAt() { return createdAt; }
     public Instant getUpdatedAt() { return updatedAt; }
 
-    public void setUpdatedAt(Instant updatedAt) {
-        this.updatedAt = updatedAt;
-    }
+    public void setOutcomeType(MatchOutcomeType outcomeType) { this.outcomeType = outcomeType; }
+    public void setWinnerTeam(String winnerTeam) { this.winnerTeam = winnerTeam; }
+    public void setResultSummary(String resultSummary) { this.resultSummary = resultSummary; }
+    public void setCanonicalArchive(boolean canonicalArchive) { this.canonicalArchive = canonicalArchive; }
+    public void setUpdatedAt(Instant updatedAt) { this.updatedAt = updatedAt; }
 }

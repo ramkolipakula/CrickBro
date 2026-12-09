@@ -55,6 +55,7 @@ class MatchEnginePropertyTest {
                     case WIDE -> 1 + (random.nextInt(5) == 0 ? 1 : 0);
                     case NO_BALL -> 1;
                     case BYE, LEG_BYE -> 1 + random.nextInt(2);
+                    case PENALTY -> 5;
                 };
 
                 boolean wicket = false;
@@ -66,7 +67,9 @@ class MatchEnginePropertyTest {
                     if (extraType == ExtraType.NONE || extraType == ExtraType.BYE || extraType == ExtraType.LEG_BYE) {
                         wicket = true;
                         DismissalType[] types = extraType == ExtraType.NONE
-                                ? DismissalType.values()
+                                ? java.util.Arrays.stream(DismissalType.values())
+                                        .filter(DismissalType::countsAsTeamWicket)
+                                        .toArray(DismissalType[]::new)
                                 : new DismissalType[]{DismissalType.RUN_OUT};
                         dismissalType = types[random.nextInt(types.length)];
                         dismissedBatter = (dismissalType == DismissalType.RUN_OUT && random.nextBoolean())

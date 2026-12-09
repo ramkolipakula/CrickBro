@@ -539,6 +539,21 @@ public class CricketDataOrgProvider implements CricketDataProvider {
             if (ballsRemaining != null && ballsRemaining > 0) {
                 requiredRunRate = Math.round((runsRequired * 600.0) / ballsRemaining) / 100.0;
             }
+        } else if (summary.format() == MatchFormat.TEST && currentInningsNum == 4 && inningsList.size() >= 3) {
+            int priorBattingTotal = 0;
+            int priorBowlingTotal = 0;
+            for (int i = 0; i < 3; i++) {
+                NormalizedScorecardInnings sc = inningsList.get(i);
+                if (sc.battingTeam().equalsIgnoreCase(battingTeam)) {
+                    priorBattingTotal += sc.runs();
+                } else {
+                    priorBowlingTotal += sc.runs();
+                }
+            }
+            if (priorBowlingTotal >= priorBattingTotal) {
+                target = (priorBowlingTotal - priorBattingTotal) + 1;
+                runsRequired = Math.max(0, target - runs);
+            }
         }
 
         Double currentRunRate = legalBalls > 0 ? Math.round((runs * 600.0) / legalBalls) / 100.0 : 0.0;
@@ -609,9 +624,7 @@ public class CricketDataOrgProvider implements CricketDataProvider {
             byName.put(bw.name(), bw);
         }
         Integer maxOvers = format.maxOversPerBowler();
-        if (maxOvers != null && squadPlayers != null) {
-            // Note: we only mark squad players not yet bowled as potential quota candidates if <= 11
-            // without falsely assuming non-bowlers are primary bowlers; keep existing bowled figures first.
+        if (squadPlayers != null) {
             for (String player : squadPlayers) {
                 byName.putIfAbsent(player, new NormalizedBowlerLine(
                         player,
@@ -624,8 +637,8 @@ public class CricketDataOrgProvider implements CricketDataProvider {
                         0,
                         0,
                         maxOvers,
-                        maxOvers * 6,
-                        MatchFormat.formatLegalBallsAsOvers(maxOvers * 6)
+                        maxOvers != null ? maxOvers * 6 : null,
+                        maxOvers != null ? MatchFormat.formatLegalBallsAsOvers(maxOvers * 6) : "Unlimited"
                 ));
             }
         }

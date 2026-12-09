@@ -1,9 +1,39 @@
 # Logs & OS
 *.log
+logs/
 .DS_Store
+.AppleDouble
+.LSOverride
+._*
 Thumbs.db
+ehthumbs.db
+Desktop.ini
+desktop.ini
+*.stackdump
+*.swp
+*.swo
+*~
+*.tmp
+*.bak
+*.orig
+*.pid
+*.seed
 
-# Env
+# IDEs & Editors
+.idea/
+*.iml
+*.ipr
+*.iws
+.vscode/
+.classpath
+.project
+.settings/
+.factorypath
+/out/
+/backend/out/
+/frontend/out/
+
+# Env & Secrets
 .env
 .env.*
 !.env.example
@@ -13,17 +43,96 @@ backend/.env.*
 frontend/.env
 frontend/.env.*
 !frontend/.env.example
+key.properties
+local.properties
+*.keystore
+*.jks
+*.p12
+*.pem
+*.key
 
-# Backend
+# Backend (Java / Spring Boot / Maven)
 backend/target/
+backend/build/
 backend/.mvn/wrapper/maven-wrapper.jar
+*.class
+hs_err_pid*
+replay_pid*
+*.hprof
+*.heapdump
+jacoco.exec
+*.db
+*.mv.db
+*.trace.db
+*.sqlite
+*.sqlite3
 
-# Frontend
-frontend/node_modules/
-frontend/dist/
-frontend/.vite/
+# Frontend (Flutter / Dart / Android / iOS / Desktop / Web)
+frontend/.dart_tool/
+frontend/.flutter-plugins
+frontend/.flutter-plugins-dependencies
+frontend/.packages
+frontend/.pub-cache/
+frontend/.pub/
+frontend/build/
 frontend/coverage/
+frontend/.widget_preview/
+frontend/doc/api/
+frontend/**/app.*.symbols
+frontend/**/app.*.map.json
+frontend/test/**/failures/
+.dart_tool/
+.pub-cache/
+.pub/
+
+# Android / Gradle
+.gradle/
+.kotlin/
+.cxx/
+frontend/android/app/debug/
+frontend/android/app/profile/
+frontend/android/app/release/
+frontend/android/app/build/
+frontend/android/captures/
+frontend/android/**/GeneratedPluginRegistrant.*
+*.apk
+*.aab
+*.ap_
+
+# iOS / macOS / Desktop (Flutter platform builds)
+frontend/ios/Pods/
+frontend/ios/.symlinks/
+frontend/ios/Flutter/Flutter.framework
+frontend/ios/Flutter/Flutter.podspec
+frontend/ios/Flutter/Generated.xcconfig
+frontend/ios/Flutter/app.flx
+frontend/ios/Flutter/app.zip
+frontend/ios/Flutter/flutter_assets/
+frontend/ios/Flutter/ephemeral/
+frontend/ios/Flutter/.last_build_id
+frontend/ios/ServiceDefinitions.json
+frontend/ios/Runner/GeneratedPluginRegistrant.*
+frontend/macos/Pods/
+frontend/macos/Flutter/ephemeral/
+frontend/macos/Flutter/GeneratedPluginRegistrant.swift
+frontend/windows/flutter/ephemeral/
+frontend/linux/flutter/ephemeral/
+DerivedData/
+*.xcuserstate
+
+# Frontend Design Prototypes / Node / Vite tooling
+node_modules/
+dist/
+.vite/
+coverage/
+*.tsbuildinfo
+.eslintcache
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
 
 # Sample datasets (do not commit large historical datasets)
-datasets/
+/datasets/
+/backend/datasets/
 *.json.zip

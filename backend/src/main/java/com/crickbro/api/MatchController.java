@@ -75,4 +75,28 @@ public class MatchController {
     public List<BallEventDto> listBallEvents(@PathVariable UUID matchId) {
         return matchService.getMatchEvents(matchId);
     }
+
+    @PostMapping("/{matchId}/declare")
+    @Operation(summary = "Declare current innings in a Test match")
+    public MatchScoreResponse declareInnings(
+            @PathVariable UUID matchId,
+            @org.springframework.web.bind.annotation.RequestParam(defaultValue = "false") boolean enforceFollowOn
+    ) {
+        return matchService.declareCurrentInnings(matchId, enforceFollowOn);
+    }
+
+    @PostMapping("/{matchId}/follow-on")
+    @Operation(summary = "Enforce follow-on after 2nd innings completes in a Test match")
+    public MatchScoreResponse enforceFollowOn(@PathVariable UUID matchId) {
+        return matchService.enforceFollowOn(matchId);
+    }
+
+    @PostMapping("/{matchId}/draw")
+    @Operation(summary = "Conclude a Test match as a draw")
+    public MatchScoreResponse concludeAsDraw(
+            @PathVariable UUID matchId,
+            @org.springframework.web.bind.annotation.RequestParam(required = false) String reason
+    ) {
+        return matchService.concludeAsDraw(matchId, reason);
+    }
 }

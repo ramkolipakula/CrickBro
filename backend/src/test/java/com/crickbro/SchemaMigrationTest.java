@@ -22,6 +22,22 @@ class SchemaMigrationTest extends PostgresIntegrationTestSupport {
                 "SELECT table_name FROM information_schema.tables WHERE table_schema = 'public'",
                 String.class
         );
-        assertThat(tables).contains("matches", "innings", "ball_events", "replay_sessions");
+        assertThat(tables).contains(
+                "matches",
+                "innings",
+                "ball_events",
+                "replay_sessions",
+                "players",
+                "player_aliases",
+                "player_matchup_stats",
+                "historical_tactical_events",
+                "reels",
+                "reel_comments",
+                "reel_user_states",
+                "ai_conversations",
+                "ai_messages",
+                "fan_connect_reports",
+                "user_preferences"
+        );
     }
 }

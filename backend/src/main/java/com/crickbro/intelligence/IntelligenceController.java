@@ -1,24 +1,38 @@
 package com.crickbro.intelligence;
 
+import com.crickbro.intelligence.BallInsightService.BallInsightReport;
 import com.crickbro.intelligence.IntelligenceModels.TacticalIntelligenceReport;
+import com.crickbro.intelligence.WinProbabilityEvaluator.WinProbabilityEvaluationReport;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.util.UUID;
 
 @RestController
 @RequestMapping("/api")
-@Tag(name = "Intelligence", description = "CrickBro probabilistic tactical analysis, bowling quotas, key over detection, and win probability")
+@Tag(name = "Intelligence", description = "CrickBro probabilistic tactical analysis, bowling quotas, key over detection, win probability, and backtesting calibration")
 public class IntelligenceController {
 
     private final MatchIntelligenceService intelligenceService;
+    private final WinProbabilityEvaluator winProbabilityEvaluator;
+    private final BallInsightService ballInsightService;
 
-    public IntelligenceController(MatchIntelligenceService intelligenceService) {
+    @Autowired
+    public IntelligenceController(
+            MatchIntelligenceService intelligenceService,
+            WinProbabilityEvaluator winProbabilityEvaluator,
+            BallInsightService ballInsightService
+    ) {
         this.intelligenceService = intelligenceService;
+        this.winProbabilityEvaluator = winProbabilityEvaluator;
+        this.ballInsightService = ballInsightService;
     }
 
     @GetMapping("/live-matches/{matchId}/intelligence")
@@ -31,5 +45,42 @@ public class IntelligenceController {
     @Operation(summary = "Analyze a local/replayed match situation")
     public TacticalIntelligenceReport analyzeLocalMatch(@PathVariable UUID matchId) {
         return intelligenceService.analyzeLocalMatch(matchId);
+    }
+
+    @GetMapping("/live-matches/{matchId}/ball-insights")
+    @Operation(summary = "Compute Why This Ball Matters, probable moves, partnerships, and fall of wickets for a live match")
+    public BallInsightReport getLiveBallInsights(
+            @PathVariable String matchId,
+            @RequestParam(required = false) Integer over,
+            @RequestParam(required = false) Integer ball,
+            @RequestParam(required = false) Integer innings
+    ) {
+        return ballInsightService.analyzeLiveMatch(matchId, over, ball, innings);
+    }
+
+    @GetMapping("/matches/{matchId}/ball-insights")
+    @Operation(summary = "Compute Why This Ball Matters, probable moves, partnerships, and fall of wickets for a local/replayed match")
+    public BallInsightReport getLocalBallInsights(
+            @PathVariable UUID matchId,
+            @RequestParam(required = false) Integer eventSequence,
+            @RequestParam(required = false) Integer innings
+    ) {
+        return ballInsightService.analyzeLocalMatch(matchId, eventSequence, innings);
+    }
+
+    @GetMapping("/intelligence/win-probability/evaluation")
+    @Operation(summary = "Evaluate win probability model Brier score, log loss, and decile calibration against archived matches")
+    public WinProbabilityEvaluationReport getWinProbabilityEvaluation(
+            @RequestParam(required = false) String format
+    ) {
+        return winProbabilityEvaluator.evaluateArchive(format);
+    }
+
+    @PostMapping("/intelligence/win-probability/evaluate")
+    @Operation(summary = "Recompute win probability backtesting calibration report against archived matches")
+    public WinProbabilityEvaluationReport runWinProbabilityEvaluation(
+            @RequestParam(required = false) String format
+    ) {
+        return winProbabilityEvaluator.evaluateArchive(format);
     }
 }

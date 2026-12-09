@@ -47,6 +47,18 @@ public class BallEventEntity {
     @Column(name = "bowler", nullable = false, length = 120)
     private String bowler;
 
+    @Column(name = "batter_player_id")
+    private UUID batterPlayerId;
+
+    @Column(name = "non_striker_player_id")
+    private UUID nonStrikerPlayerId;
+
+    @Column(name = "bowler_player_id")
+    private UUID bowlerPlayerId;
+
+    @Column(name = "dismissed_player_id")
+    private UUID dismissedPlayerId;
+
     @Column(name = "batter_runs", nullable = false)
     private int batterRuns;
 
@@ -56,6 +68,21 @@ public class BallEventEntity {
     @Enumerated(EnumType.STRING)
     @Column(name = "extra_type", nullable = false, length = 24)
     private ExtraType extraType;
+
+    @Column(name = "wides_runs", nullable = false)
+    private int widesRuns;
+
+    @Column(name = "noballs_runs", nullable = false)
+    private int noballsRuns;
+
+    @Column(name = "byes_runs", nullable = false)
+    private int byesRuns;
+
+    @Column(name = "legbyes_runs", nullable = false)
+    private int legbyesRuns;
+
+    @Column(name = "penalty_runs", nullable = false)
+    private int penaltyRuns;
 
     @Column(name = "total_runs", nullable = false)
     private int totalRuns;
@@ -75,6 +102,9 @@ public class BallEventEntity {
 
     @Column(name = "next_batter", length = 120)
     private String nextBatter;
+
+    @Column(name = "fielder_names", length = 255)
+    private String fielderNames;
 
     @Column(name = "event_timestamp", nullable = false)
     private Instant eventTimestamp;
@@ -97,15 +127,25 @@ public class BallEventEntity {
         entity.batter = event.batter();
         entity.nonStriker = event.nonStriker();
         entity.bowler = event.bowler();
+        entity.batterPlayerId = event.batterPlayerId();
+        entity.nonStrikerPlayerId = event.nonStrikerPlayerId();
+        entity.bowlerPlayerId = event.bowlerPlayerId();
+        entity.dismissedPlayerId = event.dismissedPlayerId();
         entity.batterRuns = event.batterRuns();
         entity.extras = event.extras();
         entity.extraType = event.extraType();
+        entity.widesRuns = event.effectiveWidesRuns();
+        entity.noballsRuns = event.effectiveNoballsRuns();
+        entity.byesRuns = event.effectiveByesRuns();
+        entity.legbyesRuns = event.effectiveLegbyesRuns();
+        entity.penaltyRuns = event.effectivePenaltyRuns();
         entity.totalRuns = event.totalRuns();
         entity.legalDelivery = event.legalDelivery();
         entity.wicket = event.wicket();
         entity.dismissalType = event.dismissalType();
         entity.dismissedBatter = event.dismissedBatter();
         entity.nextBatter = event.nextBatter();
+        entity.fielderNames = event.fielderNames();
         entity.eventTimestamp = event.eventTimestamp();
         entity.createdAt = createdAt;
         return entity;
@@ -132,7 +172,17 @@ public class BallEventEntity {
                 dismissalType,
                 dismissedBatter,
                 nextBatter,
-                eventTimestamp
+                eventTimestamp,
+                widesRuns,
+                noballsRuns,
+                byesRuns,
+                legbyesRuns,
+                penaltyRuns,
+                fielderNames,
+                batterPlayerId,
+                nonStrikerPlayerId,
+                bowlerPlayerId,
+                dismissedPlayerId
         );
     }
 
@@ -146,15 +196,25 @@ public class BallEventEntity {
     public String getBatter() { return batter; }
     public String getNonStriker() { return nonStriker; }
     public String getBowler() { return bowler; }
+    public UUID getBatterPlayerId() { return batterPlayerId; }
+    public UUID getNonStrikerPlayerId() { return nonStrikerPlayerId; }
+    public UUID getBowlerPlayerId() { return bowlerPlayerId; }
+    public UUID getDismissedPlayerId() { return dismissedPlayerId; }
     public int getBatterRuns() { return batterRuns; }
     public int getExtras() { return extras; }
     public ExtraType getExtraType() { return extraType; }
+    public int getWidesRuns() { return widesRuns; }
+    public int getNoballsRuns() { return noballsRuns; }
+    public int getByesRuns() { return byesRuns; }
+    public int getLegbyesRuns() { return legbyesRuns; }
+    public int getPenaltyRuns() { return penaltyRuns; }
     public int getTotalRuns() { return totalRuns; }
     public boolean isLegalDelivery() { return legalDelivery; }
     public boolean isWicket() { return wicket; }
     public DismissalType getDismissalType() { return dismissalType; }
     public String getDismissedBatter() { return dismissedBatter; }
     public String getNextBatter() { return nextBatter; }
+    public String getFielderNames() { return fielderNames; }
     public Instant getEventTimestamp() { return eventTimestamp; }
     public Instant getCreatedAt() { return createdAt; }
 }

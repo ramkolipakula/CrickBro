@@ -77,7 +77,9 @@ public class HistoricalScenarioService {
 
     @Transactional(readOnly = true)
     public HistoricalScenarioSearchResponse searchFromSituation(MatchSituation situation) {
-        int remainingBalls = Math.max(0, situation.maxOvers() * 6 - situation.legalBalls());
+        int remainingBalls = situation.maxOvers() != null
+                ? Math.max(0, situation.maxOvers() * 6 - situation.legalBalls())
+                : Math.max(0, 90 * 6 - situation.legalBalls());
         double oversRem = Math.round((remainingBalls / 6.0) * 100.0) / 100.0;
         ScenarioQueryRequest query = new ScenarioQueryRequest(
                 situation.format(),
@@ -98,7 +100,7 @@ public class HistoricalScenarioService {
         MatchFormat queryFormat = query.format() != null ? query.format() : MatchFormat.T20;
         int limit = query.limit() != null ? query.limit() : 5;
 
-        List<MatchEntity> allMatches = matchRepository.findAllByOrderByCreatedAtDesc();
+        List<MatchEntity> allMatches = matchRepository.findByCanonicalArchiveTrueOrderByMatchDateDescCreatedAtDesc();
         Map<UUID, List<BallEvent>> eventsByMatch = ballEventRepository
                 .findAllByOrderByMatchIdAscInningsNumberAscEventSequenceAsc()
                 .stream()
@@ -117,37 +119,42 @@ public class HistoricalScenarioService {
             if (events.isEmpty()) {
                 continue;
             }
-            MatchFormat matchFormat = match.getOversPerInnings() <= 20 ? MatchFormat.T20 : MatchFormat.ODI;
+            MatchFormat matchFormat = match.getFormat();
             if (queryFormat != MatchFormat.OTHER && matchFormat != queryFormat) {
                 continue;
             }
 
             archivedWithEvents++;
-            MatchState initial = MatchState.initial(
-                    match.getId(),
-                    match.getTeamA(),
-                    match.getTeamB(),
-                    match.getBattingFirstTeam(),
-                    match.getOversPerInnings()
-            );
+            MatchState finalState = matchService.reconstructState(match);
+            MatchState initial = matchFormat == MatchFormat.TEST
+                    ? MatchState.initialTest(match.getId(), match.getTeamA(), match.getTeamB(), match.getBattingFirstTeam(), match.getDaysScheduled())
+                    : MatchState.initialLimitedOvers(match.getId(), match.getTeamA(), match.getTeamB(), match.getBattingFirstTeam(),
+                    match.getOversPerInnings() != null ? match.getOversPerInnings() : 20, matchFormat);
 
-            // Replay all events once to know final innings totals & result, while collecting intermediate states
+            // Replay all events once to collect intermediate states
             List<MatchState> stateTrace = new ArrayList<>(events.size());
             MatchState working = initial;
             for (BallEvent ev : events) {
-                working = matchEngine.apply(working, ev);
+                if (ev.inningsNumber() <= working.maxInningsCount() && working.status() != MatchStatus.COMPLETED) {
+                    if (ev.inningsNumber() > working.currentInningsNumber()
+                            && working.format() == MatchFormat.TEST
+                            && working.currentInnings().status() != com.crickbro.domain.InningsStatus.COMPLETED) {
+                        working = matchEngine.declareInnings(working, false);
+                    }
+                    working = matchEngine.apply(working, ev);
+                }
                 stateTrace.add(working);
             }
-            MatchState finalState = working;
 
+            int maxOversForSim = match.getOversPerInnings() != null ? match.getOversPerInnings() : 90;
             HistoricalScenarioMatch bestSnapshot = null;
             for (int i = 0; i < events.size(); i++) {
                 BallEvent ev = events.get(i);
-                if (ev.inningsNumber() != query.inningsNumber()) {
+                if (ev.inningsNumber() != query.inningsNumber() || ev.inningsNumber() > working.maxInningsCount()) {
                     continue;
                 }
                 MatchState st = stateTrace.get(i);
-                InningsState inn = ev.inningsNumber() == 1 ? st.innings1() : st.innings2();
+                InningsState inn = st.innings(ev.inningsNumber());
                 boolean isOverBoundary = ev.legalDelivery() && (inn.legalBalls() % 6 == 0);
                 boolean isLastInInnings = (i == events.size() - 1) || (events.get(i + 1).inningsNumber() != ev.inningsNumber());
                 if (!isOverBoundary && !isLastInInnings) {
@@ -155,13 +162,13 @@ public class HistoricalScenarioService {
                 }
 
                 evaluatedSnapshots++;
-                double similarity = computeSimilarity(query, st, inn, match.getOversPerInnings());
+                double similarity = computeSimilarity(query, st, inn, maxOversForSim);
                 if (similarity < MIN_SIMILARITY_THRESHOLD) {
                     continue;
                 }
 
                 if (bestSnapshot == null || similarity > bestSnapshot.similarityScore()) {
-                    InningsState finalInn = ev.inningsNumber() == 1 ? finalState.innings1() : finalState.innings2();
+                    InningsState finalInn = finalState.innings(ev.inningsNumber());
                     int runsAfter = Math.max(0, finalInn.totalRuns() - inn.totalRuns());
                     int wicketsAfter = Math.max(0, finalInn.wickets() - inn.wickets());
                     Boolean chasingWon = null;

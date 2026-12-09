@@ -5,7 +5,8 @@ public enum ExtraType {
     WIDE(false),
     NO_BALL(false),
     BYE(true),
-    LEG_BYE(true);
+    LEG_BYE(true),
+    PENALTY(true);
 
     private final boolean legalDelivery;
 

@@ -1,0 +1,557 @@
+import 'package:crickbro/data/models/match_models.dart';
+
+class BowlerQuotaStateModel {
+  final String name;
+  final int legalBallsBowled;
+  final String oversBowled;
+  final int? maxOversAllowed;
+  final int legalBallsRemaining;
+  final String oversRemaining;
+  final int runsConceded;
+  final int wickets;
+  final double economy;
+  final double bowlingQualityScore;
+  final bool currentlyMidOver;
+
+  const BowlerQuotaStateModel({
+    required this.name,
+    required this.legalBallsBowled,
+    required this.oversBowled,
+    this.maxOversAllowed,
+    required this.legalBallsRemaining,
+    required this.oversRemaining,
+    required this.runsConceded,
+    required this.wickets,
+    required this.economy,
+    required this.bowlingQualityScore,
+    required this.currentlyMidOver,
+  });
+
+  factory BowlerQuotaStateModel.fromJson(Map<String, dynamic> json) {
+    return BowlerQuotaStateModel(
+      name: (json['name'] ?? '').toString(),
+      legalBallsBowled: (json['legalBallsBowled'] as num?)?.toInt() ?? 0,
+      oversBowled: (json['oversBowled'] ?? '0.0').toString(),
+      maxOversAllowed: (json['maxOversAllowed'] as num?)?.toInt(),
+      legalBallsRemaining: (json['legalBallsRemaining'] as num?)?.toInt() ?? 0,
+      oversRemaining: (json['oversRemaining'] ?? '0.0').toString(),
+      runsConceded: (json['runsConceded'] as num?)?.toInt() ?? 0,
+      wickets: (json['wickets'] as num?)?.toInt() ?? 0,
+      economy: (json['economy'] as num?)?.toDouble() ?? 0.0,
+      bowlingQualityScore: (json['bowlingQualityScore'] as num?)?.toDouble() ?? 0.0,
+      currentlyMidOver: json['currentlyMidOver'] as bool? ?? false,
+    );
+  }
+}
+
+class OverBowlerAssignmentModel {
+  final int overNumber;
+  final String bowler;
+  final double probability;
+
+  const OverBowlerAssignmentModel({
+    required this.overNumber,
+    required this.bowler,
+    required this.probability,
+  });
+
+  factory OverBowlerAssignmentModel.fromJson(Map<String, dynamic> json) {
+    return OverBowlerAssignmentModel(
+      overNumber: (json['overNumber'] as num?)?.toInt() ?? 1,
+      bowler: (json['bowler'] ?? '').toString(),
+      probability: (json['probability'] as num?)?.toDouble() ?? 0.0,
+    );
+  }
+}
+
+class BowlingAllocationOptionModel {
+  final int rank;
+  final double probability;
+  final List<OverBowlerAssignmentModel> assignments;
+  final String rationale;
+
+  const BowlingAllocationOptionModel({
+    required this.rank,
+    required this.probability,
+    required this.assignments,
+    required this.rationale,
+  });
+
+  factory BowlingAllocationOptionModel.fromJson(Map<String, dynamic> json) {
+    return BowlingAllocationOptionModel(
+      rank: (json['rank'] as num?)?.toInt() ?? 1,
+      probability: (json['probability'] as num?)?.toDouble() ?? 0.0,
+      assignments: (json['assignments'] as List<dynamic>? ?? const [])
+          .map((e) => OverBowlerAssignmentModel.fromJson(e as Map<String, dynamic>))
+          .toList(),
+      rationale: (json['rationale'] ?? '').toString(),
+    );
+  }
+}
+
+class KeyOverProjectionModel {
+  final int overNumber;
+  final String projectedBowler;
+  final double bowlerProbability;
+  final double expectedRuns;
+  final double expectedWickets;
+  final double winProbabilitySwing;
+  final double impactScore;
+  final String opportunitySide;
+  final String rationale;
+
+  const KeyOverProjectionModel({
+    required this.overNumber,
+    required this.projectedBowler,
+    required this.bowlerProbability,
+    required this.expectedRuns,
+    required this.expectedWickets,
+    required this.winProbabilitySwing,
+    required this.impactScore,
+    required this.opportunitySide,
+    required this.rationale,
+  });
+
+  factory KeyOverProjectionModel.fromJson(Map<String, dynamic> json) {
+    return KeyOverProjectionModel(
+      overNumber: (json['overNumber'] as num?)?.toInt() ?? 1,
+      projectedBowler: (json['projectedBowler'] ?? '').toString(),
+      bowlerProbability: (json['bowlerProbability'] as num?)?.toDouble() ?? 0.0,
+      expectedRuns: (json['expectedRuns'] as num?)?.toDouble() ?? 0.0,
+      expectedWickets: (json['expectedWickets'] as num?)?.toDouble() ?? 0.0,
+      winProbabilitySwing: (json['winProbabilitySwing'] as num?)?.toDouble() ?? 0.0,
+      impactScore: (json['impactScore'] as num?)?.toDouble() ?? 0.0,
+      opportunitySide: (json['opportunitySide'] ?? 'BALANCED').toString(),
+      rationale: (json['rationale'] ?? '').toString(),
+    );
+  }
+}
+
+class WinProbabilityTrendPointModel {
+  final String label;
+  final int overNumber;
+  final int runs;
+  final int wickets;
+  final double battingWinProbability;
+  final double bowlingWinProbability;
+
+  const WinProbabilityTrendPointModel({
+    required this.label,
+    required this.overNumber,
+    required this.runs,
+    required this.wickets,
+    required this.battingWinProbability,
+    required this.bowlingWinProbability,
+  });
+
+  factory WinProbabilityTrendPointModel.fromJson(Map<String, dynamic> json) {
+    return WinProbabilityTrendPointModel(
+      label: (json['label'] ?? '').toString(),
+      overNumber: (json['overNumber'] as num?)?.toInt() ?? 0,
+      runs: (json['runs'] as num?)?.toInt() ?? 0,
+      wickets: (json['wickets'] as num?)?.toInt() ?? 0,
+      battingWinProbability: (json['battingWinProbability'] as num?)?.toDouble() ?? 50.0,
+      bowlingWinProbability: (json['bowlingWinProbability'] as num?)?.toDouble() ?? 50.0,
+    );
+  }
+}
+
+class TurningPointModel {
+  final String overLabel;
+  final String description;
+  final double battingWinProbDelta;
+
+  const TurningPointModel({
+    required this.overLabel,
+    required this.description,
+    required this.battingWinProbDelta,
+  });
+
+  factory TurningPointModel.fromJson(Map<String, dynamic> json) {
+    return TurningPointModel(
+      overLabel: (json['overLabel'] ?? '').toString(),
+      description: (json['description'] ?? '').toString(),
+      battingWinProbDelta: (json['battingWinProbDelta'] as num?)?.toDouble() ?? 0.0,
+    );
+  }
+}
+
+class WinProbabilityReportModel {
+  final double battingWinProbability;
+  final double bowlingWinProbability;
+  final double? drawProbability;
+  final double pressureIndex;
+  final List<WinProbabilityTrendPointModel> trend;
+  final List<TurningPointModel> turningPoints;
+  final String modelNote;
+  final String dataLimitations;
+
+  const WinProbabilityReportModel({
+    required this.battingWinProbability,
+    required this.bowlingWinProbability,
+    this.drawProbability,
+    required this.pressureIndex,
+    required this.trend,
+    required this.turningPoints,
+    required this.modelNote,
+    required this.dataLimitations,
+  });
+
+  factory WinProbabilityReportModel.fromJson(Map<String, dynamic> json) {
+    return WinProbabilityReportModel(
+      battingWinProbability: (json['battingWinProbability'] as num?)?.toDouble() ?? 50.0,
+      bowlingWinProbability: (json['bowlingWinProbability'] as num?)?.toDouble() ?? 50.0,
+      drawProbability: (json['drawProbability'] as num?)?.toDouble(),
+      pressureIndex: (json['pressureIndex'] as num?)?.toDouble() ?? 50.0,
+      trend: (json['trend'] as List<dynamic>? ?? const [])
+          .map((e) => WinProbabilityTrendPointModel.fromJson(e as Map<String, dynamic>))
+          .toList(),
+      turningPoints: (json['turningPoints'] as List<dynamic>? ?? const [])
+          .map((e) => TurningPointModel.fromJson(e as Map<String, dynamic>))
+          .toList(),
+      modelNote: (json['modelNote'] ?? '').toString(),
+      dataLimitations: (json['dataLimitations'] ?? '').toString(),
+    );
+  }
+}
+
+class TacticalIntelligenceReportModel {
+  final String matchId;
+  final String matchTitle;
+  final String dataSource;
+  final String confidence;
+  final String confidenceReason;
+  final WinProbabilityReportModel winProbability;
+  final List<BowlerQuotaStateModel> bowlingQuotas;
+  final List<BowlingAllocationOptionModel> predictedAllocations;
+  final KeyOverProjectionModel? keyOver;
+  final List<KeyOverProjectionModel> remainingOverProjections;
+  final String tacticalExplanation;
+
+  const TacticalIntelligenceReportModel({
+    required this.matchId,
+    required this.matchTitle,
+    required this.dataSource,
+    required this.confidence,
+    required this.confidenceReason,
+    required this.winProbability,
+    required this.bowlingQuotas,
+    required this.predictedAllocations,
+    this.keyOver,
+    required this.remainingOverProjections,
+    required this.tacticalExplanation,
+  });
+
+  factory TacticalIntelligenceReportModel.fromJson(Map<String, dynamic> json) {
+    return TacticalIntelligenceReportModel(
+      matchId: (json['matchId'] ?? '').toString(),
+      matchTitle: (json['matchTitle'] ?? '').toString(),
+      dataSource: (json['dataSource'] ?? '').toString(),
+      confidence: (json['confidence'] ?? 'MEDIUM').toString(),
+      confidenceReason: (json['confidenceReason'] ?? '').toString(),
+      winProbability: WinProbabilityReportModel.fromJson(
+        json['winProbability'] as Map<String, dynamic>,
+      ),
+      bowlingQuotas: (json['bowlingQuotas'] as List<dynamic>? ?? const [])
+          .map((e) => BowlerQuotaStateModel.fromJson(e as Map<String, dynamic>))
+          .toList(),
+      predictedAllocations: (json['predictedAllocations'] as List<dynamic>? ?? const [])
+          .map((e) => BowlingAllocationOptionModel.fromJson(e as Map<String, dynamic>))
+          .toList(),
+      keyOver: json['keyOver'] != null
+          ? KeyOverProjectionModel.fromJson(json['keyOver'] as Map<String, dynamic>)
+          : null,
+      remainingOverProjections:
+          (json['remainingOverProjections'] as List<dynamic>? ?? const [])
+              .map((e) => KeyOverProjectionModel.fromJson(e as Map<String, dynamic>))
+              .toList(),
+      tacticalExplanation: (json['tacticalExplanation'] ?? '').toString(),
+    );
+  }
+}
+
+class ProbableMoveModel {
+  final String title;
+  final String side;
+  final int probabilityPercent;
+  final String reasoning;
+
+  const ProbableMoveModel({
+    required this.title,
+    required this.side,
+    required this.probabilityPercent,
+    required this.reasoning,
+  });
+
+  factory ProbableMoveModel.fromJson(Map<String, dynamic> json) {
+    return ProbableMoveModel(
+      title: (json['title'] ?? '').toString(),
+      side: (json['side'] ?? 'BATTING').toString(),
+      probabilityPercent: (json['probabilityPercent'] as num?)?.toInt() ?? 40,
+      reasoning: (json['reasoning'] ?? '').toString(),
+    );
+  }
+}
+
+class PartnershipModel {
+  final int wicketNumber;
+  final String batterA;
+  final String batterB;
+  final int runs;
+  final int balls;
+  final bool unbroken;
+
+  const PartnershipModel({
+    required this.wicketNumber,
+    required this.batterA,
+    required this.batterB,
+    required this.runs,
+    required this.balls,
+    required this.unbroken,
+  });
+
+  factory PartnershipModel.fromJson(Map<String, dynamic> json) {
+    return PartnershipModel(
+      wicketNumber: (json['wicketNumber'] as num?)?.toInt() ?? 1,
+      batterA: (json['batterA'] ?? '').toString(),
+      batterB: (json['batterB'] ?? '').toString(),
+      runs: (json['runs'] as num?)?.toInt() ?? 0,
+      balls: (json['balls'] as num?)?.toInt() ?? 0,
+      unbroken: json['unbroken'] as bool? ?? false,
+    );
+  }
+}
+
+class BallInsightReportModel {
+  final String matchId;
+  final int inningsNumber;
+  final int overNumber;
+  final int ballNumber;
+  final String overLabel;
+  final int runs;
+  final int wickets;
+  final int? target;
+  final int? runsRequired;
+  final int? ballsRemaining;
+  final double? currentRunRate;
+  final double? requiredRunRate;
+  final double battingWinProbability;
+  final double bowlingWinProbability;
+  final double? drawProbability;
+  final double boundaryWinProbDelta;
+  final double dotWinProbDelta;
+  final double wicketWinProbDelta;
+  final String headline;
+  final String whyThisBallMatters;
+  final List<ProbableMoveModel> mostProbableMoves;
+  final List<PartnershipModel> partnerships;
+  final List<FallOfWicketModel> fallOfWickets;
+  final String modelDisclaimer;
+
+  const BallInsightReportModel({
+    required this.matchId,
+    required this.inningsNumber,
+    required this.overNumber,
+    required this.ballNumber,
+    required this.overLabel,
+    required this.runs,
+    required this.wickets,
+    this.target,
+    this.runsRequired,
+    this.ballsRemaining,
+    this.currentRunRate,
+    this.requiredRunRate,
+    required this.battingWinProbability,
+    required this.bowlingWinProbability,
+    this.drawProbability,
+    required this.boundaryWinProbDelta,
+    required this.dotWinProbDelta,
+    required this.wicketWinProbDelta,
+    required this.headline,
+    required this.whyThisBallMatters,
+    required this.mostProbableMoves,
+    required this.partnerships,
+    required this.fallOfWickets,
+    required this.modelDisclaimer,
+  });
+
+  factory BallInsightReportModel.fromJson(Map<String, dynamic> json) {
+    return BallInsightReportModel(
+      matchId: (json['matchId'] ?? '').toString(),
+      inningsNumber: (json['inningsNumber'] as num?)?.toInt() ?? 1,
+      overNumber: (json['overNumber'] as num?)?.toInt() ?? 0,
+      ballNumber: (json['ballNumber'] as num?)?.toInt() ?? 0,
+      overLabel: (json['overLabel'] ?? '0.0').toString(),
+      runs: (json['runs'] as num?)?.toInt() ?? 0,
+      wickets: (json['wickets'] as num?)?.toInt() ?? 0,
+      target: (json['target'] as num?)?.toInt(),
+      runsRequired: (json['runsRequired'] as num?)?.toInt(),
+      ballsRemaining: (json['ballsRemaining'] as num?)?.toInt(),
+      currentRunRate: (json['currentRunRate'] as num?)?.toDouble(),
+      requiredRunRate: (json['requiredRunRate'] as num?)?.toDouble(),
+      battingWinProbability: (json['battingWinProbability'] as num?)?.toDouble() ?? 50.0,
+      bowlingWinProbability: (json['bowlingWinProbability'] as num?)?.toDouble() ?? 50.0,
+      drawProbability: (json['drawProbability'] as num?)?.toDouble(),
+      boundaryWinProbDelta: (json['boundaryWinProbDelta'] as num?)?.toDouble() ?? 0.0,
+      dotWinProbDelta: (json['dotWinProbDelta'] as num?)?.toDouble() ?? 0.0,
+      wicketWinProbDelta: (json['wicketWinProbDelta'] as num?)?.toDouble() ?? 0.0,
+      headline: (json['headline'] ?? '').toString(),
+      whyThisBallMatters: (json['whyThisBallMatters'] ?? '').toString(),
+      mostProbableMoves: (json['mostProbableMoves'] as List<dynamic>? ?? const [])
+          .map((e) => ProbableMoveModel.fromJson(e as Map<String, dynamic>))
+          .toList(),
+      partnerships: (json['partnerships'] as List<dynamic>? ?? const [])
+          .map((e) => PartnershipModel.fromJson(e as Map<String, dynamic>))
+          .toList(),
+      fallOfWickets: (json['fallOfWickets'] as List<dynamic>? ?? const [])
+          .map((e) => FallOfWicketModel.fromJson(e as Map<String, dynamic>))
+          .toList(),
+      modelDisclaimer: (json['modelDisclaimer'] ?? '').toString(),
+    );
+  }
+}
+
+class PlayerMatchupReportModel {
+  final String resolvedBatterName;
+  final String resolvedBowlerName;
+  final bool hasHistoricalData;
+  final bool zeroDismissalsInObservedData;
+  final String statusMessage;
+  final int runs;
+  final int ballsFaced;
+  final int legalBalls;
+  final int dotBalls;
+  final double strikeRate;
+  final double dotBallPercentage;
+  final int fours;
+  final int sixes;
+  final int dismissals;
+  final int matchesCount;
+  final String filterDescription;
+
+  const PlayerMatchupReportModel({
+    required this.resolvedBatterName,
+    required this.resolvedBowlerName,
+    required this.hasHistoricalData,
+    required this.zeroDismissalsInObservedData,
+    required this.statusMessage,
+    required this.runs,
+    required this.ballsFaced,
+    required this.legalBalls,
+    required this.dotBalls,
+    required this.strikeRate,
+    required this.dotBallPercentage,
+    required this.fours,
+    required this.sixes,
+    required this.dismissals,
+    required this.matchesCount,
+    required this.filterDescription,
+  });
+
+  double get boundaryPercentage =>
+      ballsFaced > 0 ? (((fours + sixes) * 1000.0) / ballsFaced).round() / 10.0 : 0.0;
+
+  factory PlayerMatchupReportModel.fromJson(Map<String, dynamic> json) {
+    final coverage = json['coverage'] as Map<String, dynamic>?;
+    return PlayerMatchupReportModel(
+      resolvedBatterName: (json['resolvedBatterName'] ?? '').toString(),
+      resolvedBowlerName: (json['resolvedBowlerName'] ?? '').toString(),
+      hasHistoricalData: json['hasHistoricalData'] as bool? ?? false,
+      zeroDismissalsInObservedData:
+          json['zeroDismissalsInObservedData'] as bool? ?? false,
+      statusMessage: (json['statusMessage'] ?? '').toString(),
+      runs: (json['runs'] as num?)?.toInt() ?? 0,
+      ballsFaced: (json['ballsFaced'] as num?)?.toInt() ?? 0,
+      legalBalls: (json['legalBalls'] as num?)?.toInt() ?? 0,
+      dotBalls: (json['dotBalls'] as num?)?.toInt() ?? 0,
+      strikeRate: (json['strikeRate'] as num?)?.toDouble() ?? 0.0,
+      dotBallPercentage: (json['dotBallPercentage'] as num?)?.toDouble() ?? 0.0,
+      fours: (json['fours'] as num?)?.toInt() ?? 0,
+      sixes: (json['sixes'] as num?)?.toInt() ?? 0,
+      dismissals: (json['dismissals'] as num?)?.toInt() ?? 0,
+      matchesCount: (json['matchesCount'] as num?)?.toInt() ?? 0,
+      filterDescription:
+          (coverage?['appliedFiltersDescription'] ?? 'Cricsheet Archive').toString(),
+    );
+  }
+}
+
+class HistoricalScenarioMatchModel {
+  final String matchId;
+  final String teams;
+  final String venue;
+  final String matchDate;
+  final String format;
+  final int inningsNumber;
+  final String similarSituation;
+  final int runsScoredInRemainingOvers;
+  final int wicketsLostInRemainingOvers;
+  final bool? chasingTeamWon;
+  final String finalResult;
+  final double similarityScore;
+  final String confidence;
+  final String dataSource;
+
+  const HistoricalScenarioMatchModel({
+    required this.matchId,
+    required this.teams,
+    required this.venue,
+    required this.matchDate,
+    required this.format,
+    required this.inningsNumber,
+    required this.similarSituation,
+    required this.runsScoredInRemainingOvers,
+    required this.wicketsLostInRemainingOvers,
+    this.chasingTeamWon,
+    required this.finalResult,
+    required this.similarityScore,
+    required this.confidence,
+    required this.dataSource,
+  });
+
+  factory HistoricalScenarioMatchModel.fromJson(Map<String, dynamic> json) {
+    return HistoricalScenarioMatchModel(
+      matchId: (json['matchId'] ?? '').toString(),
+      teams: (json['teams'] ?? '').toString(),
+      venue: (json['venue'] ?? '').toString(),
+      matchDate: (json['matchDate'] ?? '').toString(),
+      format: (json['format'] ?? 'T20').toString(),
+      inningsNumber: (json['inningsNumber'] as num?)?.toInt() ?? 1,
+      similarSituation: (json['similarSituation'] ?? '').toString(),
+      runsScoredInRemainingOvers:
+          (json['runsScoredInRemainingOvers'] as num?)?.toInt() ?? 0,
+      wicketsLostInRemainingOvers:
+          (json['wicketsLostInRemainingOvers'] as num?)?.toInt() ?? 0,
+      chasingTeamWon: json['chasingTeamWon'] as bool?,
+      finalResult: (json['finalResult'] ?? '').toString(),
+      similarityScore: (json['similarityScore'] as num?)?.toDouble() ?? 0.0,
+      confidence: (json['confidence'] ?? 'MEDIUM').toString(),
+      dataSource: (json['dataSource'] ?? 'CRICSHEET').toString(),
+    );
+  }
+}
+
+class HistoricalScenarioSearchResponseModel {
+  final int archivedMatchesCount;
+  final int evaluatedSnapshotsCount;
+  final String message;
+  final List<HistoricalScenarioMatchModel> matches;
+
+  const HistoricalScenarioSearchResponseModel({
+    required this.archivedMatchesCount,
+    required this.evaluatedSnapshotsCount,
+    required this.message,
+    required this.matches,
+  });
+
+  factory HistoricalScenarioSearchResponseModel.fromJson(Map<String, dynamic> json) {
+    return HistoricalScenarioSearchResponseModel(
+      archivedMatchesCount: (json['archivedMatchesCount'] as num?)?.toInt() ?? 0,
+      evaluatedSnapshotsCount: (json['evaluatedSnapshotsCount'] as num?)?.toInt() ?? 0,
+      message: (json['message'] ?? '').toString(),
+      matches: (json['matches'] as List<dynamic>? ?? const [])
+          .map((e) => HistoricalScenarioMatchModel.fromJson(e as Map<String, dynamic>))
+          .toList(),
+    );
+  }
+}

@@ -7,11 +7,15 @@ import com.crickbro.api.dto.MatchDtos.MatchDetailResponse;
 import com.crickbro.api.dto.MatchDtos.MatchScoreResponse;
 import com.crickbro.api.dto.MatchDtos.MatchSummaryResponse;
 import com.crickbro.api.dto.SubmitBallEventRequest;
+import com.crickbro.cricketdata.MatchFormat;
 import com.crickbro.domain.BallEvent;
 import com.crickbro.domain.ExtraType;
 import com.crickbro.domain.InningsState;
+import com.crickbro.domain.InningsStatus;
 import com.crickbro.domain.MatchEngine;
+import com.crickbro.domain.MatchOutcomeType;
 import com.crickbro.domain.MatchState;
+import com.crickbro.domain.MatchStatus;
 import com.crickbro.domain.UnsupportedCricketRuleException;
 import com.crickbro.persistence.BallEventEntity;
 import com.crickbro.persistence.BallEventRepository;
@@ -25,8 +29,10 @@ import org.springframework.transaction.annotation.Transactional;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.stream.Collectors;
 
 @Service
 public class MatchService {
@@ -50,15 +56,37 @@ public class MatchService {
 
     @Transactional
     public MatchDetailResponse createMatch(CreateMatchRequest request) {
+        MatchFormat format = request.format();
+        Integer overs = request.oversPerInnings();
+        if (format == null) {
+            format = (overs != null && overs > 20) ? MatchFormat.ODI : MatchFormat.T20;
+        }
+        if (format == MatchFormat.TEST) {
+            overs = null;
+        } else if (overs == null) {
+            overs = format == MatchFormat.ODI ? 50 : 20;
+        }
+
         MatchEntity entity = createMatchEntity(
                 request.teamA(),
                 request.teamB(),
                 request.battingFirstTeam(),
                 request.venue(),
                 request.matchDate(),
-                request.oversPerInnings() != null ? request.oversPerInnings() : 20,
+                overs,
+                format,
+                null,
+                null,
+                null,
+                MatchOutcomeType.IN_PROGRESS,
+                null,
+                null,
                 "MANUAL",
-                null
+                null,
+                null,
+                null,
+                true,
+                format == MatchFormat.TEST ? (request.daysScheduled() != null ? request.daysScheduled() : 5) : null
         );
         MatchState state = reconstructState(entity);
         return MatchDetailResponse.from(entity, state);
@@ -75,6 +103,37 @@ public class MatchService {
             String source,
             String externalMatchId
     ) {
+        MatchFormat format = oversPerInnings <= 20 ? MatchFormat.T20 : MatchFormat.ODI;
+        return createMatchEntity(
+                rawTeamA, rawTeamB, rawBattingFirst, venue, matchDate,
+                oversPerInnings, format, null, null, null,
+                MatchOutcomeType.IN_PROGRESS, null, null,
+                source, externalMatchId, null, null, true, null
+        );
+    }
+
+    @Transactional
+    public MatchEntity createMatchEntity(
+            String rawTeamA,
+            String rawTeamB,
+            String rawBattingFirst,
+            String venue,
+            LocalDate matchDate,
+            Integer oversPerInnings,
+            MatchFormat format,
+            String competition,
+            String season,
+            String matchNumber,
+            MatchOutcomeType outcomeType,
+            String winnerTeam,
+            String resultSummary,
+            String source,
+            String externalMatchId,
+            String cricsheetMatchId,
+            String payloadSha256,
+            boolean canonicalArchive,
+            Integer daysScheduled
+    ) {
         String teamA = rawTeamA.trim();
         String teamB = rawTeamB.trim();
         String battingFirst = rawBattingFirst.trim();
@@ -86,6 +145,9 @@ public class MatchService {
             throw new UnsupportedCricketRuleException("battingFirstTeam must match either teamA or teamB");
         }
 
+        MatchFormat resolvedFormat = format != null
+                ? format
+                : (oversPerInnings == null ? MatchFormat.TEST : (oversPerInnings <= 20 ? MatchFormat.T20 : MatchFormat.ODI));
         String bowlingFirst = battingFirst.equals(teamA) ? teamB : teamA;
         Instant now = Instant.now();
         UUID matchId = UUID.randomUUID();
@@ -97,9 +159,20 @@ public class MatchService {
                 battingFirst,
                 venue != null && !venue.isBlank() ? venue.trim() : null,
                 matchDate,
-                oversPerInnings,
+                resolvedFormat == MatchFormat.TEST ? null : oversPerInnings,
+                resolvedFormat,
+                competition,
+                season,
+                matchNumber,
+                outcomeType != null ? outcomeType : MatchOutcomeType.IN_PROGRESS,
+                winnerTeam,
+                resultSummary,
                 source,
                 externalMatchId,
+                cricsheetMatchId,
+                payloadSha256,
+                canonicalArchive,
+                daysScheduled,
                 now,
                 now
         );
@@ -107,6 +180,10 @@ public class MatchService {
 
         inningsRepository.save(new InningsEntity(UUID.randomUUID(), matchId, 1, battingFirst, bowlingFirst, now));
         inningsRepository.save(new InningsEntity(UUID.randomUUID(), matchId, 2, bowlingFirst, battingFirst, now));
+        if (resolvedFormat == MatchFormat.TEST) {
+            inningsRepository.save(new InningsEntity(UUID.randomUUID(), matchId, 3, battingFirst, bowlingFirst, now));
+            inningsRepository.save(new InningsEntity(UUID.randomUUID(), matchId, 4, bowlingFirst, battingFirst, now));
+        }
 
         return match;
     }
@@ -117,23 +194,20 @@ public class MatchService {
         if (matches.isEmpty()) {
             return List.of();
         }
-        java.util.Map<UUID, List<BallEvent>> eventsByMatch = ballEventRepository
+        Map<UUID, List<BallEvent>> eventsByMatch = ballEventRepository
                 .findAllByOrderByMatchIdAscInningsNumberAscEventSequenceAsc()
                 .stream()
                 .map(BallEventEntity::toDomain)
-                .collect(java.util.stream.Collectors.groupingBy(BallEvent::matchId));
+                .collect(Collectors.groupingBy(BallEvent::matchId));
+        Map<UUID, List<InningsEntity>> inningsByMatch = inningsRepository.findAll()
+                .stream()
+                .collect(Collectors.groupingBy(InningsEntity::getMatchId));
 
         return matches.stream()
                 .map(entity -> {
-                    MatchState initial = MatchState.initial(
-                            entity.getId(),
-                            entity.getTeamA(),
-                            entity.getTeamB(),
-                            entity.getBattingFirstTeam(),
-                            entity.getOversPerInnings()
-                    );
                     List<BallEvent> events = eventsByMatch.getOrDefault(entity.getId(), List.of());
-                    return MatchSummaryResponse.from(entity, matchEngine.replay(initial, events));
+                    List<InningsEntity> inningsMeta = inningsByMatch.getOrDefault(entity.getId(), List.of());
+                    return MatchSummaryResponse.from(entity, reconstructStateFromData(entity, inningsMeta, events));
                 })
                 .toList();
     }
@@ -213,13 +287,12 @@ public class MatchService {
         );
 
         MatchState updatedState = matchEngine.apply(currentState, candidate);
-        InningsState updatedInnings = targetInnings == 1 ? updatedState.innings1() : updatedState.innings2();
+        InningsState updatedInnings = updatedState.innings(targetInnings);
         BallEvent normalizedEvent = updatedInnings.deliveries().get(updatedInnings.deliveries().size() - 1);
 
         Instant now = Instant.now();
         ballEventRepository.saveAndFlush(BallEventEntity.fromDomain(normalizedEvent, now));
-        match.setUpdatedAt(now);
-        matchRepository.save(match);
+        syncMatchOutcome(match, updatedState, now);
 
         return new BallEventSubmissionResponse(
                 false,
@@ -229,24 +302,138 @@ public class MatchService {
     }
 
     @Transactional
+    public MatchScoreResponse declareCurrentInnings(UUID matchId, boolean enforceFollowOn) {
+        MatchEntity match = matchRepository.findByIdForUpdate(matchId)
+                .orElseThrow(() -> new ResourceNotFoundException("Match not found: " + matchId));
+        MatchState current = reconstructState(match);
+        int innNum = current.currentInningsNumber();
+        MatchState updated = matchEngine.declareInnings(current, enforceFollowOn);
+
+        inningsRepository.findByMatchIdAndInningsNumber(matchId, innNum).ifPresent(innEntity -> {
+            innEntity.setDeclared(true);
+            inningsRepository.save(innEntity);
+        });
+        if (updated.followOnEnforced()) {
+            persistFollowOnInningsMetadata(matchId, updated);
+        }
+        syncMatchOutcome(match, updated, Instant.now());
+        return MatchScoreResponse.from(updated);
+    }
+
+    @Transactional
+    public MatchScoreResponse enforceFollowOn(UUID matchId) {
+        MatchEntity match = matchRepository.findByIdForUpdate(matchId)
+                .orElseThrow(() -> new ResourceNotFoundException("Match not found: " + matchId));
+        MatchState current = reconstructState(match);
+        MatchState updated = matchEngine.enforceFollowOn(current);
+        persistFollowOnInningsMetadata(matchId, updated);
+        syncMatchOutcome(match, updated, Instant.now());
+        return MatchScoreResponse.from(updated);
+    }
+
+    @Transactional
+    public MatchScoreResponse concludeAsDraw(UUID matchId, String reason) {
+        MatchEntity match = matchRepository.findByIdForUpdate(matchId)
+                .orElseThrow(() -> new ResourceNotFoundException("Match not found: " + matchId));
+        MatchState current = reconstructState(match);
+        MatchState updated = matchEngine.concludeAsDraw(current, reason);
+        syncMatchOutcome(match, updated, Instant.now());
+        return MatchScoreResponse.from(updated);
+    }
+
+    private void persistFollowOnInningsMetadata(UUID matchId, MatchState updated) {
+        inningsRepository.findByMatchIdAndInningsNumber(matchId, 3).ifPresent(i3 -> {
+            InningsState st3 = updated.innings(3);
+            i3.setBattingTeam(st3.battingTeam());
+            i3.setBowlingTeam(st3.bowlingTeam());
+            i3.setFollowOn(true);
+            inningsRepository.save(i3);
+        });
+        inningsRepository.findByMatchIdAndInningsNumber(matchId, 4).ifPresent(i4 -> {
+            InningsState st4 = updated.innings(4);
+            i4.setBattingTeam(st4.battingTeam());
+            i4.setBowlingTeam(st4.bowlingTeam());
+            inningsRepository.save(i4);
+        });
+    }
+
+    private void syncMatchOutcome(MatchEntity match, MatchState state, Instant now) {
+        if (state.status() == MatchStatus.COMPLETED) {
+            match.setOutcomeType(state.outcomeType());
+            match.setWinnerTeam(state.winnerTeam());
+            match.setResultSummary(state.resultSummary());
+        }
+        match.setUpdatedAt(now);
+        matchRepository.save(match);
+    }
+
+    @Transactional
     public MatchState reconstructState(UUID matchId) {
         return reconstructState(findMatchOrThrow(matchId));
     }
 
     public MatchState reconstructState(MatchEntity match) {
-        MatchState initial = MatchState.initial(
-                match.getId(),
-                match.getTeamA(),
-                match.getTeamB(),
-                match.getBattingFirstTeam(),
-                match.getOversPerInnings()
-        );
+        List<InningsEntity> inningsMeta = inningsRepository.findByMatchIdOrderByInningsNumberAsc(match.getId());
         List<BallEvent> events = ballEventRepository
                 .findByMatchIdOrderByInningsNumberAscEventSequenceAsc(match.getId())
                 .stream()
                 .map(BallEventEntity::toDomain)
                 .toList();
-        return matchEngine.replay(initial, events);
+        return reconstructStateFromData(match, inningsMeta, events);
+    }
+
+    public MatchState reconstructStateFromData(
+            MatchEntity match,
+            List<InningsEntity> inningsMeta,
+            List<BallEvent> events
+    ) {
+        MatchState state = match.getFormat() == MatchFormat.TEST
+                ? MatchState.initialTest(
+                match.getId(), match.getTeamA(), match.getTeamB(),
+                match.getBattingFirstTeam(), match.getDaysScheduled())
+                : MatchState.initialLimitedOvers(
+                match.getId(), match.getTeamA(), match.getTeamB(),
+                match.getBattingFirstTeam(),
+                match.getOversPerInnings() != null ? match.getOversPerInnings() : 20,
+                match.getFormat());
+
+        Map<Integer, InningsEntity> metaByNum = inningsMeta.stream()
+                .collect(Collectors.toMap(InningsEntity::getInningsNumber, e -> e, (a, b) -> a));
+        Map<Integer, List<BallEvent>> eventsByInn = events.stream()
+                .collect(Collectors.groupingBy(BallEvent::inningsNumber));
+
+        for (int innNum = 1; innNum <= state.maxInningsCount(); innNum++) {
+            InningsEntity meta = metaByNum.get(innNum);
+            List<BallEvent> innEvents = eventsByInn.getOrDefault(innNum, List.of());
+            if (innNum == 2 && !innEvents.isEmpty()
+                    && state.format() != MatchFormat.TEST
+                    && state.currentInningsNumber() == 1) {
+                state = matchEngine.concludeLimitedOversInnings(state, meta != null ? meta.getTargetRuns() : null);
+            }
+            if (innNum == 3 && meta != null && meta.isFollowOn()
+                    && state.format() == MatchFormat.TEST
+                    && state.currentInningsNumber() == 3 && !state.followOnEnforced()) {
+                state = matchEngine.enforceFollowOn(state);
+            }
+            for (BallEvent ev : innEvents) {
+                state = matchEngine.apply(state, ev);
+            }
+            if (meta != null && meta.isDeclared()
+                    && state.status() != MatchStatus.COMPLETED
+                    && state.currentInningsNumber() == innNum
+                    && state.currentInnings().status() != InningsStatus.COMPLETED) {
+                state = matchEngine.declareInnings(state, false);
+            }
+        }
+
+        if (state.status() != MatchStatus.COMPLETED) {
+            if (match.getOutcomeType() == MatchOutcomeType.DRAW && state.format() == MatchFormat.TEST) {
+                state = matchEngine.concludeAsDraw(state, match.getResultSummary());
+            } else if (match.getOutcomeType() == MatchOutcomeType.NO_RESULT) {
+                state = matchEngine.concludeNoResult(state, match.getResultSummary());
+            }
+        }
+        return state;
     }
 
     public MatchEntity findMatchOrThrow(UUID matchId) {

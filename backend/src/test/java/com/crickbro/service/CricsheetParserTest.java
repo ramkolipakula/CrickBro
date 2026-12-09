@@ -19,20 +19,96 @@ class CricsheetParserTest {
     private final MatchEngine engine = new MatchEngine();
 
     @Test
-    void rejectsNonT20Match() {
+    void rejectsUnsupportedMatchType() {
+        String unsupportedJson = """
+                {
+                  "info": {
+                    "match_type": "HUNDRED",
+                    "overs": 16,
+                    "teams": ["Oval Invincibles", "Southern Brave"]
+                  },
+                  "innings": [{ "team": "Oval Invincibles", "overs": [] }]
+                }
+                """;
+        assertThatThrownBy(() -> parser.parse(unsupportedJson, UUID.randomUUID()))
+                .isInstanceOf(UnsupportedCricketRuleException.class)
+                .hasMessageContaining("Unsupported match_type");
+    }
+
+    @Test
+    void parsesOdiAndTestMatchesWithRegistryDeclarationFollowOnAndOutcome() {
         String odiJson = """
                 {
                   "info": {
                     "match_type": "ODI",
                     "overs": 50,
-                    "teams": ["India", "Australia"]
+                    "season": "2023",
+                    "event": { "name": "ICC Cricket World Cup", "match_number": 48 },
+                    "dates": ["2023-11-19"],
+                    "teams": ["India", "Australia"],
+                    "venue": "Narendra Modi Stadium, Ahmedabad",
+                    "registry": {
+                      "people": {
+                        "V Kohli": "ba607b88",
+                        "JJ Bumrah": "462411b3"
+                      }
+                    },
+                    "outcome": { "winner": "Australia", "by": { "wickets": 6 } }
                   },
-                  "innings": [{ "team": "India", "overs": [] }]
+                  "innings": [
+                    {
+                      "team": "India",
+                      "overs": [{
+                        "over": 0,
+                        "deliveries": [
+                          { "batter": "V Kohli", "non_striker": "R Sharma", "bowler": "MA Starc", "runs": { "batter": 4, "extras": 0, "total": 4 } }
+                        ]
+                      }]
+                    },
+                    {
+                      "team": "Australia",
+                      "target": { "overs": 50, "runs": 241 },
+                      "overs": [{
+                        "over": 0,
+                        "deliveries": [
+                          { "batter": "TM Head", "non_striker": "DA Warner", "bowler": "JJ Bumrah", "runs": { "batter": 1, "extras": 0, "total": 1 } }
+                        ]
+                      }]
+                    }
+                  ]
                 }
                 """;
-        assertThatThrownBy(() -> parser.parse(odiJson, UUID.randomUUID()))
-                .isInstanceOf(UnsupportedCricketRuleException.class)
-                .hasMessageContaining("Only T20/IT20");
+        var odi = parser.parse(odiJson, UUID.randomUUID());
+        assertThat(odi.format()).isEqualTo(com.crickbro.cricketdata.MatchFormat.ODI);
+        assertThat(odi.oversPerInnings()).isEqualTo(50);
+        assertThat(odi.competition()).isEqualTo("ICC Cricket World Cup");
+        assertThat(odi.season()).isEqualTo("2023");
+        assertThat(odi.registryPeople()).containsEntry("V Kohli", "ba607b88");
+        assertThat(odi.winnerTeam()).isEqualTo("Australia");
+
+        String testJson = """
+                {
+                  "info": {
+                    "match_type": "Test",
+                    "dates": ["2024-12-26"],
+                    "teams": ["Australia", "India"],
+                    "venue": "Melbourne Cricket Ground",
+                    "event": { "name": "Border-Gavaskar Trophy" },
+                    "outcome": { "result": "draw" }
+                  },
+                  "innings": [
+                    { "team": "Australia", "declared": true, "overs": [{ "over": 0, "deliveries": [{ "batter": "S Konstas", "non_striker": "UT Khawaja", "bowler": "JJ Bumrah", "runs": { "batter": 4, "extras": 0, "total": 4 } }] }] },
+                    { "team": "India", "overs": [{ "over": 0, "deliveries": [{ "batter": "YBK Jaiswal", "non_striker": "KL Rahul", "bowler": "PJ Cummins", "runs": { "batter": 0, "extras": 0, "total": 0 } }] }] },
+                    { "team": "India", "overs": [{ "over": 0, "deliveries": [{ "batter": "YBK Jaiswal", "non_striker": "KL Rahul", "bowler": "MA Starc", "runs": { "batter": 2, "extras": 0, "total": 2 } }] }] }
+                  ]
+                }
+                """;
+        var testParsed = parser.parse(testJson, UUID.randomUUID());
+        assertThat(testParsed.format()).isEqualTo(com.crickbro.cricketdata.MatchFormat.TEST);
+        assertThat(testParsed.oversPerInnings()).isNull();
+        assertThat(testParsed.inningsMetadata().get(0).declared()).isTrue();
+        assertThat(testParsed.inningsMetadata().get(2).followOn()).isTrue();
+        assertThat(testParsed.outcomeType()).isEqualTo(com.crickbro.domain.MatchOutcomeType.DRAW);
     }
 
     @Test
@@ -53,7 +129,7 @@ class CricsheetParserTest {
                         "non_striker": "B",
                         "bowler": "C",
                         "runs": { "batter": 0, "extras": 0, "total": 0 },
-                        "wickets": [{ "kind": "obstructing the field", "player_out": "A" }]
+                        "wickets": [{ "kind": "unknown dismissal kind", "player_out": "A" }]
                       }]
                     }]
                   }]

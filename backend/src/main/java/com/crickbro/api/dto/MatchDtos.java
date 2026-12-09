@@ -1,5 +1,6 @@
 package com.crickbro.api.dto;
 
+import com.crickbro.cricketdata.MatchFormat;
 import com.crickbro.domain.BallEvent;
 import com.crickbro.domain.BatterScore;
 import com.crickbro.domain.BowlerFigures;
@@ -7,6 +8,7 @@ import com.crickbro.domain.DismissalType;
 import com.crickbro.domain.ExtraType;
 import com.crickbro.domain.InningsState;
 import com.crickbro.domain.InningsStatus;
+import com.crickbro.domain.MatchOutcomeType;
 import com.crickbro.domain.MatchState;
 import com.crickbro.domain.MatchStatus;
 import com.crickbro.persistence.MatchEntity;
@@ -110,6 +112,10 @@ public final class MatchDtos {
             int noBalls,
             int byes,
             int legByes,
+            int penaltyRuns,
+            boolean declared,
+            boolean forfeited,
+            boolean followOn,
             Integer targetRuns,
             String striker,
             String nonStriker,
@@ -131,6 +137,10 @@ public final class MatchDtos {
                     s.noBalls(),
                     s.byes(),
                     s.legByes(),
+                    s.penaltyRuns(),
+                    s.declared(),
+                    s.forfeited(),
+                    s.followOn(),
                     s.targetRuns(),
                     s.striker(),
                     s.nonStriker(),
@@ -145,8 +155,11 @@ public final class MatchDtos {
             UUID matchId,
             String teamA,
             String teamB,
+            MatchFormat format,
             MatchStatus status,
+            MatchOutcomeType outcomeType,
             int currentInningsNumber,
+            boolean followOnEnforced,
             String battingTeam,
             String bowlingTeam,
             int runs,
@@ -163,21 +176,32 @@ public final class MatchDtos {
             String resultSummary,
             InningsDto innings1,
             InningsDto innings2,
+            InningsDto innings3,
+            InningsDto innings4,
+            List<InningsDto> innings,
             List<BallEventDto> recentDeliveries
     ) {
         public static MatchScoreResponse from(MatchState state) {
             InningsState current = state.currentInnings();
-            Integer target = state.innings2().targetRuns();
+            Integer target = state.target();
             Integer requiredRuns = null;
             Integer ballsRemaining = null;
-            if (state.currentInningsNumber() == 2 && target != null) {
+            if (state.format() != MatchFormat.TEST && state.currentInningsNumber() == 2 && target != null && state.oversPerInnings() != null) {
                 requiredRuns = Math.max(0, target - state.innings2().totalRuns());
                 ballsRemaining = Math.max(0, (state.oversPerInnings() * 6) - state.innings2().legalBalls());
+            } else if (state.format() == MatchFormat.TEST && state.currentInningsNumber() == 4 && target != null) {
+                requiredRuns = Math.max(0, target - state.innings(4).totalRuns());
             }
 
             List<BallEvent> allCurrent = current.deliveries();
-            if (allCurrent.isEmpty() && state.currentInningsNumber() == 2) {
-                allCurrent = state.innings1().deliveries();
+            if (allCurrent.isEmpty() && state.currentInningsNumber() > 1) {
+                for (int idx = state.currentInningsNumber() - 1; idx >= 1; idx--) {
+                    List<BallEvent> prev = state.innings(idx).deliveries();
+                    if (!prev.isEmpty()) {
+                        allCurrent = prev;
+                        break;
+                    }
+                }
             }
             int fromIndex = Math.max(0, allCurrent.size() - 12);
             List<BallEventDto> recent = allCurrent.subList(fromIndex, allCurrent.size())
@@ -185,12 +209,19 @@ public final class MatchDtos {
                     .map(BallEventDto::from)
                     .toList();
 
+            List<InningsDto> allInnings = state.inningsList().stream().map(InningsDto::from).toList();
+            InningsDto inn3 = allInnings.size() >= 3 ? allInnings.get(2) : null;
+            InningsDto inn4 = allInnings.size() >= 4 ? allInnings.get(3) : null;
+
             return new MatchScoreResponse(
                     state.matchId(),
                     state.teamA(),
                     state.teamB(),
+                    state.format(),
                     state.status(),
+                    state.outcomeType(),
                     state.currentInningsNumber(),
+                    state.followOnEnforced(),
                     current.battingTeam(),
                     current.bowlingTeam(),
                     current.totalRuns(),
@@ -205,8 +236,11 @@ public final class MatchDtos {
                     current.currentBowler(),
                     state.winnerTeam(),
                     state.resultSummary(),
-                    InningsDto.from(state.innings1()),
-                    InningsDto.from(state.innings2()),
+                    allInnings.get(0),
+                    allInnings.get(1),
+                    inn3,
+                    inn4,
+                    allInnings,
                     recent
             );
         }
@@ -219,12 +253,19 @@ public final class MatchDtos {
             String battingFirstTeam,
             String venue,
             LocalDate matchDate,
-            int oversPerInnings,
+            Integer oversPerInnings,
+            MatchFormat format,
+            String competition,
+            String season,
             String source,
+            boolean canonicalArchive,
             MatchStatus status,
+            MatchOutcomeType outcomeType,
             int currentInningsNumber,
             String innings1Score,
             String innings2Score,
+            String innings3Score,
+            String innings4Score,
             Integer target,
             String winnerTeam,
             String resultSummary,
@@ -232,11 +273,10 @@ public final class MatchDtos {
     ) {
         public static MatchSummaryResponse from(MatchEntity entity, MatchState state) {
             String inn1 = state.innings1().totalRuns() + "/" + state.innings1().wickets()
-                    + " (" + state.innings1().oversFormatted() + ")";
-            String inn2 = state.innings2().status() == InningsStatus.NOT_STARTED && state.innings2().deliveries().isEmpty()
-                    ? null
-                    : state.innings2().totalRuns() + "/" + state.innings2().wickets()
-                    + " (" + state.innings2().oversFormatted() + ")";
+                    + " (" + state.innings1().oversFormatted() + (state.innings1().declared() ? " dec" : "") + ")";
+            String inn2 = formatOptionalInnings(state.innings2());
+            String inn3 = state.inningsList().size() >= 3 ? formatOptionalInnings(state.innings(3)) : null;
+            String inn4 = state.inningsList().size() >= 4 ? formatOptionalInnings(state.innings(4)) : null;
             return new MatchSummaryResponse(
                     entity.getId(),
                     entity.getTeamA(),
@@ -245,16 +285,30 @@ public final class MatchDtos {
                     entity.getVenue(),
                     entity.getMatchDate(),
                     entity.getOversPerInnings(),
+                    entity.getFormat(),
+                    entity.getCompetition(),
+                    entity.getSeason(),
                     entity.getSource(),
+                    entity.isCanonicalArchive(),
                     state.status(),
+                    state.outcomeType(),
                     state.currentInningsNumber(),
                     inn1,
                     inn2,
+                    inn3,
+                    inn4,
                     state.target(),
-                    state.winnerTeam(),
-                    state.resultSummary(),
+                    state.winnerTeam() != null ? state.winnerTeam() : entity.getWinnerTeam(),
+                    state.resultSummary() != null ? state.resultSummary() : entity.getResultSummary(),
                     entity.getCreatedAt()
             );
+        }
+
+        private static String formatOptionalInnings(InningsState inn) {
+            if (inn.status() == InningsStatus.NOT_STARTED && inn.deliveries().isEmpty()) {
+                return null;
+            }
+            return inn.totalRuns() + "/" + inn.wickets() + " (" + inn.oversFormatted() + (inn.declared() ? " dec" : "") + ")";
         }
     }
 
@@ -265,16 +319,26 @@ public final class MatchDtos {
             String battingFirstTeam,
             String venue,
             LocalDate matchDate,
-            int oversPerInnings,
+            Integer oversPerInnings,
+            MatchFormat format,
+            String competition,
+            String season,
+            Integer daysScheduled,
             String source,
             String externalMatchId,
+            boolean canonicalArchive,
             MatchStatus status,
+            MatchOutcomeType outcomeType,
             int currentInningsNumber,
+            boolean followOnEnforced,
             Integer target,
             String winnerTeam,
             String resultSummary,
             InningsDto innings1,
             InningsDto innings2,
+            InningsDto innings3,
+            InningsDto innings4,
+            List<InningsDto> innings,
             List<BallEventDto> recentDeliveries,
             Instant createdAt
     ) {
@@ -288,15 +352,25 @@ public final class MatchDtos {
                     entity.getVenue(),
                     entity.getMatchDate(),
                     entity.getOversPerInnings(),
+                    entity.getFormat(),
+                    entity.getCompetition(),
+                    entity.getSeason(),
+                    entity.getDaysScheduled(),
                     entity.getSource(),
                     entity.getExternalMatchId(),
+                    entity.isCanonicalArchive(),
                     state.status(),
+                    state.outcomeType(),
                     state.currentInningsNumber(),
+                    state.followOnEnforced(),
                     state.target(),
-                    state.winnerTeam(),
-                    state.resultSummary(),
+                    state.winnerTeam() != null ? state.winnerTeam() : entity.getWinnerTeam(),
+                    state.resultSummary() != null ? state.resultSummary() : entity.getResultSummary(),
                     score.innings1(),
                     score.innings2(),
+                    score.innings3(),
+                    score.innings4(),
+                    score.innings(),
                     score.recentDeliveries(),
                     entity.getCreatedAt()
             );

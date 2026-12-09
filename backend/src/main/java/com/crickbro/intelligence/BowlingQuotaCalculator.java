@@ -22,27 +22,26 @@ public class BowlingQuotaCalculator {
 
     public MatchSituation fromMatchCentre(NormalizedMatchCentre centre) {
         MatchFormat format = centre.summary().format();
-        int maxOvers = centre.maxOvers() != null ? centre.maxOvers()
-                : (format.maxOversPerInnings() != null ? format.maxOversPerInnings() : 20);
-        int maxBowlerOvers = format.maxOversPerBowler() != null
+        Integer maxOvers = centre.maxOvers() != null ? centre.maxOvers() : format.maxOversPerInnings();
+        Integer maxBowlerOvers = format.maxOversPerBowler() != null
                 ? format.maxOversPerBowler()
-                : Math.max(1, maxOvers / 5);
+                : (maxOvers != null ? Math.max(1, maxOvers / 5) : null);
 
         List<BowlerQuotaState> quotas = new ArrayList<>();
         for (NormalizedBowlerLine bw : centre.bowlingQuota()) {
-            int maxBalls = bw.maxOversAllowed() != null ? bw.maxOversAllowed() * 6 : maxBowlerOvers * 6;
+            Integer bowlerCap = bw.maxOversAllowed() != null ? bw.maxOversAllowed() : maxBowlerOvers;
             int remBalls = bw.legalBallsRemaining() != null
                     ? bw.legalBallsRemaining()
-                    : Math.max(0, maxBalls - bw.legalBalls());
+                    : (bowlerCap != null ? Math.max(0, bowlerCap * 6 - bw.legalBalls()) : 0);
             boolean midOver = bw.legalBalls() % 6 != 0;
-            double quality = computeBowlerQualityScore(bw.legalBalls(), bw.economy(), bw.wickets());
+            double quality = computeBowlerQualityScore(format, bw.legalBalls(), bw.economy(), bw.wickets());
             quotas.add(new BowlerQuotaState(
                     bw.name(),
                     bw.legalBalls(),
                     bw.overs(),
-                    bw.maxOversAllowed() != null ? bw.maxOversAllowed() : maxBowlerOvers,
+                    bowlerCap,
                     remBalls,
-                    MatchFormat.formatLegalBallsAsOvers(remBalls),
+                    bowlerCap != null ? MatchFormat.formatLegalBallsAsOvers(remBalls) : "Unlimited",
                     bw.runsConceded(),
                     bw.wickets(),
                     bw.economy(),
@@ -95,25 +94,26 @@ public class BowlingQuotaCalculator {
 
     public MatchSituation fromLocalMatchState(MatchState state) {
         InningsState inn = state.currentInnings();
-        int maxOvers = state.oversPerInnings();
-        int maxBowlerOvers = Math.max(1, maxOvers / 5);
-        MatchFormat format = maxOvers <= 20 ? MatchFormat.T20 : MatchFormat.ODI;
+        MatchFormat format = state.format();
+        Integer maxOvers = state.oversPerInnings();
+        Integer maxBowlerOvers = format.maxOversPerBowler() != null
+                ? format.maxOversPerBowler()
+                : (maxOvers != null ? Math.max(1, maxOvers / 5) : null);
 
         List<BowlerQuotaState> quotas = new ArrayList<>();
         for (BowlerFigures bw : inn.bowlers().values()) {
-            int maxBalls = maxBowlerOvers * 6;
-            int remBalls = Math.max(0, maxBalls - bw.legalBalls());
+            Integer remBalls = maxBowlerOvers != null ? Math.max(0, maxBowlerOvers * 6 - bw.legalBalls()) : null;
             double eco = bw.legalBalls() > 0
                     ? Math.round((bw.runsConceded() * 600.0) / bw.legalBalls()) / 100.0
-                    : 8.5;
-            double quality = computeBowlerQualityScore(bw.legalBalls(), eco, bw.wickets());
+                    : (format == MatchFormat.TEST ? 3.5 : (format == MatchFormat.ODI ? 5.5 : 8.5));
+            double quality = computeBowlerQualityScore(format, bw.legalBalls(), eco, bw.wickets());
             quotas.add(new BowlerQuotaState(
                     bw.name(),
                     bw.legalBalls(),
                     bw.overs(),
                     maxBowlerOvers,
-                    remBalls,
-                    MatchFormat.formatLegalBallsAsOvers(remBalls),
+                    remBalls != null ? remBalls : 0,
+                    remBalls != null ? MatchFormat.formatLegalBallsAsOvers(remBalls) : "Unlimited",
                     bw.runsConceded(),
                     bw.wickets(),
                     eco,
@@ -136,13 +136,13 @@ public class BowlingQuotaCalculator {
 
         List<InningsProgressionPoint> history = buildProgressionFromDeliveries(inn.deliveries());
 
-        Integer target = state.innings2().targetRuns();
-        Integer runsRequired = (inn.inningsNumber() == 2 && target != null)
+        Integer target = state.target();
+        Integer runsRequired = (target != null && (format == MatchFormat.TEST ? inn.inningsNumber() == 4 : inn.inningsNumber() == 2))
                 ? Math.max(0, target - inn.totalRuns())
                 : null;
-        int ballsRemaining = Math.max(0, maxOvers * 6 - inn.legalBalls());
+        Integer ballsRemaining = maxOvers != null ? Math.max(0, maxOvers * 6 - inn.legalBalls()) : null;
         Double crr = inn.legalBalls() > 0 ? Math.round((inn.totalRuns() * 600.0) / inn.legalBalls()) / 100.0 : 0.0;
-        Double rrr = (runsRequired != null && ballsRemaining > 0)
+        Double rrr = (runsRequired != null && ballsRemaining != null && ballsRemaining > 0)
                 ? Math.round((runsRequired * 600.0) / ballsRemaining) / 100.0
                 : null;
 
@@ -171,13 +171,20 @@ public class BowlingQuotaCalculator {
     }
 
     public static double computeBowlerQualityScore(int legalBallsBowled, double economy, int wickets) {
+        return computeBowlerQualityScore(MatchFormat.T20, legalBallsBowled, economy, wickets);
+    }
+
+    public static double computeBowlerQualityScore(MatchFormat format, int legalBallsBowled, double economy, int wickets) {
         if (legalBallsBowled <= 0) {
-            return 0.0; // Unproven/unknown bowler from squad
+            return -1.2; // Unproven XI / no deliveries bowled yet (must not beat moderate proven bowlers)
         }
-        double effectiveEco = economy > 0 ? economy : 8.5;
-        double ecoComponent = (8.8 - effectiveEco) * 0.8;
+        double parEco = format == MatchFormat.TEST ? 3.5 : (format == MatchFormat.ODI ? 5.8 : 8.8);
+        double ecoSlope = format == MatchFormat.TEST ? 0.9 : 0.8;
+        double wicketWeight = format == MatchFormat.TEST ? 1.8 : (format == MatchFormat.ODI ? 2.0 : 2.2);
+        double effectiveEco = economy > 0 ? economy : parEco;
+        double ecoComponent = (parEco - effectiveEco) * ecoSlope;
         double wicketRatePerOver = (wickets * 6.0) / legalBallsBowled;
-        double wicketComponent = wicketRatePerOver * 2.2;
+        double wicketComponent = wicketRatePerOver * wicketWeight;
         double sampleWeight = Math.min(1.0, legalBallsBowled / 12.0);
         return Math.round((ecoComponent + wicketComponent) * sampleWeight * 100.0) / 100.0;
     }

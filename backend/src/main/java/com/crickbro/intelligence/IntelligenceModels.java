@@ -58,7 +58,7 @@ public final class IntelligenceModels {
             int runs,
             int wickets,
             int legalBalls,
-            int maxOvers,
+            Integer maxOvers,
             Integer target,
             Integer runsRequired,
             Double currentRunRate,
@@ -120,11 +120,32 @@ public final class IntelligenceModels {
     public record WinProbabilityReport(
             double battingWinProbability,
             double bowlingWinProbability,
+            Double drawProbability,
             double pressureIndex,
             List<WinProbabilityTrendPoint> trend,
             List<TurningPoint> turningPoints,
-            String modelNote
+            String modelNote,
+            String dataLimitations
     ) {
+        public WinProbabilityReport(
+                double battingWinProbability,
+                double bowlingWinProbability,
+                double pressureIndex,
+                List<WinProbabilityTrendPoint> trend,
+                List<TurningPoint> turningPoints,
+                String modelNote
+        ) {
+            this(
+                    battingWinProbability,
+                    bowlingWinProbability,
+                    null,
+                    pressureIndex,
+                    trend,
+                    turningPoints,
+                    modelNote,
+                    "Baseline resource model; inspect Backtest Calibration panel for empirical Brier score and log loss."
+            );
+        }
     }
 
     public record TacticalIntelligenceReport(

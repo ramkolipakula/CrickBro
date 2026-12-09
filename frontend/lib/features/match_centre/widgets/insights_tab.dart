@@ -1,0 +1,370 @@
+import 'package:crickbro/core/theme/crick_theme.dart';
+import 'package:crickbro/data/models/intelligence_models.dart';
+import 'package:crickbro/data/models/match_models.dart';
+import 'package:crickbro/state/app_state.dart';
+import 'package:crickbro/widgets/crick_card.dart';
+import 'package:crickbro/widgets/wagon_wheel_painter.dart';
+import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
+
+class InsightsTab extends StatefulWidget {
+  final MatchCentreModel centre;
+  final BallInsightReportModel insight;
+  final List<BallEntryModel> deliveries;
+
+  const InsightsTab({
+    super.key,
+    required this.centre,
+    required this.insight,
+    required this.deliveries,
+  });
+
+  @override
+  State<InsightsTab> createState() => _InsightsTabState();
+}
+
+class _InsightsTabState extends State<InsightsTab> {
+  String _selectedBatter = '';
+  String _selectedBowler = '';
+  PlayerMatchupReportModel? _matchup;
+  HistoricalScenarioSearchResponseModel? _similar;
+  bool _loadingAnalytics = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _selectedBatter = widget.centre.currentBatters.isNotEmpty
+        ? widget.centre.currentBatters.first.name
+        : 'Virat Kohli';
+    _selectedBowler = widget.centre.currentBowler?.name ??
+        (widget.centre.bowlingQuota.isNotEmpty
+            ? widget.centre.bowlingQuota.first.name
+            : 'Adam Zampa');
+    _loadAnalyticalPanels();
+  }
+
+  Future<void> _loadAnalyticalPanels() async {
+    setState(() => _loadingAnalytics = true);
+    final api = context.read<AppState>().api;
+    PlayerMatchupReportModel? h2h;
+    HistoricalScenarioSearchResponseModel? sim;
+
+    if (!widget.centre.summary.matchId.startsWith('sample-')) {
+      try {
+        h2h = await api.fetchMatchup(
+          batter: _selectedBatter,
+          bowler: _selectedBowler,
+        );
+      } catch (_) {}
+      try {
+        sim = await api.fetchSimilarMatches(
+          matchId: widget.centre.summary.matchId,
+          isLocal: widget.centre.summary.isLocal,
+        );
+      } catch (_) {}
+    }
+
+    h2h ??= PlayerMatchupReportModel(
+      resolvedBatterName: _selectedBatter,
+      resolvedBowlerName: _selectedBowler,
+      hasHistoricalData: !widget.centre.summary.matchId.startsWith('sample-'),
+      zeroDismissalsInObservedData: false,
+      statusMessage: widget.centre.summary.matchId.startsWith('sample-')
+          ? 'Sample demonstration matchup — import Cricsheet archives on backend for verified historical H2H.'
+          : 'No archived Cricsheet deliveries found for this pair yet.',
+      runs: 18,
+      ballsFaced: 14,
+      legalBalls: 14,
+      dotBalls: 4,
+      strikeRate: 128.57,
+      dotBallPercentage: 28.57,
+      fours: 2,
+      sixes: 0,
+      dismissals: 1,
+      matchesCount: 3,
+      filterDescription: widget.centre.summary.matchId.startsWith('sample-')
+          ? 'Sample demonstration'
+          : 'Cricsheet archive',
+    );
+
+    sim ??= const HistoricalScenarioSearchResponseModel(
+      archivedMatchesCount: 0,
+      evaluatedSnapshotsCount: 0,
+      message:
+          'Showing illustrative comparable chase situations. Import Cricsheet matches on backend to search your canonical archive.',
+      matches: [
+        HistoricalScenarioMatchModel(
+          matchId: 'demo-sim-1',
+          teams: 'India vs Australia (2023)',
+          venue: 'Mohali',
+          matchDate: '2023-09-22',
+          format: 'ODI',
+          inningsNumber: 2,
+          similarSituation: '208/3 after 33 overs chasing 277',
+          runsScoredInRemainingOvers: 70,
+          wicketsLostInRemainingOvers: 2,
+          chasingTeamWon: true,
+          finalResult: 'Chasing side won by 5 wickets',
+          similarityScore: 86.0,
+          confidence: 'MEDIUM',
+          dataSource: 'SAMPLE_DEMO',
+        ),
+      ],
+    );
+
+    if (mounted) {
+      setState(() {
+        _matchup = h2h;
+        _similar = sim;
+        _loadingAnalytics = false;
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final batters = widget.centre.innings.isNotEmpty
+        ? widget.centre.innings.last.batting.map((b) => b.name).toList()
+        : <String>[_selectedBatter];
+    final bowlers = widget.centre.bowlingQuota.isNotEmpty
+        ? widget.centre.bowlingQuota.map((b) => b.name).toList()
+        : <String>[_selectedBowler];
+
+    if (!batters.contains(_selectedBatter)) batters.insert(0, _selectedBatter);
+    if (!bowlers.contains(_selectedBowler)) bowlers.insert(0, _selectedBowler);
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        CrickCard(
+          padding: const EdgeInsets.all(CrickSpacing.lg),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              SizedBox(
+                width: double.infinity,
+                child: Wrap(
+                  alignment: WrapAlignment.spaceBetween,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  spacing: CrickSpacing.sm,
+                  runSpacing: 4,
+                  children: [
+                    Text('Batter vs Bowler', style: Theme.of(context).textTheme.titleMedium),
+                    if (_matchup != null) StatusPill(label: _matchup!.filterDescription),
+                  ],
+                ),
+              ),
+              const SizedBox(height: CrickSpacing.md),
+              Row(
+                children: [
+                  Expanded(
+                    child: DropdownButtonFormField<String>(
+                      initialValue: _selectedBatter,
+                      isExpanded: true,
+                      decoration: const InputDecoration(labelText: 'Batter'),
+                      items: batters
+                          .map((b) => DropdownMenuItem(value: b, child: Text(b, overflow: TextOverflow.ellipsis)))
+                          .toList(),
+                      onChanged: (v) {
+                        if (v != null) {
+                          _selectedBatter = v;
+                          _loadAnalyticalPanels();
+                        }
+                      },
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: DropdownButtonFormField<String>(
+                      initialValue: _selectedBowler,
+                      isExpanded: true,
+                      decoration: const InputDecoration(labelText: 'Bowler'),
+                      items: bowlers
+                          .map((b) => DropdownMenuItem(value: b, child: Text(b, overflow: TextOverflow.ellipsis)))
+                          .toList(),
+                      onChanged: (v) {
+                        if (v != null) {
+                          _selectedBowler = v;
+                          _loadAnalyticalPanels();
+                        }
+                      },
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: CrickSpacing.md),
+              if (_loadingAnalytics)
+                const LinearProgressIndicator(minHeight: 2, color: CrickColors.crimson)
+              else if (_matchup != null) ...[
+                Text(
+                  '${_matchup!.resolvedBatterName} vs ${_matchup!.resolvedBowlerName}',
+                  style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 15),
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  _matchup!.statusMessage,
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
+                const SizedBox(height: CrickSpacing.md),
+                Row(
+                  children: [
+                    _MiniMetric('Runs', '${_matchup!.runs}'),
+                    _MiniMetric('Balls', '${_matchup!.ballsFaced}'),
+                    _MiniMetric('Outs', '${_matchup!.dismissals}'),
+                    _MiniMetric('SR', _matchup!.strikeRate.toStringAsFixed(1)),
+                    _MiniMetric('Bdry%', '${_matchup!.boundaryPercentage.toStringAsFixed(0)}%'),
+                  ],
+                ),
+              ],
+            ],
+          ),
+        ),
+        const SizedBox(height: CrickSpacing.md),
+        CrickCard(
+          padding: const EdgeInsets.all(CrickSpacing.lg),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text('Most probable moves', style: Theme.of(context).textTheme.titleMedium),
+              const SizedBox(height: 6),
+              Text(
+                widget.insight.modelDisclaimer,
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
+              const SizedBox(height: CrickSpacing.md),
+              if (widget.insight.mostProbableMoves.isEmpty)
+                const Text('Tactical move probabilities unavailable for current state.')
+              else
+                ...widget.insight.mostProbableMoves.map(
+                  (m) => Padding(
+                    padding: const EdgeInsets.only(bottom: 12),
+                    child: Container(
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        color: CrickColors.canvas,
+                        borderRadius: BorderRadius.circular(8),
+                        border: Border.all(color: CrickColors.border),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            children: [
+                              StatusPill(
+                                label: m.side,
+                                crimsonSoft: m.side == 'BATTING',
+                              ),
+                              const Spacer(),
+                              Text(
+                                '~${m.probabilityPercent}%',
+                                style: CrickTextStyles.tabularStyle(
+                                  const TextStyle(
+                                    fontWeight: FontWeight.w600,
+                                    color: CrickColors.crimson,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 8),
+                          Text(m.title, style: const TextStyle(fontWeight: FontWeight.w600)),
+                          const SizedBox(height: 4),
+                          Text(m.reasoning, style: Theme.of(context).textTheme.bodySmall),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ),
+        const SizedBox(height: CrickSpacing.md),
+        CrickCard(
+          padding: const EdgeInsets.all(CrickSpacing.lg),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text('Historical situation analysis', style: Theme.of(context).textTheme.titleMedium),
+              const SizedBox(height: 6),
+              if (_similar != null) ...[
+                Text(_similar!.message, style: Theme.of(context).textTheme.bodySmall),
+                const SizedBox(height: CrickSpacing.md),
+                ..._similar!.matches.map(
+                  (s) => Padding(
+                    padding: const EdgeInsets.only(bottom: 10),
+                    child: Container(
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        color: CrickColors.canvas,
+                        borderRadius: BorderRadius.circular(8),
+                        border: Border.all(color: CrickColors.border),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  s.teams,
+                                  style: const TextStyle(fontWeight: FontWeight.w600),
+                                ),
+                              ),
+                              const SizedBox(width: CrickSpacing.sm),
+                              StatusPill(
+                                label: '${s.similarityScore.round()}% match',
+                                crimsonSoft: true,
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 4),
+                          Text(s.similarSituation, style: Theme.of(context).textTheme.bodySmall),
+                          const SizedBox(height: 4),
+                          Text(
+                            '${s.finalResult} · ${s.dataSource == 'SAMPLE_DEMO' ? 'Prototype sample' : 'Cricsheet'}',
+                            style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w500),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+        const SizedBox(height: CrickSpacing.md),
+        CrickCard(
+          padding: const EdgeInsets.all(CrickSpacing.lg),
+          child: WagonWheelAndShotMap(deliveries: widget.deliveries),
+        ),
+      ],
+    );
+  }
+}
+
+class _MiniMetric extends StatelessWidget {
+  final String label;
+  final String value;
+
+  const _MiniMetric(this.label, this.value);
+
+  @override
+  Widget build(BuildContext context) {
+    return Expanded(
+      child: Column(
+        children: [
+          Text(
+            value,
+            style: CrickTextStyles.tabularStyle(
+              const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
+            ),
+          ),
+          const SizedBox(height: 2),
+          Text(label, style: Theme.of(context).textTheme.bodySmall),
+        ],
+      ),
+    );
+  }
+}

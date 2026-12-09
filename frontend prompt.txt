@@ -1,0 +1,394 @@
+# CrickBro — Complete Frontend Design & Implementation
+
+Build the complete frontend of CrickBro, a premium cricket intelligence and fan engagement application.
+
+## 1. Technology and scope
+
+Frontend: Flutter  
+Language: Dart  
+Backend: Java Spring Boot — NOT to be implemented now  
+Database: PostgreSQL — NOT to be implemented now
+
+Build the frontend only.
+
+Do not create backend services, database schemas, authentication servers, or real API integrations.
+
+Use realistic mock data and local state to make the entire frontend experience interactive and testable.
+
+The result must be a fully navigable application, not a collection of static screens, wireframes, or screenshots.
+
+Every important button must perform a meaningful action.
+
+## 2. Brand and colour system
+
+CrickBro has only two brand colours:
+
+Primary crimson: #CA023A  
+White: #FFFFFF
+
+Use a premium light theme.
+
+White must dominate the interface. Crimson should be used selectively for primary actions, selected navigation, important statistics, match status indicators, and key highlights.
+
+Do NOT create a dark theme.
+
+Do NOT use pure white and crimson everywhere without visual hierarchy. Use restrained neutral shades for secondary surfaces, borders, dividers, and readable text.
+
+The interface must have:
+- Strong visual hierarchy
+- Excellent contrast
+- Comfortable spacing
+- Premium typography
+- Clean cards
+- Refined shadows
+- Subtle transitions
+- Consistent corner radii
+- Responsive layouts
+
+Avoid:
+- Generic dashboard templates
+- Excessive gradients
+- Excessive rounded cards
+- Unnecessary glassmorphism
+- Oversized empty spaces
+- Tiny unreadable statistics
+- Random decorative elements
+- Overcrowded scoreboards
+- Excessive crimson backgrounds
+
+The design should feel like a premium cricket intelligence product.
+
+## 3. Main navigation
+
+The primary navbar must contain EXACTLY four destinations:
+
+1. Home
+2. Reels
+3. AI Chat
+4. Streaming
+
+Do not add any other main navigation destination.
+
+Use a clean, premium navigation bar with clear icons and labels.
+
+The selected destination must have an obvious crimson active state.
+
+On mobile, use a bottom navigation bar.
+
+On larger screens, use a suitable responsive navigation layout without changing the four destinations.
+
+Profile, notifications, settings, and other secondary controls may exist outside the primary navigation.
+
+## 4. Home page
+
+The Home page is the central cricket experience.
+
+At the top, display:
+- CrickBro branding
+- Search
+- Notifications
+- Profile access
+
+Create a live cricket section containing realistic match cards.
+
+Each match card should show:
+- Teams and team logos
+- Team abbreviations
+- Current scores
+- Overs
+- Wickets
+- Match status
+- Target when applicable
+- Current run rate
+- Required run rate
+- A clear action to open the match
+
+Provide filters for:
+- Live
+- Upcoming
+- Completed
+- International
+- IPL
+- T20
+- ODI
+- Test
+
+Allow users to search matches and teams.
+
+Use realistic cricket data. Do not use placeholder text such as "Team A" or "Lorem ipsum".
+
+Tapping a match must open its Match Centre.
+
+## 5. Match Centre
+
+This is CrickBro's most important feature.
+
+Create a detailed, interactive Match Centre that combines live scoring, cricket analytics, and tactical intelligence.
+
+### Match header
+
+Display:
+- Teams
+- Current innings
+- Score and wickets
+- Overs
+- Target
+- Required runs
+- Balls remaining
+- Current run rate
+- Required run rate
+- Match status
+
+Include a clear innings scorecard and recent-over summary.
+
+### Why This Ball Matters
+
+Immediately below the score, display a prominent analytical insight titled:
+
+"Why This Ball Matters"
+
+This must explain the importance of the current delivery in understandable cricket language.
+
+Do not merely display generic commentary.
+
+The explanation must consider:
+- Current score
+- Overs remaining
+- Target
+- Required run rate
+- Wickets remaining
+- Current batter
+- Current bowler
+- Upcoming bowling options
+- Match context
+
+Example:
+
+"15.1 — A boundary here could bring the required run rate close to 5, leaving only five overs to manage the chase. If the batting side fails to score meaningfully in this over, the pressure shifts to the final overs. The captain may still have a premium bowler available for the death overs, making the next phase more difficult."
+
+The insight must update when the selected ball or match state changes.
+
+Use mock analytical data for the frontend prototype.
+
+### Ball-by-ball commentary
+
+Display:
+- Over and ball number
+- Runs scored
+- Wickets
+- Extras
+- Batter and bowler
+- Commentary
+- Important delivery indicators
+
+Allow users to select a delivery and view its associated analytical insight.
+
+### Batter vs Bowler Analysis
+
+Create an interactive matchup section.
+
+Show:
+- Batter's performance against the selected bowler
+- Runs scored
+- Balls faced
+- Dismissals
+- Strike rate
+- Boundary percentage
+- Scoring zones
+- Historical matchup context
+
+Use clear charts and visual comparisons.
+
+### Historical Situation Analysis
+
+Compare the current match situation with similar historical situations.
+
+Show:
+- Similar score and over situations
+- Comparable required run rates
+- Similar wickets remaining
+- Historical outcomes
+- Relevant tactical patterns
+
+Do not invent exact historical statistics as real facts. Label prototype data appropriately.
+
+### Most Probable Moves
+
+Display possible next tactical moves, such as:
+- Attack the current bowler
+- Rotate strike
+- Target a specific scoring zone
+- Protect a batter
+- Introduce a particular bowling style
+- Save a premium bowler for later overs
+
+Show the reasoning behind each move.
+
+Do not present predictions as guaranteed outcomes.
+
+### Additional Match Centre sections
+
+Include:
+- Win probability
+- Match momentum
+- Batting scorecard
+- Bowling scorecard
+- Partnerships
+- Fall of wickets
+- Wagon wheel
+- Shot map
+- Player performance
+- Match timeline
+- Upcoming overs
+- Bowling quota
+- Pitch and conditions
+
+Use a combination of scrollable sections, tabs, and expandable panels.
+
+Avoid placing every statistic on one crowded screen.
+
+## 6. Reels page
+
+Build a full-screen vertical cricket reels experience.
+
+Features:
+- Vertical swipe navigation
+- Video playback interface
+- Like
+- Comment
+- Share
+- Save
+- Follow creator
+- Creator profile
+- Search and discover
+- Trending cricket reels
+- Match highlights
+- Tactical analysis clips
+- Player moments
+- Upload reel interface
+- Report content
+
+Use realistic video placeholders or sample assets.
+
+The reels page must feel like an actual short-video application, not a static list of video cards.
+
+## 7. AI Chat page
+
+Create a premium cricket AI assistant interface.
+
+Support:
+- Text conversation UI
+- Voice conversation UI
+- Microphone button
+- Voice input state
+- Speaking state
+- Listening state
+- Text-to-speech playback controls
+- Stop speaking
+- Suggested questions
+- New conversation
+- Conversation history
+- Match context selector
+- Player context selector
+
+Suggested prompts:
+- "Why is this ball important?"
+- "Compare these two batters."
+- "What should the batting team do next?"
+- "Explain the current win probability."
+- "How has this batter performed against this bowler?"
+
+Use mock AI responses.
+
+The chat must work locally using predefined sample responses or simulated interaction states.
+
+Do not pretend real AI processing is connected.
+
+## 8. Streaming page
+
+Create an anonymous cricket fan connection experience inspired by random chat applications.
+
+The interface should support:
+- Start connection
+- Searching for another user
+- Connection found
+- Text chat
+- Voice chat interface
+- Video chat interface
+- Next connection
+- End conversation
+- Microphone toggle
+- Camera toggle
+- Report user
+- Block user
+- Leave conversation
+
+Include optional cricket-interest matching:
+- Favourite team
+- Favourite format
+- Current match
+- Cricket discussion topics
+
+The privacy interface must clearly communicate that other users do not receive the person's profile or personal identity.
+
+Do not promise absolute anonymity or zero data collection.
+
+Use mock connection states. No real video, voice, or networking backend is required at this stage.
+
+## 9. Design and interaction quality
+
+Every main destination must be functional.
+
+Implement:
+- Navigation
+- Match selection
+- Match Centre navigation
+- Expandable analytics
+- Interactive tabs
+- Search
+- Filters
+- Reels interactions
+- Chat input
+- Voice UI states
+- Streaming connection states
+- Profile and settings access
+
+Use reusable Flutter components.
+
+Keep the project structure clean and scalable for future Spring Boot API integration.
+
+## 10. Opening experience
+
+Create a premium animated opening experience for CrickBro.
+
+Do NOT use a static logo image as the opening screen.
+
+Create a real animation using Flutter animation widgets.
+
+The opening should include:
+- A clean white background
+- CrickBro branding
+- A crimson cricket-inspired motion element
+- Smooth logo reveal
+- Subtle motion
+- A polished transition into the Home page
+
+Keep the animation short and elegant.
+
+Avoid excessive effects or childish animation.
+
+## 11. Final requirement
+
+Build the complete frontend experience with all four main navigation destinations and their major features.
+
+The application must be visually polished, responsive, and genuinely interactive.
+
+Do not stop after creating the Home page.
+
+Do not leave the other destinations as empty screens.
+
+Do not replace functional screens with static images.
+
+Do not implement the backend.
+
+Prioritize a complete, coherent frontend experience over unnecessary technical complexity.

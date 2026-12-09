@@ -1,0 +1,55 @@
+{
+  "info": {
+    "match_type": "ODI",
+    "overs": 50,
+    "season": "2023",
+    "event": { "name": "Eval ODI Pack" },
+    "dates": ["2023-11-05"],
+    "teams": ["Blue ODI", "Gold ODI"],
+    "venue": "Eval MCG",
+    "outcome": { "winner": "Gold ODI", "by": { "wickets": 8 } }
+  },
+  "innings": [
+    {
+      "team": "Blue ODI",
+      "overs": [
+        {
+          "over": 0,
+          "deliveries": [
+            { "batter": "O1", "non_striker": "O2", "bowler": "P1", "runs": { "batter": 1, "extras": 0, "total": 1 } },
+            { "batter": "O2", "non_striker": "O1", "bowler": "P1", "runs": { "batter": 0, "extras": 0, "total": 0 } },
+            { "batter": "O2", "non_striker": "O1", "bowler": "P1", "runs": { "batter": 4, "extras": 0, "total": 4 } },
+            { "batter": "O2", "non_striker": "O1", "bowler": "P1", "runs": { "batter": 0, "extras": 0, "total": 0 } },
+            { "batter": "O2", "non_striker": "O1", "bowler": "P1", "runs": { "batter": 1, "extras": 0, "total": 1 } },
+            { "batter": "O1", "non_striker": "O2", "bowler": "P1", "runs": { "batter": 0, "extras": 0, "total": 0 } }
+          ]
+        },
+        {
+          "over": 1,
+          "deliveries": [
+            { "batter": "O2", "non_striker": "O1", "bowler": "P2", "runs": { "batter": 0, "extras": 0, "total": 0 } },
+            { "batter": "O2", "non_striker": "O1", "bowler": "P2", "runs": { "batter": 2, "extras": 0, "total": 2 } },
+            { "batter": "O2", "non_striker": "O1", "bowler": "P2", "runs": { "batter": 0, "extras": 0, "total": 0 } },
+            { "batter": "O2", "non_striker": "O1", "bowler": "P2", "runs": { "batter": 0, "extras": 0, "total": 0 } },
+            { "batter": "O2", "non_striker": "O1", "bowler": "P2", "runs": { "batter": 1, "extras": 0, "total": 1 } },
+            { "batter": "O1", "non_striker": "O2", "bowler": "P2", "runs": { "batter": 1, "extras": 0, "total": 1 } }
+          ]
+        }
+      ]
+    },
+    {
+      "team": "Gold ODI",
+      "overs": [
+        {
+          "over": 0,
+          "deliveries": [
+            { "batter": "Q1", "non_striker": "Q2", "bowler": "R1", "runs": { "batter": 4, "extras": 0, "total": 4 } },
+            { "batter": "Q1", "non_striker": "Q2", "bowler": "R1", "runs": { "batter": 1, "extras": 0, "total": 1 } },
+            { "batter": "Q2", "non_striker": "Q1", "bowler": "R1", "runs": { "batter": 4, "extras": 0, "total": 4 } },
+            { "batter": "Q2", "non_striker": "Q1", "bowler": "R1", "runs": { "batter": 2, "extras": 0, "total": 2 } }
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -27,6 +27,18 @@ public class InningsEntity {
     @Column(name = "bowling_team", nullable = false, length = 120)
     private String bowlingTeam;
 
+    @Column(name = "declared", nullable = false)
+    private boolean declared = false;
+
+    @Column(name = "forfeited", nullable = false)
+    private boolean forfeited = false;
+
+    @Column(name = "follow_on", nullable = false)
+    private boolean followOn = false;
+
+    @Column(name = "target_runs")
+    private Integer targetRuns;
+
     @Column(name = "created_at", nullable = false)
     private Instant createdAt;
 
@@ -34,11 +46,30 @@ public class InningsEntity {
     }
 
     public InningsEntity(UUID id, UUID matchId, int inningsNumber, String battingTeam, String bowlingTeam, Instant createdAt) {
+        this(id, matchId, inningsNumber, battingTeam, bowlingTeam, false, false, false, null, createdAt);
+    }
+
+    public InningsEntity(
+            UUID id,
+            UUID matchId,
+            int inningsNumber,
+            String battingTeam,
+            String bowlingTeam,
+            boolean declared,
+            boolean forfeited,
+            boolean followOn,
+            Integer targetRuns,
+            Instant createdAt
+    ) {
         this.id = id;
         this.matchId = matchId;
         this.inningsNumber = inningsNumber;
         this.battingTeam = battingTeam;
         this.bowlingTeam = bowlingTeam;
+        this.declared = declared;
+        this.forfeited = forfeited;
+        this.followOn = followOn;
+        this.targetRuns = targetRuns;
         this.createdAt = createdAt;
     }
 
@@ -47,5 +78,16 @@ public class InningsEntity {
     public int getInningsNumber() { return inningsNumber; }
     public String getBattingTeam() { return battingTeam; }
     public String getBowlingTeam() { return bowlingTeam; }
+    public boolean isDeclared() { return declared; }
+    public boolean isForfeited() { return forfeited; }
+    public boolean isFollowOn() { return followOn; }
+    public Integer getTargetRuns() { return targetRuns; }
     public Instant getCreatedAt() { return createdAt; }
+
+    public void setBattingTeam(String battingTeam) { this.battingTeam = battingTeam; }
+    public void setBowlingTeam(String bowlingTeam) { this.bowlingTeam = bowlingTeam; }
+    public void setDeclared(boolean declared) { this.declared = declared; }
+    public void setForfeited(boolean forfeited) { this.forfeited = forfeited; }
+    public void setFollowOn(boolean followOn) { this.followOn = followOn; }
+    public void setTargetRuns(Integer targetRuns) { this.targetRuns = targetRuns; }
 }

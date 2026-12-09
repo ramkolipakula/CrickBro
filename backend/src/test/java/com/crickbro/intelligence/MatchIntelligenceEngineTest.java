@@ -125,4 +125,47 @@ class MatchIntelligenceEngineTest {
         assertThat(winProbService.computeWinProbability(MatchFormat.T20, 2, 185, 4, 110, 20, 185)).isEqualTo(100.0);
         assertThat(winProbService.computeWinProbability(MatchFormat.T20, 2, 180, 10, 110, 20, 185)).isEqualTo(0.0);
     }
+
+    @Test
+    void unbowledXiPriorDoesNotOutrankProvenBowlerAtTenRunEconomy() {
+        double provenAtTen = BowlingQuotaCalculator.computeBowlerQualityScore(12, 10.0, 0);
+        double unbowledPrior = BowlingQuotaCalculator.computeBowlerQualityScore(0, 0.0, 0);
+        assertThat(unbowledPrior).isLessThan(provenAtTen);
+        assertThat(unbowledPrior).isLessThan(-1.0);
+    }
+
+    @Test
+    void handlesTestCricketUnlimitedOversWithDrawProbabilityAndTestEconomyBaseline() {
+        MatchSituation testChase = new MatchSituation(
+                "m-test-1", "India vs Australia (Test)", MatchFormat.TEST, 4, "India", "Australia",
+                145, 4, 240, null, 280, 135, 3.63, null, false,
+                "NM Lyon",
+                List.of(
+                        new BowlerQuotaState("PJ Cummins", 60, "10.0", null, 0, "Unlimited", 32, 2, 3.20,
+                                BowlingQuotaCalculator.computeBowlerQualityScore(MatchFormat.TEST, 60, 3.20, 2), false),
+                        new BowlerQuotaState("JR Hazlewood", 54, "9.0", null, 0, "Unlimited", 24, 1, 2.67,
+                                BowlingQuotaCalculator.computeBowlerQualityScore(MatchFormat.TEST, 54, 2.67, 1), false),
+                        new BowlerQuotaState("NM Lyon", 72, "12.0", null, 0, "Unlimited", 45, 1, 3.75,
+                                BowlingQuotaCalculator.computeBowlerQualityScore(MatchFormat.TEST, 72, 3.75, 1), false)
+                ),
+                List.of(new BatterContext("Rishabh Pant", 48, 52, 92.3)),
+                List.of(),
+                "LOCAL_ENGINE"
+        );
+
+        TacticalIntelligenceReport report = analyze(testChase);
+
+        assertThat(report.winProbability().drawProbability()).isNotNull();
+        assertThat(report.winProbability().drawProbability()).isBetween(1.0, 95.0);
+        double sum = report.winProbability().battingWinProbability()
+                + report.winProbability().bowlingWinProbability()
+                + report.winProbability().drawProbability();
+        assertThat(sum).isCloseTo(100.0, org.assertj.core.data.Offset.offset(0.5));
+        assertThat(report.predictedAllocations()).isNotEmpty();
+        // Cummins just didn't bowl previous over (Lyon did), so over 41 should not force Cummins out or assign Lyon consecutively
+        assertThat(report.predictedAllocations().get(0).assignments().get(0).bowler()).isNotEqualTo("NM Lyon");
+        assertThat(report.keyOver()).isNotNull();
+        assertThat(report.keyOver().expectedRuns()).isLessThan(6.0); // Test par ~3.3, NOT T20 8.8!
+        assertThat(report.winProbability().modelNote()).containsIgnoringCase("Test");
+    }
 }

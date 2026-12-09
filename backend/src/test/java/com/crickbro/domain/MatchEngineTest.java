@@ -273,7 +273,7 @@ class MatchEngineTest {
                         true, DismissalType.CAUGHT, "Rohit", "Kohli")))
                 .isInstanceOf(UnsupportedCricketRuleException.class);
 
-        assertThatThrownBy(() -> DismissalType.fromCricsheetKind("obstructing the field"))
+        assertThatThrownBy(() -> DismissalType.fromCricsheetKind("unknown dismissal kind"))
                 .isInstanceOf(UnsupportedCricketRuleException.class);
     }
 }

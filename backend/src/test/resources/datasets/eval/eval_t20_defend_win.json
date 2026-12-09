@@ -1,0 +1,68 @@
+{
+  "info": {
+    "match_type": "T20",
+    "overs": 2,
+    "season": "2024",
+    "event": { "name": "Eval T20 Pack" },
+    "dates": ["2024-03-11"],
+    "teams": ["Alpha T20", "Gamma T20"],
+    "venue": "Eval Oval",
+    "outcome": { "winner": "Alpha T20", "by": { "runs": 8 } }
+  },
+  "innings": [
+    {
+      "team": "Alpha T20",
+      "overs": [
+        {
+          "over": 0,
+          "deliveries": [
+            { "batter": "A1", "non_striker": "A2", "bowler": "G1", "runs": { "batter": 6, "extras": 0, "total": 6 } },
+            { "batter": "A1", "non_striker": "A2", "bowler": "G1", "runs": { "batter": 4, "extras": 0, "total": 4 } },
+            { "batter": "A1", "non_striker": "A2", "bowler": "G1", "runs": { "batter": 1, "extras": 0, "total": 1 } },
+            { "batter": "A2", "non_striker": "A1", "bowler": "G1", "runs": { "batter": 4, "extras": 0, "total": 4 } },
+            { "batter": "A2", "non_striker": "A1", "bowler": "G1", "runs": { "batter": 0, "extras": 0, "total": 0 } },
+            { "batter": "A2", "non_striker": "A1", "bowler": "G1", "runs": { "batter": 1, "extras": 0, "total": 1 } }
+          ]
+        },
+        {
+          "over": 1,
+          "deliveries": [
+            { "batter": "A1", "non_striker": "A2", "bowler": "G2", "runs": { "batter": 4, "extras": 0, "total": 4 } },
+            { "batter": "A1", "non_striker": "A2", "bowler": "G2", "runs": { "batter": 0, "extras": 0, "total": 0 } },
+            { "batter": "A1", "non_striker": "A2", "bowler": "G2", "runs": { "batter": 1, "extras": 0, "total": 1 } },
+            { "batter": "A2", "non_striker": "A1", "bowler": "G2", "runs": { "batter": 1, "extras": 0, "total": 1 } },
+            { "batter": "A1", "non_striker": "A2", "bowler": "G2", "runs": { "batter": 0, "extras": 0, "total": 0 } },
+            { "batter": "A1", "non_striker": "A2", "bowler": "G2", "runs": { "batter": 2, "extras": 0, "total": 2 } }
+          ]
+        }
+      ]
+    },
+    {
+      "team": "Gamma T20",
+      "overs": [
+        {
+          "over": 0,
+          "deliveries": [
+            { "batter": "C1", "non_striker": "C2", "bowler": "D1", "runs": { "batter": 1, "extras": 0, "total": 1 } },
+            { "batter": "C2", "non_striker": "C1", "bowler": "D1", "runs": { "batter": 0, "extras": 0, "total": 0 } },
+            { "batter": "C2", "non_striker": "C1", "bowler": "D1", "runs": { "batter": 4, "extras": 0, "total": 4 } },
+            { "batter": "C2", "non_striker": "C1", "bowler": "D1", "runs": { "batter": 0, "extras": 0, "total": 0 } },
+            { "batter": "C2", "non_striker": "C1", "bowler": "D1", "runs": { "batter": 1, "extras": 0, "total": 1 } },
+            { "batter": "C1", "non_striker": "C2", "bowler": "D1", "runs": { "batter": 1, "extras": 0, "total": 1 } }
+          ]
+        },
+        {
+          "over": 1,
+          "deliveries": [
+            { "batter": "C2", "non_striker": "C1", "bowler": "D2", "runs": { "batter": 1, "extras": 0, "total": 1 } },
+            { "batter": "C1", "non_striker": "C2", "bowler": "D2", "runs": { "batter": 1, "extras": 0, "total": 1 } },
+            { "batter": "C2", "non_striker": "C1", "bowler": "D2", "runs": { "batter": 4, "extras": 0, "total": 4 } },
+            { "batter": "C2", "non_striker": "C1", "bowler": "D2", "runs": { "batter": 0, "extras": 0, "total": 0 } },
+            { "batter": "C2", "non_striker": "C1", "bowler": "D2", "runs": { "batter": 1, "extras": 0, "total": 1 } },
+            { "batter": "C1", "non_striker": "C2", "bowler": "D2", "runs": { "batter": 2, "extras": 0, "total": 2 } }
+          ]
+        }
+      ]
+    }
+  ]
+}

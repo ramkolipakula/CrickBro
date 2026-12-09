@@ -14,6 +14,10 @@ public interface MatchRepository extends JpaRepository<MatchEntity, UUID> {
 
     List<MatchEntity> findAllByOrderByCreatedAtDesc();
 
+    List<MatchEntity> findByCanonicalArchiveTrueOrderByMatchDateDescCreatedAtDesc();
+
+    Optional<MatchEntity> findFirstByPayloadSha256AndCanonicalArchiveTrue(String payloadSha256);
+
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT m FROM MatchEntity m WHERE m.id = :id")
     Optional<MatchEntity> findByIdForUpdate(@Param("id") UUID id);

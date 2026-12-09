@@ -49,11 +49,17 @@ public class MatchIntelligenceService {
     public TacticalIntelligenceReport analyzeLocalMatch(UUID matchId) {
         MatchState state = matchService.reconstructState(matchId);
         MatchSituation situation = quotaCalculator.fromLocalMatchState(state);
-        return analyzeSituation(situation);
+        return analyzeSituationWithLocalState(state, situation);
     }
 
     public TacticalIntelligenceReport analyzeSituation(MatchSituation situation) {
-        WinProbabilityReport winProb = winProbabilityService.evaluate(situation);
+        return analyzeSituationWithLocalState(null, situation);
+    }
+
+    private TacticalIntelligenceReport analyzeSituationWithLocalState(MatchState state, MatchSituation situation) {
+        WinProbabilityReport winProb = state != null
+                ? winProbabilityService.evaluateLocalState(state, situation)
+                : winProbabilityService.evaluate(situation);
         AllocationPredictionResult allocation = allocationPredictor.predict(situation);
         KeyOverAnalysisResult keyOverResult = keyOverAnalyzer.analyze(situation, allocation);
 
