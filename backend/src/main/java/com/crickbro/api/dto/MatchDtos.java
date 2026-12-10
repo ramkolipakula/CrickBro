@@ -340,7 +340,8 @@ public final class MatchDtos {
             InningsDto innings4,
             List<InningsDto> innings,
             List<BallEventDto> recentDeliveries,
-            Instant createdAt
+            Instant createdAt,
+            String visibility
     ) {
         public static MatchDetailResponse from(MatchEntity entity, MatchState state) {
             MatchScoreResponse score = MatchScoreResponse.from(state);
@@ -372,7 +373,8 @@ public final class MatchDtos {
                     score.innings4(),
                     score.innings(),
                     score.recentDeliveries(),
-                    entity.getCreatedAt()
+                    entity.getCreatedAt(),
+                    entity.getVisibility()
             );
         }
     }

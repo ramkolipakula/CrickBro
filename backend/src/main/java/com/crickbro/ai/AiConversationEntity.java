@@ -15,6 +15,9 @@ public class AiConversationEntity {
     @Id
     private UUID id;
 
+    @Column(name = "owner_user_id")
+    private UUID ownerUserId;
+
     @Column(nullable = false, length = 200)
     private String title;
 
@@ -50,6 +53,8 @@ public class AiConversationEntity {
     }
 
     public UUID getId() { return id; }
+    public UUID getOwnerUserId() { return ownerUserId; }
+    public void setOwnerUserId(UUID ownerUserId) { this.ownerUserId = ownerUserId; }
     public String getTitle() { return title; }
     public void setTitle(String title) { this.title = title; }
     public String getMatchId() { return matchId; }

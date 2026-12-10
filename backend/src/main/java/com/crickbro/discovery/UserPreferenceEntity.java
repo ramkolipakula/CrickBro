@@ -6,6 +6,7 @@ import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 
 import java.time.Instant;
+import java.util.UUID;
 
 @Entity
 @Table(name = "user_preferences")
@@ -14,6 +15,9 @@ public class UserPreferenceEntity {
     @Id
     @Column(name = "client_id", length = 120)
     private String clientId;
+
+    @Column(name = "owner_user_id")
+    private UUID ownerUserId;
 
     @Column(name = "display_name", nullable = false, length = 120)
     private String displayName;
@@ -60,6 +64,8 @@ public class UserPreferenceEntity {
     }
 
     public String getClientId() { return clientId; }
+    public UUID getOwnerUserId() { return ownerUserId; }
+    public void setOwnerUserId(UUID ownerUserId) { this.ownerUserId = ownerUserId; }
     public String getDisplayName() { return displayName; }
     public void setDisplayName(String displayName) { this.displayName = displayName; }
     public String getEmail() { return email; }

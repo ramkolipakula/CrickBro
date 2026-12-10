@@ -1,5 +1,8 @@
 package com.crickbro.social;
 
+import com.crickbro.persistence.UserProfileEntity;
+import com.crickbro.persistence.UserProfileRepository;
+import com.crickbro.security.CurrentUserContext;
 import com.crickbro.service.ResourceNotFoundException;
 import com.crickbro.streaming.FanConnectReportEntity;
 import com.crickbro.streaming.FanConnectReportRepository;
@@ -12,7 +15,9 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
@@ -20,6 +25,7 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.stream.Collectors;
 
@@ -28,11 +34,15 @@ public class ReelsService {
 
     public static final int DEFAULT_PAGE_SIZE = 20;
     public static final int MAX_PAGE_SIZE = 100;
+    private static final UUID DEMO_SEEDER_USER_ID = UUID.fromString("00000000-0000-0000-0000-000000000001");
 
     private final ReelRepository reelRepository;
     private final ReelCommentRepository commentRepository;
     private final ReelUserStateRepository userStateRepository;
+    private final CreatorFollowRepository creatorFollowRepository;
+    private final UserProfileRepository userProfileRepository;
     private final FanConnectReportRepository reportRepository;
+    private final TransactionTemplate transactionTemplate;
     private final boolean seedDemoData;
 
     @Autowired
@@ -40,23 +50,36 @@ public class ReelsService {
             ReelRepository reelRepository,
             ReelCommentRepository commentRepository,
             ReelUserStateRepository userStateRepository,
+            CreatorFollowRepository creatorFollowRepository,
+            UserProfileRepository userProfileRepository,
             FanConnectReportRepository reportRepository,
+            PlatformTransactionManager transactionManager,
             @Value("${crickbro.seed.demo-data:false}") boolean seedDemoData
     ) {
         this.reelRepository = reelRepository;
         this.commentRepository = commentRepository;
         this.userStateRepository = userStateRepository;
+        this.creatorFollowRepository = creatorFollowRepository;
+        this.userProfileRepository = userProfileRepository;
         this.reportRepository = reportRepository;
+        this.transactionTemplate = new TransactionTemplate(transactionManager);
         this.seedDemoData = seedDemoData;
     }
 
     @PostConstruct
-    @Transactional
     public void seedInitialReelsIfEmpty() {
-        if (!seedDemoData || reelRepository.count() > 0) {
+        if (!seedDemoData) {
             return;
         }
-        Instant now = Instant.now();
+        CurrentUserContext.runAs(DEMO_SEEDER_USER_ID, () -> transactionTemplate.executeWithoutResult(status -> {
+            if (reelRepository.count() > 0) {
+                return;
+            }
+            Instant now = Instant.now();
+            if (userProfileRepository.findById(DEMO_SEEDER_USER_ID).isEmpty()) {
+                userProfileRepository.save(new UserProfileEntity(
+                        DEMO_SEEDER_USER_ID, "demo@crickbro.local", "CrickBro Demo Seeder", now, now));
+            }
         List<ReelEntity> seeds = List.of(
                 new ReelEntity(
                         UUID.randomUUID(),
@@ -139,7 +162,11 @@ public class ReelsService {
                         now.minus(12, ChronoUnit.HOURS)
                 )
         );
+        for (ReelEntity seed : seeds) {
+            seed.setOwnerUserId(DEMO_SEEDER_USER_ID);
+        }
         reelRepository.saveAll(seeds);
+        }));
     }
 
     @Transactional(readOnly = true)
@@ -148,11 +175,11 @@ public class ReelsService {
     }
 
     @Transactional(readOnly = true)
-    public Page<ReelDto> listReels(String tab, String category, String query, String clientId, int page, int size) {
-        String effectiveClient = normalizeClient(clientId);
-        Map<UUID, ReelUserStateEntity> states = userStateRepository.findByClientId(effectiveClient)
-                .stream()
-                .collect(Collectors.toMap(ReelUserStateEntity::getReelId, s -> s, (a, b) -> a));
+    public Page<ReelDto> listReels(String tab, String category, String query, String ignoredClientId, int page, int size) {
+        Map<UUID, ReelUserStateEntity> states = CurrentUserContext.currentUserId()
+                .map(uid -> userStateRepository.findByOwnerUserId(uid).stream()
+                        .collect(Collectors.toMap(ReelUserStateEntity::getReelId, s -> s, (a, b) -> a)))
+                .orElse(Map.of());
 
         String normCat = category != null ? category.trim().toUpperCase(Locale.ROOT) : "";
         if ("ALL".equals(normCat)) {
@@ -174,13 +201,14 @@ public class ReelsService {
     }
 
     @Transactional
-    public ReelDto createReel(CreateReelRequest req, String clientId) {
+    public ReelDto createReel(CreateReelRequest req, String ignoredClientId) {
+        UUID userId = CurrentUserContext.requireCurrentUserId();
         String creatorName = req.creatorName() != null && !req.creatorName().isBlank()
                 ? req.creatorName().trim()
-                : "Arjun Kapoor";
+                : "CrickBro Fan";
         String handle = req.creatorHandle() != null && !req.creatorHandle().isBlank()
                 ? req.creatorHandle().trim().toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9_]", "_")
-                : "arjun_cricket";
+                : "crickbro_fan";
         String initials = abbreviate(creatorName);
         ReelEntity entity = new ReelEntity(
                 UUID.randomUUID(),
@@ -202,14 +230,16 @@ public class ReelsService {
                 true,
                 Instant.now()
         );
+        entity.setOwnerUserId(userId);
         reelRepository.save(entity);
         return toDto(entity, null);
     }
 
     @Transactional
-    public ReelDto toggleLike(UUID reelId, String clientId) {
+    public ReelDto toggleLike(UUID reelId, String ignoredClientId) {
+        UUID userId = CurrentUserContext.requireCurrentUserId();
         ReelEntity reel = findReel(reelId);
-        ReelUserStateEntity state = getOrCreateState(reelId, normalizeClient(clientId));
+        ReelUserStateEntity state = getOrCreateStateForUser(reelId, userId);
         boolean next = !state.isLiked();
         state.setLiked(next);
         state.setUpdatedAt(Instant.now());
@@ -221,9 +251,10 @@ public class ReelsService {
     }
 
     @Transactional
-    public ReelDto toggleSave(UUID reelId, String clientId) {
+    public ReelDto toggleSave(UUID reelId, String ignoredClientId) {
+        UUID userId = CurrentUserContext.requireCurrentUserId();
         ReelEntity reel = findReel(reelId);
-        ReelUserStateEntity state = getOrCreateState(reelId, normalizeClient(clientId));
+        ReelUserStateEntity state = getOrCreateStateForUser(reelId, userId);
         state.setSaved(!state.isSaved());
         state.setUpdatedAt(Instant.now());
         userStateRepository.save(state);
@@ -231,11 +262,12 @@ public class ReelsService {
     }
 
     @Transactional
-    public ReelDto incrementShare(UUID reelId, String clientId) {
+    public ReelDto incrementShare(UUID reelId, String ignoredClientId) {
+        UUID userId = CurrentUserContext.requireCurrentUserId();
         ReelEntity reel = findReel(reelId);
         reel.setSharesCount(reel.getSharesCount() + 1);
         reelRepository.save(reel);
-        ReelUserStateEntity state = userStateRepository.findByReelIdAndClientId(reelId, normalizeClient(clientId)).orElse(null);
+        ReelUserStateEntity state = userStateRepository.findByReelIdAndOwnerUserId(reelId, userId).orElse(null);
         return toDto(reel, state);
     }
 
@@ -282,34 +314,43 @@ public class ReelsService {
     }
 
     @Transactional
-    public CreatorProfileDto toggleFollowCreator(String handle, String clientId) {
-        List<ReelEntity> creatorReels = reelRepository.findByCreatorHandleIgnoreCaseOrderByCreatedAtDesc(handle.trim());
+    public CreatorProfileDto toggleFollowCreator(String handle, String ignoredClientId) {
+        UUID userId = CurrentUserContext.requireCurrentUserId();
+        String normalizedHandle = handle.trim();
+        List<ReelEntity> creatorReels = reelRepository.findByCreatorHandleIgnoreCaseOrderByCreatedAtDesc(normalizedHandle);
         if (creatorReels.isEmpty()) {
             throw new ResourceNotFoundException("Creator not found: " + handle);
         }
-        boolean nextFollow = !creatorReels.get(0).isFollowingCreator();
-        for (ReelEntity r : creatorReels) {
-            r.setFollowingCreator(nextFollow);
-            r.setCreatorFollowers(Math.max(0, r.getCreatorFollowers() + (nextFollow ? 1 : -1)));
+        String canonicalHandle = creatorReels.get(0).getCreatorHandle();
+        var existingFollow = creatorFollowRepository.findByUserIdAndCreatorHandle(userId, canonicalHandle);
+        boolean nextFollow = existingFollow.isEmpty();
+        if (nextFollow) {
+            creatorFollowRepository.save(new CreatorFollowEntity(UUID.randomUUID(), userId, canonicalHandle, Instant.now()));
+        } else {
+            creatorFollowRepository.deleteByUserIdAndCreatorHandle(userId, canonicalHandle);
         }
-        reelRepository.saveAll(creatorReels);
-        return buildCreatorProfile(creatorReels, clientId);
+        return buildCreatorProfile(creatorReels);
     }
 
     @Transactional(readOnly = true)
-    public CreatorProfileDto getCreatorProfile(String handle, String clientId) {
+    public CreatorProfileDto getCreatorProfile(String handle, String ignoredClientId) {
         List<ReelEntity> creatorReels = reelRepository.findByCreatorHandleIgnoreCaseOrderByCreatedAtDesc(handle.trim());
         if (creatorReels.isEmpty()) {
             throw new ResourceNotFoundException("Creator not found: " + handle);
         }
-        return buildCreatorProfile(creatorReels, clientId);
+        return buildCreatorProfile(creatorReels);
     }
 
-    private CreatorProfileDto buildCreatorProfile(List<ReelEntity> reels, String clientId) {
+    private CreatorProfileDto buildCreatorProfile(List<ReelEntity> reels) {
         ReelEntity head = reels.get(0);
-        Map<UUID, ReelUserStateEntity> states = userStateRepository.findByClientId(normalizeClient(clientId))
-                .stream()
-                .collect(Collectors.toMap(ReelUserStateEntity::getReelId, s -> s, (a, b) -> a));
+        Optional<UUID> userOpt = CurrentUserContext.currentUserId();
+        Map<UUID, ReelUserStateEntity> states = userOpt
+                .map(uid -> userStateRepository.findByOwnerUserId(uid).stream()
+                        .collect(Collectors.toMap(ReelUserStateEntity::getReelId, s -> s, (a, b) -> a)))
+                .orElse(Map.of());
+        boolean isFollowing = userOpt
+                .map(uid -> creatorFollowRepository.findByUserIdAndCreatorHandle(uid, head.getCreatorHandle()).isPresent())
+                .orElse(false);
         List<ReelDto> dtos = reels.stream().map(r -> toDto(r, states.get(r.getId()))).toList();
         return new CreatorProfileDto(
                 head.getCreatorName(),
@@ -317,7 +358,7 @@ public class ReelsService {
                 head.getCreatorInitials(),
                 head.getCreatorBio(),
                 head.getCreatorFollowers(),
-                head.isFollowingCreator(),
+                isFollowing,
                 dtos
         );
     }
@@ -327,9 +368,14 @@ public class ReelsService {
                 .orElseThrow(() -> new ResourceNotFoundException("Reel not found: " + id));
     }
 
-    private ReelUserStateEntity getOrCreateState(UUID reelId, String clientId) {
-        return userStateRepository.findByReelIdAndClientId(reelId, clientId)
-                .orElseGet(() -> new ReelUserStateEntity(UUID.randomUUID(), reelId, clientId, false, false, Instant.now()));
+    private ReelUserStateEntity getOrCreateStateForUser(UUID reelId, UUID userId) {
+        return userStateRepository.findByReelIdAndOwnerUserId(reelId, userId)
+                .orElseGet(() -> {
+                    ReelUserStateEntity entity = new ReelUserStateEntity(
+                            UUID.randomUUID(), reelId, "user-" + userId, false, false, Instant.now());
+                    entity.setOwnerUserId(userId);
+                    return entity;
+                });
     }
 
     private static String normalizeClient(String clientId) {

@@ -113,4 +113,10 @@ public class MatchController {
     ) {
         return matchService.concludeAsDraw(matchId, reason);
     }
+
+    @PostMapping("/{matchId}/publish")
+    @Operation(summary = "Publish an owner's private match to public visibility")
+    public MatchDetailResponse publishMatch(@PathVariable UUID matchId) {
+        return matchService.publishMatch(matchId);
+    }
 }

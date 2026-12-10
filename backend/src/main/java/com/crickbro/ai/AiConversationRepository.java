@@ -11,4 +11,6 @@ public interface AiConversationRepository extends JpaRepository<AiConversationEn
     List<AiConversationEntity> findAllByOrderByUpdatedAtDesc();
 
     Page<AiConversationEntity> findAllByOrderByUpdatedAtDesc(Pageable pageable);
+
+    Page<AiConversationEntity> findByOwnerUserIdOrderByUpdatedAtDesc(UUID ownerUserId, Pageable pageable);
 }

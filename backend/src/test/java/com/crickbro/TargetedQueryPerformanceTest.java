@@ -251,11 +251,13 @@ class TargetedQueryPerformanceTest extends PostgresIntegrationTestSupport {
     void matchListAndDiscoveryQueriesAvoidUnboundedFullTableScans() {
         Instant now = Instant.now();
         UUID matchId = UUID.randomUUID();
-        matchRepository.saveAndFlush(new MatchEntity(
+        MatchEntity manualPublic = new MatchEntity(
                 matchId, "India", "South Africa", "India", "Kensington Oval", LocalDate.of(2024, 6, 29), 20,
                 MatchFormat.T20, "T20WC", "2024", "Final", MatchOutcomeType.WIN, "India", "India won by 7 runs",
                 "MANUAL", null, null, null, false, null, now, now
-        ));
+        );
+        manualPublic.setVisibility("PUBLIC");
+        matchRepository.saveAndFlush(manualPublic);
         inningsRepository.saveAndFlush(new InningsEntity(UUID.randomUUID(), matchId, 1, "India", "South Africa", now));
         inningsRepository.saveAndFlush(new InningsEntity(UUID.randomUUID(), matchId, 2, "South Africa", "India", now));
         ballEventRepository.saveAndFlush(BallEventEntity.fromDomain(new BallEvent(

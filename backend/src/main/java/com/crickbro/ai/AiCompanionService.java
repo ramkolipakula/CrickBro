@@ -8,6 +8,7 @@ import com.crickbro.intelligence.BallInsightService;
 import com.crickbro.intelligence.BallInsightService.BallInsightReport;
 import com.crickbro.intelligence.IntelligenceModels.TacticalIntelligenceReport;
 import com.crickbro.intelligence.MatchIntelligenceService;
+import com.crickbro.security.CurrentUserContext;
 import com.crickbro.service.MatchService;
 import com.crickbro.service.ResourceNotFoundException;
 import com.fasterxml.jackson.core.type.TypeReference;
@@ -17,6 +18,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -74,9 +76,10 @@ public class AiCompanionService {
 
     @Transactional(readOnly = true)
     public Page<AiConversationSummaryDto> listConversations(int page, int size) {
+        UUID userId = CurrentUserContext.requireCurrentUserId();
         int safePage = Math.max(0, page);
         int safeSize = Math.min(Math.max(1, size), MAX_PAGE_SIZE);
-        return conversationRepo.findAllByOrderByUpdatedAtDesc(PageRequest.of(safePage, safeSize))
+        return conversationRepo.findByOwnerUserIdOrderByUpdatedAtDesc(userId, PageRequest.of(safePage, safeSize))
                 .map(c -> new AiConversationSummaryDto(
                         c.getId(), c.getTitle(), c.getMatchId(), c.getMatchSource(),
                         c.getPlayerContext(), c.getUpdatedAt()));
@@ -84,18 +87,24 @@ public class AiCompanionService {
 
     @Transactional
     public AiConversationDetailDto createConversation(CreateConversationRequest req) {
+        UUID userId = CurrentUserContext.requireCurrentUserId();
         Instant now = Instant.now();
         String title = req.title() != null && !req.title().isBlank() ? req.title().trim() : "New cricket briefing";
         AiConversationEntity conv = new AiConversationEntity(
                 UUID.randomUUID(), title, req.matchId(), req.matchSource(), req.playerContext(), now, now);
+        conv.setOwnerUserId(userId);
         conversationRepo.save(conv);
         return getConversation(conv.getId());
     }
 
     @Transactional(readOnly = true)
     public AiConversationDetailDto getConversation(UUID id) {
+        UUID userId = CurrentUserContext.requireCurrentUserId();
         AiConversationEntity conv = conversationRepo.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Conversation not found: " + id));
+        if (conv.getOwnerUserId() == null || !userId.equals(conv.getOwnerUserId())) {
+            throw new AccessDeniedException("You do not have access to this conversation");
+        }
         List<AiMessageDto> msgs = messageRepo.findByConversationIdOrderByCreatedAtAsc(id).stream()
                 .map(m -> new AiMessageDto(
                         m.getId(), m.getRole(), m.getHeadline(), m.getContent(),
@@ -109,19 +118,27 @@ public class AiCompanionService {
 
     @Transactional
     public AiChatResponseDto chat(AiChatRequest req) {
+        UUID userId = CurrentUserContext.requireCurrentUserId();
         Instant now = Instant.now();
-        AiConversationEntity conv = req.conversationId() != null
-                ? conversationRepo.findById(req.conversationId())
-                .orElseThrow(() -> new ResourceNotFoundException("Conversation not found: " + req.conversationId()))
-                : new AiConversationEntity(
-                UUID.randomUUID(),
-                summarizeTitle(req.prompt()),
-                req.matchId(),
-                req.matchSource(),
-                req.playerName(),
-                now,
-                now
-        );
+        AiConversationEntity conv;
+        if (req.conversationId() != null) {
+            conv = conversationRepo.findById(req.conversationId())
+                    .orElseThrow(() -> new ResourceNotFoundException("Conversation not found: " + req.conversationId()));
+            if (conv.getOwnerUserId() == null || !userId.equals(conv.getOwnerUserId())) {
+                throw new AccessDeniedException("You do not have access to this conversation");
+            }
+        } else {
+            conv = new AiConversationEntity(
+                    UUID.randomUUID(),
+                    summarizeTitle(req.prompt()),
+                    req.matchId(),
+                    req.matchSource(),
+                    req.playerName(),
+                    now,
+                    now
+            );
+            conv.setOwnerUserId(userId);
+        }
         if (req.matchId() != null) conv.setMatchId(req.matchId());
         if (req.matchSource() != null) conv.setMatchSource(req.matchSource());
         if (req.playerName() != null) conv.setPlayerContext(req.playerName());
@@ -211,6 +228,8 @@ public class AiCompanionService {
                     }
                     return new GroundedAnswer(headline, answer.toString().trim(), keyFactor, bullets, "GROUNDED_ENGINE");
                 }
+            } catch (AccessDeniedException ex) {
+                throw ex;
             } catch (Exception ex) {
                 log.warn("AI companion match telemetry lookup failed for matchId={} source={}: {}", matchId, source, ex.getMessage());
                 bullets.add("Match telemetry lookup unavailable for context " + matchId);

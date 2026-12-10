@@ -37,6 +37,9 @@ spring:
   flyway:
     enabled: true
     locations: classpath:db/migration
+    url: ${SUPABASE_MIGRATION_URL:${SUPABASE_DB_URL:${SPRING_DATASOURCE_URL:jdbc:postgresql://localhost:5432/crickbro}}}
+    user: ${SUPABASE_MIGRATION_USERNAME:${SUPABASE_DB_USERNAME:${SPRING_DATASOURCE_USERNAME:crickbro}}}
+    password: ${SUPABASE_MIGRATION_PASSWORD:${SUPABASE_DB_PASSWORD:${SPRING_DATASOURCE_PASSWORD:crickbro}}}
     default-schema: ${CRICKBRO_DB_SCHEMA:public}
     schemas: ${CRICKBRO_DB_SCHEMA:public}
     create-schemas: true
@@ -44,6 +47,13 @@ spring:
 crickbro:
   seed:
     demo-data: ${CRICKBRO_SEED_DEMO_DATA:false}
+  security:
+    jwt:
+      jwks-uri: ${SUPABASE_JWKS_URI:}
+      issuer-uri: ${SUPABASE_JWT_ISSUER_URI:}
+      secret: ${SUPABASE_JWT_SECRET:}
+      audience: ${SUPABASE_JWT_AUDIENCE:authenticated}
+      allow-hs256: ${CRICKBRO_SECURITY_ALLOW_HS256:true}
   cors:
     allowed-origins: ${CRICKBRO_CORS_ORIGINS:http://localhost:*,http://127.0.0.1:*,http://[::1]:*}
   cricket-api:

@@ -16,6 +16,7 @@ import com.crickbro.persistence.PlayerEntity;
 import com.crickbro.persistence.PlayerRepository;
 import com.crickbro.social.ReelEntity;
 import com.crickbro.social.ReelRepository;
+import com.crickbro.support.JwtTestHelper;
 import com.crickbro.support.PostgresIntegrationTestSupport;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -79,18 +80,21 @@ class ValidationAndPaginationIntegrationTest extends PostgresIntegrationTestSupp
                 .andExpect(jsonPath("$.status").value(400));
 
         mockMvc.perform(post("/api/streaming/matchmaking/join")
+                        .header("Authorization", JwtTestHelper.defaultBearerToken())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"clientId\":\"fan-val\",\"mode\":\"INVALID_MODE\"}"))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.validationErrors.mode").exists());
 
         mockMvc.perform(post("/api/streaming/matchmaking/report")
+                        .header("Authorization", JwtTestHelper.defaultBearerToken())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"reason\":\"Spam\"}"))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.validationErrors.sessionId").exists());
 
         mockMvc.perform(put("/api/preferences")
+                        .header("Authorization", JwtTestHelper.defaultBearerToken())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"clientId\":\"fan-val\",\"email\":\"not-an-email\"}"))
                 .andExpect(status().isBadRequest())
@@ -104,6 +108,7 @@ class ValidationAndPaginationIntegrationTest extends PostgresIntegrationTestSupp
 
         String longTitle = "x".repeat(200);
         mockMvc.perform(post("/api/ai/conversations")
+                        .header("Authorization", JwtTestHelper.defaultBearerToken())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"title\":\"" + longTitle + "\"}"))
                 .andExpect(status().isBadRequest())
@@ -115,12 +120,14 @@ class ValidationAndPaginationIntegrationTest extends PostgresIntegrationTestSupp
         UUID missingReel = UUID.randomUUID();
 
         mockMvc.perform(post("/api/reels/" + missingReel + "/report")
+                        .header("Authorization", JwtTestHelper.defaultBearerToken())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"reason\":\"\"}"))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.validationErrors.reason").exists());
 
         mockMvc.perform(post("/api/reels/" + missingReel + "/report")
+                        .header("Authorization", JwtTestHelper.defaultBearerToken())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"reason\":\"Spam\"}"))
                 .andExpect(status().isNotFound())
@@ -131,6 +138,7 @@ class ValidationAndPaginationIntegrationTest extends PostgresIntegrationTestSupp
         UUID validId = existing.get(0).getId();
 
         mockMvc.perform(post("/api/reels/" + validId + "/report")
+                        .header("Authorization", JwtTestHelper.defaultBearerToken())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"reason\":\"Misleading stat\"}"))
                 .andExpect(status().isOk())
@@ -143,6 +151,7 @@ class ValidationAndPaginationIntegrationTest extends PostgresIntegrationTestSupp
         List<String> matchIds = new ArrayList<>();
         for (int i = 1; i <= 3; i++) {
             MvcResult res = mockMvc.perform(post("/api/matches")
+                            .header("Authorization", JwtTestHelper.defaultBearerToken())
                             .contentType(MediaType.APPLICATION_JSON)
                             .content("""
                                     {
@@ -161,6 +170,7 @@ class ValidationAndPaginationIntegrationTest extends PostgresIntegrationTestSupp
         String firstMatchId = matchIds.get(0);
         for (int i = 1; i <= 3; i++) {
             mockMvc.perform(post("/api/matches/" + firstMatchId + "/events")
+                            .header("Authorization", JwtTestHelper.defaultBearerToken())
                             .contentType(MediaType.APPLICATION_JSON)
                             .content("""
                                     {
@@ -178,6 +188,7 @@ class ValidationAndPaginationIntegrationTest extends PostgresIntegrationTestSupp
         }
 
         mockMvc.perform(get("/api/matches").param("page", "0").param("size", "2")
+                        .header("Authorization", JwtTestHelper.defaultBearerToken())
                         .header("X-Correlation-Id", "corr-match-123"))
                 .andExpect(status().isOk())
                 .andExpect(header().string("X-Correlation-Id", "corr-match-123"))
@@ -188,6 +199,7 @@ class ValidationAndPaginationIntegrationTest extends PostgresIntegrationTestSupp
                 .andExpect(jsonPath("$.length()").value(2));
 
         mockMvc.perform(get("/api/matches/" + firstMatchId + "/events")
+                        .header("Authorization", JwtTestHelper.defaultBearerToken())
                         .param("page", "1").param("size", "2"))
                 .andExpect(status().isOk())
                 .andExpect(header().string("X-Page", "1"))
@@ -205,6 +217,7 @@ class ValidationAndPaginationIntegrationTest extends PostgresIntegrationTestSupp
         UUID reelId = reelRepository.findAll().get(0).getId();
         for (int i = 1; i <= 3; i++) {
             mockMvc.perform(post("/api/reels/" + reelId + "/comments")
+                            .header("Authorization", JwtTestHelper.defaultBearerToken())
                             .contentType(MediaType.APPLICATION_JSON)
                             .content("{\"authorName\":\"Fan\",\"body\":\"Comment " + i + "\"}"))
                     .andExpect(status().isCreated());
@@ -217,11 +230,13 @@ class ValidationAndPaginationIntegrationTest extends PostgresIntegrationTestSupp
 
         for (int i = 1; i <= 3; i++) {
             mockMvc.perform(post("/api/ai/conversations")
+                            .header("Authorization", JwtTestHelper.defaultBearerToken())
                             .contentType(MediaType.APPLICATION_JSON)
                             .content("{\"title\":\"Briefing " + i + "\"}"))
                     .andExpect(status().isOk());
         }
-        mockMvc.perform(get("/api/ai/conversations").param("page", "0").param("size", "2"))
+        mockMvc.perform(get("/api/ai/conversations").param("page", "0").param("size", "2")
+                        .header("Authorization", JwtTestHelper.defaultBearerToken()))
                 .andExpect(status().isOk())
                 .andExpect(header().string("X-Page", "0"))
                 .andExpect(header().string("X-Size", "2"))
@@ -244,6 +259,7 @@ class ValidationAndPaginationIntegrationTest extends PostgresIntegrationTestSupp
     @Test
     void aiCompanionSurfacesMatchContextLookupErrorNoticeInsteadOfSilentlyIgnoring() throws Exception {
         MvcResult result = mockMvc.perform(post("/api/ai/chat")
+                        .header("Authorization", JwtTestHelper.defaultBearerToken())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {
@@ -318,26 +334,31 @@ class ValidationAndPaginationIntegrationTest extends PostgresIntegrationTestSupp
         String over160 = "s".repeat(165);
 
         mockMvc.perform(post("/api/ai/chat")
+                        .header("Authorization", JwtTestHelper.defaultBearerToken())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"prompt\":\"" + over2000 + "\"}"))
                 .andExpect(status().isBadRequest());
 
         mockMvc.perform(post("/api/reels")
+                        .header("Authorization", JwtTestHelper.defaultBearerToken())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"title\":\"Title\",\"caption\":\"" + over500 + "\"}"))
                 .andExpect(status().isBadRequest());
 
         mockMvc.perform(post("/api/reels/" + UUID.randomUUID() + "/comments")
+                        .header("Authorization", JwtTestHelper.defaultBearerToken())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"authorName\":\"Fan\",\"body\":\"" + over1000 + "\"}"))
                 .andExpect(status().isBadRequest());
 
         mockMvc.perform(post("/api/streaming/matchmaking/session/" + UUID.randomUUID() + "/message")
+                        .header("Authorization", JwtTestHelper.defaultBearerToken())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"senderAlias\":\"Fan\",\"body\":\"" + over1000 + "\"}"))
                 .andExpect(status().isBadRequest());
 
         mockMvc.perform(post("/api/replays/import")
+                        .header("Authorization", JwtTestHelper.defaultBearerToken())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"sourceName\":\"" + over160 + "\",\"cricsheetJson\":\"{}\"}"))
                 .andExpect(status().isBadRequest());
@@ -347,6 +368,7 @@ class ValidationAndPaginationIntegrationTest extends PostgresIntegrationTestSupp
             tooManyTeams.add("\"Team" + i + "\"");
         }
         mockMvc.perform(put("/api/preferences")
+                        .header("Authorization", JwtTestHelper.defaultBearerToken())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"clientId\":\"test-client\",\"favoriteTeams\":[" + String.join(",", tooManyTeams) + "]}"))
                 .andExpect(status().isBadRequest());

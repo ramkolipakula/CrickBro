@@ -15,6 +15,9 @@ public class ReelEntity {
     @Id
     private UUID id;
 
+    @Column(name = "owner_user_id")
+    private UUID ownerUserId;
+
     @Column(name = "creator_name", nullable = false, length = 120)
     private String creatorName;
 
@@ -97,6 +100,8 @@ public class ReelEntity {
     }
 
     public UUID getId() { return id; }
+    public UUID getOwnerUserId() { return ownerUserId; }
+    public void setOwnerUserId(UUID ownerUserId) { this.ownerUserId = ownerUserId; }
     public String getCreatorName() { return creatorName; }
     public String getCreatorHandle() { return creatorHandle; }
     public String getCreatorInitials() { return creatorInitials; }

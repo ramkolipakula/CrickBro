@@ -17,6 +17,20 @@ spring:
       hibernate:
         default_schema: ${CRICKBRO_DB_SCHEMA:crickbro}
   flyway:
+    url: ${SUPABASE_MIGRATION_URL:${SUPABASE_DB_URL}}
+    user: ${SUPABASE_MIGRATION_USERNAME:${SUPABASE_DB_USERNAME}}
+    password: ${SUPABASE_MIGRATION_PASSWORD:${SUPABASE_DB_PASSWORD}}
     default-schema: ${CRICKBRO_DB_SCHEMA:crickbro}
     schemas: ${CRICKBRO_DB_SCHEMA:crickbro}
     create-schemas: true
+
+springdoc:
+  swagger-ui:
+    enabled: ${CRICKBRO_SWAGGER_ENABLED:false}
+  api-docs:
+    enabled: ${CRICKBRO_SWAGGER_ENABLED:false}
+
+crickbro:
+  security:
+    jwt:
+      allow-hs256: false

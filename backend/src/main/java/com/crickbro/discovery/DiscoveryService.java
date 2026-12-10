@@ -11,6 +11,8 @@ import com.crickbro.persistence.BallEventEntity;
 import com.crickbro.persistence.BallEventRepository;
 import com.crickbro.persistence.MatchEntity;
 import com.crickbro.persistence.MatchRepository;
+import com.crickbro.persistence.UserProfileRepository;
+import com.crickbro.security.CurrentUserContext;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.validation.constraints.Email;
@@ -27,6 +29,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 
@@ -41,6 +44,7 @@ public class DiscoveryService {
     private final BallEventRepository ballEventRepository;
     private final PlayerDirectoryService playerDirectoryService;
     private final UserPreferenceRepository preferenceRepository;
+    private final UserProfileRepository userProfileRepository;
     private final ObjectMapper objectMapper;
 
     public DiscoveryService(
@@ -49,6 +53,7 @@ public class DiscoveryService {
             BallEventRepository ballEventRepository,
             PlayerDirectoryService playerDirectoryService,
             UserPreferenceRepository preferenceRepository,
+            UserProfileRepository userProfileRepository,
             ObjectMapper objectMapper
     ) {
         this.cacheService = cacheService;
@@ -56,6 +61,7 @@ public class DiscoveryService {
         this.ballEventRepository = ballEventRepository;
         this.playerDirectoryService = playerDirectoryService;
         this.preferenceRepository = preferenceRepository;
+        this.userProfileRepository = userProfileRepository;
         this.objectMapper = objectMapper;
     }
 
@@ -88,9 +94,11 @@ public class DiscoveryService {
             }
         }
 
+        Optional<UUID> currentUser = CurrentUserContext.currentUserId();
+        UUID userUuid = currentUser.orElse(UUID.fromString("00000000-0000-0000-0000-000000000000"));
         List<MatchEntity> localMatches = lower.isEmpty()
-                ? matchRepository.findAllByOrderByCreatedAtDesc(PageRequest.of(0, 15)).getContent()
-                : matchRepository.searchMatchesByKeyword(lower, PageRequest.of(0, 15));
+                ? matchRepository.findVisibleMatches(currentUser.isPresent(), userUuid, PageRequest.of(0, 15)).getContent()
+                : matchRepository.searchVisibleMatchesByKeyword(lower, currentUser.isPresent(), userUuid, PageRequest.of(0, 15));
 
         for (MatchEntity m : localMatches) {
             if (lower.isEmpty() || m.getTeamA().toLowerCase(Locale.ROOT).contains(lower)) teamSet.add(m.getTeamA());
@@ -268,8 +276,13 @@ public class DiscoveryService {
         List<String> form = new ArrayList<>();
         List<SearchMatchHit> fixtures = new ArrayList<>();
 
+        Optional<UUID> currentUser = CurrentUserContext.currentUserId();
         if (!lower.isEmpty()) {
             for (MatchEntity m : matchRepository.findByTeamKeywordOrderByCreatedAtDesc(lower, PageRequest.of(0, 50))) {
+                boolean visible = m.isCanonicalArchive()
+                        || "PUBLIC".equalsIgnoreCase(m.getVisibility())
+                        || (currentUser.isPresent() && currentUser.get().equals(m.getCreatedByUserId()));
+                if (!visible) continue;
                 boolean matchesTeam = m.getTeamA().toLowerCase(Locale.ROOT).contains(lower)
                         || m.getTeamB().toLowerCase(Locale.ROOT).contains(lower);
                 if (!matchesTeam) continue;
@@ -352,26 +365,18 @@ public class DiscoveryService {
     }
 
     @Transactional
-    public UserPreferenceDto getPreferences(String clientId) {
-        String id = normalizeClient(clientId);
-        UserPreferenceEntity pref = preferenceRepository.findById(id)
-                .orElseGet(() -> preferenceRepository.save(new UserPreferenceEntity(
-                        id, "Arjun Kapoor", "arjun.k@email.com",
-                        "[\"India\"]", "[\"Virat Kohli\"]",
-                        true, "Auto HD", false, Instant.now()
-                )));
+    public UserPreferenceDto getPreferences(String ignoredClientId) {
+        UUID userId = CurrentUserContext.requireCurrentUserId();
+        UserPreferenceEntity pref = preferenceRepository.findByOwnerUserId(userId)
+                .orElseGet(() -> createDefaultUserPreference(userId));
         return toDto(pref);
     }
 
     @Transactional
     public UserPreferenceDto savePreferences(UserPreferenceDto req) {
-        String id = normalizeClient(req.clientId());
-        UserPreferenceEntity pref = preferenceRepository.findById(id)
-                .orElseGet(() -> new UserPreferenceEntity(
-                        id, "Arjun Kapoor", "arjun.k@email.com",
-                        "[\"India\"]", "[\"Virat Kohli\"]",
-                        true, "Auto HD", false, Instant.now()
-                ));
+        UUID userId = CurrentUserContext.requireCurrentUserId();
+        UserPreferenceEntity pref = preferenceRepository.findByOwnerUserId(userId)
+                .orElseGet(() -> createDefaultUserPreference(userId));
         if (req.displayName() != null && !req.displayName().isBlank()) pref.setDisplayName(req.displayName().trim());
         if (req.email() != null && !req.email().isBlank()) pref.setEmail(req.email().trim());
         if (req.favoriteTeams() != null) pref.setFavoriteTeamsJson(writeList(req.favoriteTeams()));
@@ -382,6 +387,21 @@ public class DiscoveryService {
         pref.setUpdatedAt(Instant.now());
         preferenceRepository.save(pref);
         return toDto(pref);
+    }
+
+    private UserPreferenceEntity createDefaultUserPreference(UUID userId) {
+        var profileOpt = userProfileRepository.findById(userId);
+        String displayName = profileOpt.map(p -> p.getDisplayName() != null && !p.getDisplayName().isBlank() ? p.getDisplayName() : "CrickBro Fan")
+                .orElse("CrickBro Fan");
+        String email = profileOpt.map(p -> p.getEmail() != null && !p.getEmail().isBlank() ? p.getEmail() : "fan@crickbro.app")
+                .orElse("fan@crickbro.app");
+        UserPreferenceEntity entity = new UserPreferenceEntity(
+                "user-" + userId, displayName, email,
+                "[]", "[]",
+                true, "Auto HD", false, Instant.now()
+        );
+        entity.setOwnerUserId(userId);
+        return preferenceRepository.save(entity);
     }
 
     private UserPreferenceDto toDto(UserPreferenceEntity e) {

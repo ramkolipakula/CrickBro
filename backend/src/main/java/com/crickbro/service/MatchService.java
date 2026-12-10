@@ -23,8 +23,10 @@ import com.crickbro.persistence.InningsEntity;
 import com.crickbro.persistence.InningsRepository;
 import com.crickbro.persistence.MatchEntity;
 import com.crickbro.persistence.MatchRepository;
+import com.crickbro.security.CurrentUserContext;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -87,7 +89,7 @@ public class MatchService {
                 null,
                 null,
                 null,
-                true,
+                false,
                 format == MatchFormat.TEST ? (request.daysScheduled() != null ? request.daysScheduled() : 5) : null
         );
         MatchState state = reconstructState(entity);
@@ -178,6 +180,8 @@ public class MatchService {
                 now,
                 now
         );
+        match.setCreatedByUserId(CurrentUserContext.currentUserId().orElse(null));
+        match.setVisibility(canonicalArchive ? "PUBLIC" : "PRIVATE");
         matchRepository.save(match);
 
         inningsRepository.save(new InningsEntity(UUID.randomUUID(), matchId, 1, battingFirst, bowlingFirst, now));
@@ -202,7 +206,12 @@ public class MatchService {
     public Page<MatchSummaryResponse> listMatches(int page, int size) {
         int safePage = Math.max(0, page);
         int safeSize = Math.min(Math.max(1, size), MAX_PAGE_SIZE);
-        Page<MatchEntity> matchesPage = matchRepository.findAllByOrderByCreatedAtDesc(PageRequest.of(safePage, safeSize));
+        Optional<UUID> userOpt = CurrentUserContext.currentUserId();
+        Page<MatchEntity> matchesPage = matchRepository.findVisibleMatches(
+                userOpt.isPresent(),
+                userOpt.orElse(UUID.fromString("00000000-0000-0000-0000-000000000000")),
+                PageRequest.of(safePage, safeSize)
+        );
         if (matchesPage.isEmpty()) {
             return Page.empty(matchesPage.getPageable());
         }
@@ -265,6 +274,7 @@ public class MatchService {
     ) {
         MatchEntity match = matchRepository.findByIdForUpdate(matchId)
                 .orElseThrow(() -> new ResourceNotFoundException("Match not found: " + matchId));
+        assertCanModifyMatch(match);
 
         String idempotencyKey = resolveIdempotencyKey(request.idempotencyKey(), headerIdempotencyKey);
         Optional<BallEventEntity> existing = ballEventRepository.findByMatchIdAndIdempotencyKey(matchId, idempotencyKey);
@@ -328,6 +338,7 @@ public class MatchService {
     public MatchScoreResponse declareCurrentInnings(UUID matchId, boolean enforceFollowOn) {
         MatchEntity match = matchRepository.findByIdForUpdate(matchId)
                 .orElseThrow(() -> new ResourceNotFoundException("Match not found: " + matchId));
+        assertCanModifyMatch(match);
         MatchState current = reconstructState(match);
         int innNum = current.currentInningsNumber();
         MatchState updated = matchEngine.declareInnings(current, enforceFollowOn);
@@ -347,6 +358,7 @@ public class MatchService {
     public MatchScoreResponse enforceFollowOn(UUID matchId) {
         MatchEntity match = matchRepository.findByIdForUpdate(matchId)
                 .orElseThrow(() -> new ResourceNotFoundException("Match not found: " + matchId));
+        assertCanModifyMatch(match);
         MatchState current = reconstructState(match);
         MatchState updated = matchEngine.enforceFollowOn(current);
         persistFollowOnInningsMetadata(matchId, updated);
@@ -358,6 +370,7 @@ public class MatchService {
     public MatchScoreResponse concludeAsDraw(UUID matchId, String reason) {
         MatchEntity match = matchRepository.findByIdForUpdate(matchId)
                 .orElseThrow(() -> new ResourceNotFoundException("Match not found: " + matchId));
+        assertCanModifyMatch(match);
         MatchState current = reconstructState(match);
         MatchState updated = matchEngine.concludeAsDraw(current, reason);
         syncMatchOutcome(match, updated, Instant.now());
@@ -459,9 +472,40 @@ public class MatchService {
         return state;
     }
 
-    public MatchEntity findMatchOrThrow(UUID matchId) {
-        return matchRepository.findById(matchId)
+    @Transactional
+    public MatchDetailResponse publishMatch(UUID matchId) {
+        MatchEntity match = matchRepository.findByIdForUpdate(matchId)
                 .orElseThrow(() -> new ResourceNotFoundException("Match not found: " + matchId));
+        assertCanModifyMatch(match);
+        match.setVisibility("PUBLIC");
+        match.setUpdatedAt(Instant.now());
+        matchRepository.save(match);
+        return MatchDetailResponse.from(match, reconstructState(match));
+    }
+
+    public MatchEntity findMatchOrThrow(UUID matchId) {
+        MatchEntity match = matchRepository.findById(matchId)
+                .orElseThrow(() -> new ResourceNotFoundException("Match not found: " + matchId));
+        assertCanReadMatch(match);
+        return match;
+    }
+
+    public void assertCanReadMatch(MatchEntity match) {
+        if (match.isCanonicalArchive() || "PUBLIC".equalsIgnoreCase(match.getVisibility())) {
+            return;
+        }
+        Optional<UUID> currentUser = CurrentUserContext.currentUserId();
+        if (currentUser.isPresent() && currentUser.get().equals(match.getCreatedByUserId())) {
+            return;
+        }
+        throw new AccessDeniedException("You do not have access to this private match");
+    }
+
+    public void assertCanModifyMatch(MatchEntity match) {
+        UUID currentUser = CurrentUserContext.requireCurrentUserId();
+        if (match.getCreatedByUserId() == null || !currentUser.equals(match.getCreatedByUserId())) {
+            throw new AccessDeniedException("Only the match owner can modify this match");
+        }
     }
 
     private String resolveIdempotencyKey(String bodyKey, String headerKey) {

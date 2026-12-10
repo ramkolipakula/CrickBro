@@ -21,6 +21,9 @@ public class ReelUserStateEntity {
     @Column(name = "client_id", nullable = false, length = 120)
     private String clientId;
 
+    @Column(name = "owner_user_id")
+    private UUID ownerUserId;
+
     @Column(nullable = false)
     private boolean liked;
 
@@ -45,6 +48,8 @@ public class ReelUserStateEntity {
     public UUID getId() { return id; }
     public UUID getReelId() { return reelId; }
     public String getClientId() { return clientId; }
+    public UUID getOwnerUserId() { return ownerUserId; }
+    public void setOwnerUserId(UUID ownerUserId) { this.ownerUserId = ownerUserId; }
     public boolean isLiked() { return liked; }
     public void setLiked(boolean liked) { this.liked = liked; }
     public boolean isSaved() { return saved; }

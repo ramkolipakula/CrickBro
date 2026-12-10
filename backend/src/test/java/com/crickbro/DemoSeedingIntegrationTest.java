@@ -61,7 +61,8 @@ class DemoSeedingIntegrationTest extends PostgresIntegrationTestSupport {
                     "--SUPABASE_DB_USERNAME=postgres",
                     "--SUPABASE_DB_PASSWORD=",
                     "--CRICKBRO_DB_SCHEMA=public",
-                    "--CRICKET_API_KEY="
+                    "--CRICKET_API_KEY=",
+                    "--crickbro.security.jwt.secret=crickbro-test-hs256-signing-secret-32-bytes-min"
             )) {
                 ReelRepository devReels = ctx.getBean(ReelRepository.class);
                 ReelsService devService = ctx.getBean(ReelsService.class);

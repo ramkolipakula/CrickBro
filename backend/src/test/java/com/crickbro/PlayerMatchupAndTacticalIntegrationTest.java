@@ -3,6 +3,7 @@ package com.crickbro;
 import com.crickbro.cricketdata.MatchFormat;
 import com.crickbro.intelligence.BowlingAllocationPredictor;
 import com.crickbro.intelligence.IntelligenceModels.MatchSituation;
+import com.crickbro.support.JwtTestHelper;
 import com.crickbro.support.PostgresIntegrationTestSupport;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -155,7 +156,8 @@ class PlayerMatchupAndTacticalIntegrationTest extends PostgresIntegrationTestSup
         MockMultipartFile f1Dup = new MockMultipartFile("files", "t20-dup.json", "application/json", matchT20.getBytes(StandardCharsets.UTF_8));
 
         MvcResult batchRes = mockMvc.perform(multipart("/api/historical/import/batch")
-                        .file(f1).file(f2).file(f1Dup))
+                        .file(f1).file(f2).file(f1Dup)
+                        .header("Authorization", JwtTestHelper.defaultBearerToken()))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.importedCount").value(2))
                 .andExpect(jsonPath("$.skippedDuplicateCount").value(1))
@@ -311,7 +313,9 @@ class PlayerMatchupAndTacticalIntegrationTest extends PostgresIntegrationTestSup
         MockMultipartFile file = new MockMultipartFile(
                 "files", "t20-death.json", "application/json", t20WithDeath.getBytes(StandardCharsets.UTF_8)
         );
-        mockMvc.perform(multipart("/api/historical/import/batch").file(file))
+        mockMvc.perform(multipart("/api/historical/import/batch")
+                        .file(file)
+                        .header("Authorization", JwtTestHelper.defaultBearerToken()))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.importedCount").value(1));
 

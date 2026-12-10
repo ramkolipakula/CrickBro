@@ -1,5 +1,6 @@
 package com.crickbro;
 
+import com.crickbro.support.JwtTestHelper;
 import com.crickbro.support.PostgresIntegrationTestSupport;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -39,6 +40,7 @@ class HistoricalReplayIntegrationTest extends PostgresIntegrationTestSupport {
                 new ImportBody("sample-cricsheet-t20.json", fixtureJson));
 
         MvcResult importResult = mockMvc.perform(post("/api/replays/import")
+                        .header("Authorization", JwtTestHelper.defaultBearerToken())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(importPayload))
                 .andExpect(status().isCreated())
@@ -52,6 +54,7 @@ class HistoricalReplayIntegrationTest extends PostgresIntegrationTestSupport {
 
         // Step 2 events: 4 runs + 1 wide = 5 runs, 0.1 overs
         mockMvc.perform(post("/api/matches/" + matchId + "/replay")
+                        .header("Authorization", JwtTestHelper.defaultBearerToken())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"mode\":\"STEP\",\"steps\":2}"))
                 .andExpect(status().isOk())
@@ -62,6 +65,7 @@ class HistoricalReplayIntegrationTest extends PostgresIntegrationTestSupport {
 
         // Deterministic full replay of remaining events
         MvcResult fullResult = mockMvc.perform(post("/api/matches/" + matchId + "/replay")
+                        .header("Authorization", JwtTestHelper.defaultBearerToken())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"mode\":\"DETERMINISTIC\"}"))
                 .andExpect(status().isOk())
@@ -82,6 +86,7 @@ class HistoricalReplayIntegrationTest extends PostgresIntegrationTestSupport {
 
         // Reset and replay deterministically from start -> must yield identical score
         mockMvc.perform(post("/api/matches/" + matchId + "/replay")
+                        .header("Authorization", JwtTestHelper.defaultBearerToken())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"action\":\"RESET\"}"))
                 .andExpect(status().isOk())
@@ -89,6 +94,7 @@ class HistoricalReplayIntegrationTest extends PostgresIntegrationTestSupport {
                 .andExpect(jsonPath("$.currentPosition").value(0));
 
         MvcResult secondFullResult = mockMvc.perform(post("/api/matches/" + matchId + "/replay")
+                        .header("Authorization", JwtTestHelper.defaultBearerToken())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"mode\":\"DETERMINISTIC\"}"))
                 .andExpect(status().isOk())
@@ -103,7 +109,8 @@ class HistoricalReplayIntegrationTest extends PostgresIntegrationTestSupport {
                 .isEqualTo(firstRun.get("score").get("resultSummary").asText());
 
         // Verify replay status endpoint matches
-        mockMvc.perform(get("/api/matches/" + matchId + "/replay/status"))
+        mockMvc.perform(get("/api/matches/" + matchId + "/replay/status")
+                        .header("Authorization", JwtTestHelper.defaultBearerToken()))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("COMPLETED"))
                 .andExpect(jsonPath("$.progressPercent").value(100.0));

@@ -7,12 +7,19 @@ import org.testcontainers.DockerClientFactory;
 import org.testcontainers.containers.PostgreSQLContainer;
 
 import java.io.IOException;
+import java.sql.Connection;
+import java.sql.DriverManager;
+import java.sql.SQLException;
+import java.sql.Statement;
 
 /**
  * Shared PostgreSQL test harness: uses Testcontainers PostgreSQL when Docker is available,
  * and falls back to EmbeddedPostgres on machines without Docker (e.g., local Windows).
  */
 public abstract class PostgresIntegrationTestSupport {
+
+    protected static final String APP_ROLE_USERNAME = "crickbro_app";
+    protected static final String APP_ROLE_PASSWORD = "crickbro_app_test";
 
     private static final String JDBC_URL;
     private static final String USERNAME;
@@ -43,6 +50,39 @@ public abstract class PostgresIntegrationTestSupport {
                 throw new IllegalStateException("Failed to start EmbeddedPostgres fallback", e);
             }
         }
+        bootstrapAppRole();
+    }
+
+    private static void bootstrapAppRole() {
+        try (Connection conn = DriverManager.getConnection(JDBC_URL, USERNAME, PASSWORD);
+             Statement stmt = conn.createStatement()) {
+            stmt.execute("""
+                    DO $$
+                    BEGIN
+                        IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'crickbro_app') THEN
+                            CREATE ROLE crickbro_app
+                                LOGIN
+                                PASSWORD 'crickbro_app_test'
+                                NOSUPERUSER
+                                NOCREATEDB
+                                NOCREATEROLE
+                                NOREPLICATION
+                                NOBYPASSRLS;
+                        END IF;
+                    END
+                    $$;
+                    """);
+        } catch (SQLException e) {
+            throw new IllegalStateException("Failed to bootstrap crickbro_app test role", e);
+        }
+    }
+
+    protected static String jdbcUrl() {
+        return JDBC_URL;
+    }
+
+    protected static String adminUsername() {
+        return USERNAME;
     }
 
     private static boolean isDockerAvailable() {
@@ -58,9 +98,15 @@ public abstract class PostgresIntegrationTestSupport {
         registry.add("spring.datasource.url", () -> JDBC_URL);
         registry.add("spring.datasource.username", () -> USERNAME);
         registry.add("spring.datasource.password", () -> PASSWORD);
+        registry.add("spring.flyway.url", () -> JDBC_URL);
+        registry.add("spring.flyway.user", () -> USERNAME);
+        registry.add("spring.flyway.password", () -> PASSWORD);
         registry.add("spring.flyway.default-schema", () -> "public");
         registry.add("spring.flyway.schemas", () -> "public");
         registry.add("spring.jpa.properties.hibernate.default_schema", () -> "public");
         registry.add("crickbro.cricket-api.api-key", () -> "");
+        registry.add("crickbro.security.jwt.secret", () -> "crickbro-test-hs256-signing-secret-32-bytes-min");
+        registry.add("crickbro.security.jwt.issuer-uri", () -> "https://test.supabase.co/auth/v1");
+        registry.add("crickbro.security.jwt.audience", () -> "authenticated");
     }
 }

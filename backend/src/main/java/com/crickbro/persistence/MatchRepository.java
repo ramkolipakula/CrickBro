@@ -20,6 +20,34 @@ public interface MatchRepository extends JpaRepository<MatchEntity, UUID> {
 
     Page<MatchEntity> findAllByOrderByCreatedAtDesc(Pageable pageable);
 
+    @Query("""
+            SELECT m FROM MatchEntity m
+            WHERE m.canonicalArchive = true
+               OR m.visibility = 'PUBLIC'
+               OR (:hasUserId = true AND m.createdByUserId = :userId)
+            ORDER BY m.createdAt DESC
+            """)
+    Page<MatchEntity> findVisibleMatches(
+            @Param("hasUserId") boolean hasUserId,
+            @Param("userId") UUID userId,
+            Pageable pageable
+    );
+
+    @Query("""
+            SELECT m FROM MatchEntity m
+            WHERE (m.canonicalArchive = true OR m.visibility = 'PUBLIC' OR (:hasUserId = true AND m.createdByUserId = :userId))
+              AND (LOWER(m.teamA) LIKE CONCAT('%', :q, '%')
+                OR LOWER(m.teamB) LIKE CONCAT('%', :q, '%')
+                OR LOWER(COALESCE(m.competition, '')) LIKE CONCAT('%', :q, '%'))
+            ORDER BY m.createdAt DESC
+            """)
+    List<MatchEntity> searchVisibleMatchesByKeyword(
+            @Param("q") String q,
+            @Param("hasUserId") boolean hasUserId,
+            @Param("userId") UUID userId,
+            Pageable pageable
+    );
+
     List<MatchEntity> findByCanonicalArchiveTrueOrderByMatchDateDescCreatedAtDesc();
 
     Page<MatchEntity> findByCanonicalArchiveTrueOrderByMatchDateDescCreatedAtDesc(Pageable pageable);

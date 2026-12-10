@@ -25,6 +25,7 @@ import com.crickbro.persistence.MatchEntity;
 import com.crickbro.persistence.MatchRepository;
 import com.crickbro.persistence.ReplaySessionEntity;
 import com.crickbro.persistence.ReplaySessionRepository;
+import com.crickbro.security.CurrentUserContext;
 import com.crickbro.service.CricsheetParser.ParsedCricsheetMatch;
 import com.crickbro.service.CricsheetParser.ParsedInningsMeta;
 import jakarta.annotation.PreDestroy;
@@ -98,10 +99,6 @@ public class ReplayService {
         // Fail-fast dry-run through MatchEngine before persisting match/session
         dryRunParsedMatch(tempId, parsed);
 
-        Optional<MatchEntity> existingCanonical = matchRepository
-                .findFirstByPayloadSha256AndCanonicalArchiveTrue(parsed.payloadSha256());
-        boolean isCanonical = existingCanonical.isEmpty();
-
         MatchEntity match = matchService.createMatchEntity(
                 parsed.teamA(),
                 parsed.teamB(),
@@ -120,7 +117,7 @@ public class ReplayService {
                 request.sourceName(),
                 null,
                 parsed.payloadSha256(),
-                isCanonical,
+                false,
                 parsed.daysScheduled()
         );
 
@@ -150,6 +147,7 @@ public class ReplayService {
     }
 
     public ReplayStatusResponse controlReplay(UUID matchId, ReplayControlRequest request) {
+        matchService.assertCanModifyMatch(matchService.findMatchOrThrow(matchId));
         ReplayMode mode = request.mode() != null ? request.mode() : ReplayMode.STEP;
         ReplayAction action = request.action() != null ? request.action() : defaultActionForMode(mode);
         int speedMs = request.speedMs() != null ? request.speedMs() : 250;
@@ -317,7 +315,8 @@ public class ReplayService {
         activeRunFlags.put(matchId, runFlag);
 
         int delayMs = Math.max(20, speedMs);
-        executorService.submit(() -> runFastLoop(matchId, delayMs, runFlag));
+        UUID ownerUserId = CurrentUserContext.currentUserId().orElse(null);
+        executorService.submit(() -> CurrentUserContext.runAs(ownerUserId, () -> runFastLoop(matchId, delayMs, runFlag)));
         return initial;
     }
 

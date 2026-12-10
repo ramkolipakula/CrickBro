@@ -30,6 +30,9 @@ public class FanConnectReportEntity {
     @Column(name = "peer_alias", length = 80)
     private String peerAlias;
 
+    @Column(name = "reporter_user_id")
+    private UUID reporterUserId;
+
     @Column(name = "created_at", nullable = false)
     private Instant createdAt;
 
@@ -55,5 +58,7 @@ public class FanConnectReportEntity {
     public String getReason() { return reason; }
     public String getDetails() { return details; }
     public String getPeerAlias() { return peerAlias; }
+    public UUID getReporterUserId() { return reporterUserId; }
+    public void setReporterUserId(UUID reporterUserId) { this.reporterUserId = reporterUserId; }
     public Instant getCreatedAt() { return createdAt; }
 }

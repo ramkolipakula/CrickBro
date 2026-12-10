@@ -1,5 +1,6 @@
 package com.crickbro;
 
+import com.crickbro.support.JwtTestHelper;
 import com.crickbro.support.PostgresIntegrationTestSupport;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -61,6 +62,7 @@ class ReplayAndConcurrencyIntegrationTest extends PostgresIntegrationTestSupport
 
         String body = objectMapper.writeValueAsString(new ImportBody("bad.json", badCricsheet));
         mockMvc.perform(post("/api/replays/import")
+                        .header("Authorization", JwtTestHelper.defaultBearerToken())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(body))
                 .andExpect(status().isUnprocessableEntity());
@@ -93,7 +95,9 @@ class ReplayAndConcurrencyIntegrationTest extends PostgresIntegrationTestSupport
         MockMultipartFile file = new MockMultipartFile(
                 "file", "../../etc/passwd.json", "application/json", minimalValid.getBytes(StandardCharsets.UTF_8));
 
-        mockMvc.perform(multipart("/api/replays/import/file").file(file))
+        mockMvc.perform(multipart("/api/replays/import/file")
+                        .file(file)
+                        .header("Authorization", JwtTestHelper.defaultBearerToken()))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.sourceName").value("passwd.json"));
     }
@@ -109,6 +113,7 @@ class ReplayAndConcurrencyIntegrationTest extends PostgresIntegrationTestSupport
                 }
                 """;
         MvcResult createResult = mockMvc.perform(post("/api/matches")
+                        .header("Authorization", JwtTestHelper.defaultBearerToken())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(createPayload))
                 .andExpect(status().isCreated())
@@ -133,6 +138,7 @@ class ReplayAndConcurrencyIntegrationTest extends PostgresIntegrationTestSupport
         try {
             Callable<Boolean> submitTask = () -> {
                 MvcResult res = mockMvc.perform(post("/api/matches/" + matchId + "/events")
+                                .header("Authorization", JwtTestHelper.defaultBearerToken())
                                 .contentType(MediaType.APPLICATION_JSON)
                                 .content(ballPayload))
                         .andExpect(status().isOk())
@@ -153,13 +159,15 @@ class ReplayAndConcurrencyIntegrationTest extends PostgresIntegrationTestSupport
             pool.shutdownNow();
         }
 
-        mockMvc.perform(get("/api/matches/" + matchId + "/score"))
+        mockMvc.perform(get("/api/matches/" + matchId + "/score")
+                        .header("Authorization", JwtTestHelper.defaultBearerToken()))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.runs").value(4))
                 .andExpect(jsonPath("$.legalBalls").value(1));
 
         JsonNode events = objectMapper.readTree(
-                mockMvc.perform(get("/api/matches/" + matchId + "/events"))
+                mockMvc.perform(get("/api/matches/" + matchId + "/events")
+                                .header("Authorization", JwtTestHelper.defaultBearerToken()))
                         .andExpect(status().isOk())
                         .andReturn().getResponse().getContentAsString()
         );

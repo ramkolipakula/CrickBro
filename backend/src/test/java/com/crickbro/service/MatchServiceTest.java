@@ -9,6 +9,8 @@ import com.crickbro.persistence.BallEventRepository;
 import com.crickbro.persistence.InningsRepository;
 import com.crickbro.persistence.MatchEntity;
 import com.crickbro.persistence.MatchRepository;
+import com.crickbro.security.CurrentUserContext;
+import com.crickbro.support.JwtTestHelper;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
@@ -44,6 +46,7 @@ class MatchServiceTest {
         MatchEntity match = new MatchEntity(
                 matchId, "India", "Australia", "India", "MCG", null, 20,
                 "MANUAL", null, Instant.now(), Instant.now());
+        match.setCreatedByUserId(JwtTestHelper.DEFAULT_USER_ID);
 
         BallEventEntity existing = BallEventEntity.fromDomain(
                 new com.crickbro.domain.BallEvent(
@@ -80,7 +83,10 @@ class MatchServiceTest {
         SubmitBallEventRequest request = new SubmitBallEventRequest(
                 "dup-key-1", 1, 1, "Rohit", "Gill", "Starc", 4, 0, ExtraType.NONE, false, null, null, null, null);
 
-        BallEventSubmissionResponse response = service.recordBallEvent(matchId, request, null);
+        BallEventSubmissionResponse response = CurrentUserContext.runAs(
+                JwtTestHelper.DEFAULT_USER_ID,
+                () -> service.recordBallEvent(matchId, request, null)
+        );
 
         assertThat(response.duplicate()).isTrue();
         assertThat(response.score().runs()).isEqualTo(4);

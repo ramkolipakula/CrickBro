@@ -1,5 +1,6 @@
 package com.crickbro;
 
+import com.crickbro.support.JwtTestHelper;
 import com.crickbro.support.PostgresIntegrationTestSupport;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -32,6 +33,7 @@ class ErrorHandlingIntegrationTest extends PostgresIntegrationTestSupport {
     @Test
     void returns400ForInvalidCreateMatchPayload() throws Exception {
         mockMvc.perform(post("/api/matches")
+                        .header("Authorization", JwtTestHelper.defaultBearerToken())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"teamA\":\"\",\"teamB\":\"Australia\",\"battingFirstTeam\":\"India\"}"))
                 .andExpect(status().isBadRequest())
@@ -42,6 +44,7 @@ class ErrorHandlingIntegrationTest extends PostgresIntegrationTestSupport {
     @Test
     void returns422ForUnsupportedCricketRule() throws Exception {
         mockMvc.perform(post("/api/matches")
+                        .header("Authorization", JwtTestHelper.defaultBearerToken())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"teamA\":\"India\",\"teamB\":\"India\",\"battingFirstTeam\":\"India\"}"))
                 .andExpect(status().isUnprocessableEntity())

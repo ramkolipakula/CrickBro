@@ -104,7 +104,9 @@ class SupabaseAndHealthIntegrationTest extends PostgresIntegrationTestSupport {
                     "--SUPABASE_DB_PASSWORD=",
                     "--SUPABASE_DB_SSLMODE=disable",
                     "--CRICKBRO_DB_SCHEMA=crickbro",
-                    "--CRICKET_API_KEY="
+                    "--CRICKET_API_KEY=",
+                    "--SUPABASE_JWKS_URI=https://test.supabase.co/auth/v1/.well-known/jwks.json",
+                    "--SUPABASE_JWT_ISSUER_URI=https://test.supabase.co/auth/v1"
             )) {
                 HikariDataSource ds = ctx.getBean(HikariDataSource.class);
                 assertThat(ds.getJdbcUrl()).isEqualTo(url);

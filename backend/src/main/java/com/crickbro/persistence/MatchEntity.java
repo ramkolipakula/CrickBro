@@ -79,6 +79,12 @@ public class MatchEntity {
     @Column(name = "days_scheduled")
     private Integer daysScheduled;
 
+    @Column(name = "created_by_user_id")
+    private UUID createdByUserId;
+
+    @Column(name = "visibility", nullable = false, length = 16)
+    private String visibility = "PRIVATE";
+
     @Column(name = "created_at", nullable = false)
     private Instant createdAt;
 
@@ -180,6 +186,10 @@ public class MatchEntity {
     public String getPayloadSha256() { return payloadSha256; }
     public boolean isCanonicalArchive() { return canonicalArchive; }
     public Integer getDaysScheduled() { return daysScheduled; }
+    public UUID getCreatedByUserId() { return createdByUserId; }
+    public void setCreatedByUserId(UUID createdByUserId) { this.createdByUserId = createdByUserId; }
+    public String getVisibility() { return visibility; }
+    public void setVisibility(String visibility) { this.visibility = visibility; }
     public Instant getCreatedAt() { return createdAt; }
     public Instant getUpdatedAt() { return updatedAt; }
 

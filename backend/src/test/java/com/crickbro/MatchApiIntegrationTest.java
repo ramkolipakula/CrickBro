@@ -1,5 +1,6 @@
 package com.crickbro;
 
+import com.crickbro.support.JwtTestHelper;
 import com.crickbro.support.PostgresIntegrationTestSupport;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -41,6 +42,7 @@ class MatchApiIntegrationTest extends PostgresIntegrationTestSupport {
                 """;
 
         MvcResult createResult = mockMvc.perform(post("/api/matches")
+                        .header("Authorization", JwtTestHelper.defaultBearerToken())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(createPayload))
                 .andExpect(status().isCreated())
@@ -66,6 +68,7 @@ class MatchApiIntegrationTest extends PostgresIntegrationTestSupport {
                 """;
 
         mockMvc.perform(post("/api/matches/" + matchId + "/events")
+                        .header("Authorization", JwtTestHelper.defaultBearerToken())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(ball1))
                 .andExpect(status().isOk())
@@ -75,6 +78,7 @@ class MatchApiIntegrationTest extends PostgresIntegrationTestSupport {
 
         // Re-submit SAME ball with SAME idempotency key -> must be marked duplicate and NOT alter score
         mockMvc.perform(post("/api/matches/" + matchId + "/events")
+                        .header("Authorization", JwtTestHelper.defaultBearerToken())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(ball1))
                 .andExpect(status().isOk())
@@ -100,13 +104,15 @@ class MatchApiIntegrationTest extends PostgresIntegrationTestSupport {
                     }
                     """.formatted(i + 2, strikers[i], nonStrikers[i], remainingRuns[i]);
             mockMvc.perform(post("/api/matches/" + matchId + "/events")
+                            .header("Authorization", JwtTestHelper.defaultBearerToken())
                             .contentType(MediaType.APPLICATION_JSON)
                             .content(payload))
                     .andExpect(status().isOk());
         }
 
         // Check score transitions to innings 2 with target 15
-        mockMvc.perform(get("/api/matches/" + matchId + "/score"))
+        mockMvc.perform(get("/api/matches/" + matchId + "/score")
+                        .header("Authorization", JwtTestHelper.defaultBearerToken()))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.currentInningsNumber").value(2))
                 .andExpect(jsonPath("$.target").value(15))
@@ -128,12 +134,14 @@ class MatchApiIntegrationTest extends PostgresIntegrationTestSupport {
                     }
                     """.formatted(i + 1, chaseRuns[i]);
             mockMvc.perform(post("/api/matches/" + matchId + "/events")
+                            .header("Authorization", JwtTestHelper.defaultBearerToken())
                             .contentType(MediaType.APPLICATION_JSON)
                             .content(payload))
                     .andExpect(status().isOk());
         }
 
-        MvcResult finalResult = mockMvc.perform(get("/api/matches/" + matchId))
+        MvcResult finalResult = mockMvc.perform(get("/api/matches/" + matchId)
+                        .header("Authorization", JwtTestHelper.defaultBearerToken()))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("COMPLETED"))
                 .andExpect(jsonPath("$.winnerTeam").value("Super Kings"))
@@ -145,7 +153,8 @@ class MatchApiIntegrationTest extends PostgresIntegrationTestSupport {
         assertThat(finalJson.get("innings2").get("totalRuns").asInt()).isEqualTo(16);
 
         // Verify persisted events count = 6 + 3 = 9 (duplicate was NOT persisted)
-        MvcResult eventsResult = mockMvc.perform(get("/api/matches/" + matchId + "/events"))
+        MvcResult eventsResult = mockMvc.perform(get("/api/matches/" + matchId + "/events")
+                        .header("Authorization", JwtTestHelper.defaultBearerToken()))
                 .andExpect(status().isOk())
                 .andReturn();
         JsonNode eventsJson = objectMapper.readTree(eventsResult.getResponse().getContentAsString());

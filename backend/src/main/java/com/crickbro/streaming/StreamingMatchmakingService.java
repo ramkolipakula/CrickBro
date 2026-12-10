@@ -3,11 +3,13 @@ package com.crickbro.streaming;
 import com.crickbro.cricketdata.CricketDataCacheService;
 import com.crickbro.cricketdata.NormalizedMatchModels.LiveDashboardResponse;
 import com.crickbro.cricketdata.NormalizedMatchModels.NormalizedMatchSummary;
+import com.crickbro.security.CurrentUserContext;
 import com.crickbro.service.ResourceNotFoundException;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 import org.springframework.scheduling.annotation.Scheduled;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 
 import java.time.Duration;
@@ -78,6 +80,7 @@ public class StreamingMatchmakingService {
     }
 
     public FanSessionDto joinMatchmaking(JoinMatchmakingRequest req) {
+        UUID userId = CurrentUserContext.requireCurrentUserId();
         evictStaleSessions();
         String sessionId = UUID.randomUUID().toString();
         String mode = req.mode() != null && !req.mode().isBlank() ? req.mode().toUpperCase() : "VIDEO";
@@ -87,7 +90,8 @@ public class StreamingMatchmakingService {
 
         ActiveSession session = new ActiveSession(
                 sessionId,
-                req.clientId(),
+                userId,
+                "user-" + userId,
                 "SEARCHING",
                 generatePeerAlias(team, format),
                 team + " · " + format + " · " + topic,
@@ -99,7 +103,7 @@ public class StreamingMatchmakingService {
 
     public FanSessionDto getSession(String sessionId) {
         evictStaleSessions();
-        ActiveSession session = requireSession(sessionId);
+        ActiveSession session = requireOwnedSession(sessionId);
         session.touch();
         if ("SEARCHING".equals(session.status)) {
             session.status = "CONNECTED";
@@ -117,7 +121,7 @@ public class StreamingMatchmakingService {
     }
 
     public FanSessionDto sendMessage(String sessionId, SendFanMessageRequest req) {
-        ActiveSession session = requireSession(sessionId);
+        ActiveSession session = requireOwnedSession(sessionId);
         if (!"ENDED".equals(session.status)) {
             session.status = "CONNECTED";
         }
@@ -133,7 +137,7 @@ public class StreamingMatchmakingService {
     }
 
     public FanSessionDto nextConnection(String sessionId) {
-        ActiveSession session = requireSession(sessionId);
+        ActiveSession session = requireOwnedSession(sessionId);
         String nextTeam = TEAM_PEERS.get(peerSeq.get() % TEAM_PEERS.size());
         session.peerAlias = generatePeerAlias(nextTeam, "Fan");
         session.status = "CONNECTED";
@@ -149,18 +153,22 @@ public class StreamingMatchmakingService {
     }
 
     public FanSessionDto leaveSession(String sessionId) {
-        ActiveSession session = requireSession(sessionId);
+        ActiveSession session = requireOwnedSession(sessionId);
         session.status = "ENDED";
         return session.toDto();
     }
 
     public Map<String, String> reportOrBlock(String sessionId, String type, String reason, String details) {
+        UUID userId = CurrentUserContext.requireCurrentUserId();
         ActiveSession existing = sessions.get(sessionId);
         String peerAlias = existing != null ? existing.peerAlias : null;
         if (existing != null) {
+            if (!userId.equals(existing.ownerUserId)) {
+                throw new AccessDeniedException("You do not have access to this session");
+            }
             existing.status = "BLOCKED".equals(type) ? "ENDED" : existing.status;
         }
-        reportRepository.save(new FanConnectReportEntity(
+        FanConnectReportEntity report = new FanConnectReportEntity(
                 UUID.randomUUID(),
                 sessionId,
                 type,
@@ -168,8 +176,19 @@ public class StreamingMatchmakingService {
                 details,
                 peerAlias,
                 Instant.now()
-        ));
+        );
+        report.setReporterUserId(userId);
+        reportRepository.save(report);
         return Map.of("status", "BLOCKED".equals(type) ? "BLOCKED" : "REPORTED");
+    }
+
+    private ActiveSession requireOwnedSession(String sessionId) {
+        UUID userId = CurrentUserContext.requireCurrentUserId();
+        ActiveSession session = requireSession(sessionId);
+        if (session.ownerUserId == null || !userId.equals(session.ownerUserId)) {
+            throw new AccessDeniedException("You do not have access to this session");
+        }
+        return session;
     }
 
     private ActiveSession requireSession(String sessionId) {
@@ -187,6 +206,7 @@ public class StreamingMatchmakingService {
 
     private static class ActiveSession {
         final String sessionId;
+        final UUID ownerUserId;
         final String clientId;
         volatile String status;
         volatile String peerAlias;
@@ -195,8 +215,9 @@ public class StreamingMatchmakingService {
         volatile Instant lastAccessedAt;
         final List<FanChatMessageDto> messages = new CopyOnWriteArrayList<>();
 
-        ActiveSession(String sessionId, String clientId, String status, String peerAlias, String sharedInterests, String mode) {
+        ActiveSession(String sessionId, UUID ownerUserId, String clientId, String status, String peerAlias, String sharedInterests, String mode) {
             this.sessionId = sessionId;
+            this.ownerUserId = ownerUserId;
             this.clientId = clientId;
             this.status = status;
             this.peerAlias = peerAlias;
