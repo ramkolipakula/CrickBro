@@ -22,6 +22,8 @@ public abstract class PostgresIntegrationTestSupport {
     private static EmbeddedPostgres embeddedPostgres;
 
     static {
+        System.setProperty("crickbro.env-file", "__disabled__.env");
+        System.setProperty("crickbro.parent-env-file", "__disabled__.env");
         if (isDockerAvailable()) {
             container = new PostgreSQLContainer<>("postgres:16-alpine")
                     .withDatabaseName("crickbro_test")
@@ -56,6 +58,9 @@ public abstract class PostgresIntegrationTestSupport {
         registry.add("spring.datasource.url", () -> JDBC_URL);
         registry.add("spring.datasource.username", () -> USERNAME);
         registry.add("spring.datasource.password", () -> PASSWORD);
+        registry.add("spring.flyway.default-schema", () -> "public");
+        registry.add("spring.flyway.schemas", () -> "public");
+        registry.add("spring.jpa.properties.hibernate.default_schema", () -> "public");
         registry.add("crickbro.cricket-api.api-key", () -> "");
     }
 }

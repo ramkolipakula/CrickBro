@@ -1,0 +1,22 @@
+spring:
+  datasource:
+    url: ${SUPABASE_DB_URL}
+    username: ${SUPABASE_DB_USERNAME}
+    password: ${SUPABASE_DB_PASSWORD}
+    hikari:
+      pool-name: CrickBroSupabasePool
+      maximum-pool-size: ${DB_POOL_MAX_SIZE:5}
+      minimum-idle: ${DB_POOL_MIN_IDLE:1}
+      connection-timeout: ${DB_POOL_CONNECTION_TIMEOUT_MS:20000}
+      idle-timeout: ${DB_POOL_IDLE_TIMEOUT_MS:300000}
+      max-lifetime: ${DB_POOL_MAX_LIFETIME_MS:1200000}
+      data-source-properties:
+        sslmode: ${SUPABASE_DB_SSLMODE:require}
+  jpa:
+    properties:
+      hibernate:
+        default_schema: ${CRICKBRO_DB_SCHEMA:crickbro}
+  flyway:
+    default-schema: ${CRICKBRO_DB_SCHEMA:crickbro}
+    schemas: ${CRICKBRO_DB_SCHEMA:crickbro}
+    create-schemas: true
