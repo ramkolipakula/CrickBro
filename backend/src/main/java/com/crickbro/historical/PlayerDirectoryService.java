@@ -144,32 +144,11 @@ public class PlayerDirectoryService {
                     .map(p -> new PlayerCandidate(p.getId(), p.getCanonicalName(), p.getDisplayName(), p.getCricsheetPersonId()));
         }
         String norm = normalizeName(query);
-        Map<UUID, PlayerCandidate> byId = new LinkedHashMap<>();
-        for (PlayerEntity p : playerRepository.searchByName(norm)) {
-            byId.put(p.getId(), new PlayerCandidate(p.getId(), p.getCanonicalName(), p.getDisplayName(), p.getCricsheetPersonId()));
-        }
-        for (PlayerAliasEntity a : playerAliasRepository.findByNormalizedAliasContaining(norm)) {
-            playerRepository.findById(a.getPlayerId()).ifPresent(p ->
-                    byId.putIfAbsent(p.getId(), new PlayerCandidate(p.getId(), p.getCanonicalName(), p.getDisplayName(), p.getCricsheetPersonId())));
-        }
-        // Also support full-name lookup against Cricsheet initial+surname (e.g. "Virat Kohli" -> "V Kohli")
         String[] tokens = norm.split("\\s+");
-        if (tokens.length >= 2) {
-            String firstInitial = tokens[0].substring(0, 1);
-            String lastName = tokens[tokens.length - 1];
-            for (PlayerEntity p : playerRepository.searchByName(lastName)) {
-                String[] pTokens = p.getNormalizedName().split("\\s+");
-                if (pTokens.length >= 2
-                        && pTokens[pTokens.length - 1].equals(lastName)
-                        && pTokens[0].startsWith(firstInitial)) {
-                    byId.putIfAbsent(p.getId(), new PlayerCandidate(p.getId(), p.getCanonicalName(), p.getDisplayName(), p.getCricsheetPersonId()));
-                }
-            }
-        }
-        List<PlayerCandidate> all = List.copyOf(byId.values());
-        int fromIndex = Math.min(safePage * safeSize, all.size());
-        int toIndex = Math.min(fromIndex + safeSize, all.size());
-        return new PageImpl<>(all.subList(fromIndex, toIndex), pageable, all.size());
+        String firstInitial = tokens.length >= 2 && !tokens[0].isEmpty() ? tokens[0].substring(0, 1) : "";
+        String surname = tokens.length >= 2 ? tokens[tokens.length - 1] : "";
+        return playerRepository.searchByNameOrAliasPaged(norm, firstInitial, surname, pageable)
+                .map(p -> new PlayerCandidate(p.getId(), p.getCanonicalName(), p.getDisplayName(), p.getCricsheetPersonId()));
     }
 
     /**

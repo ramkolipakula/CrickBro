@@ -20,6 +20,8 @@ import com.crickbro.service.CricsheetParser;
 import com.crickbro.service.CricsheetParser.ParsedCricsheetMatch;
 import com.crickbro.service.CricsheetParser.ParsedInningsMeta;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -85,39 +87,55 @@ public class WinProbabilityEvaluator {
         }
 
         MatchFormat requestedFmt = parseFormatFilter(formatFilter);
-        List<MatchEntity> matches = matchRepository.findByCanonicalArchiveTrueOrderByMatchDateDescCreatedAtDesc()
-                .stream()
-                .filter(m -> !"MANUAL".equalsIgnoreCase(m.getSource()))
-                .filter(m -> requestedFmt == null || m.getFormat() == requestedFmt)
-                .filter(m -> m.getOutcomeType() == MatchOutcomeType.WIN || m.getOutcomeType() == MatchOutcomeType.DRAW)
-                .toList();
+        final int batchSize = 50;
+        List<SnapshotPrediction> allSnapshots = new ArrayList<>();
+        int evaluatedMatches = 0;
+        int pageNum = 0;
 
-        if (matches.isEmpty()) {
+        Page<MatchEntity> page;
+        do {
+            page = matchRepository.findCanonicalDecidedMatches(
+                    requestedFmt != null,
+                    requestedFmt != null ? requestedFmt : MatchFormat.T20,
+                    PageRequest.of(pageNum, batchSize)
+            );
+            List<MatchEntity> batch = page.getContent();
+            if (!batch.isEmpty()) {
+                List<UUID> batchIds = batch.stream().map(MatchEntity::getId).toList();
+                Map<UUID, List<InningsEntity>> inningsByMatch = inningsRepository
+                        .findByMatchIdInOrderByMatchIdAscInningsNumberAsc(batchIds)
+                        .stream()
+                        .collect(Collectors.groupingBy(InningsEntity::getMatchId));
+                Map<UUID, List<BallEvent>> eventsByMatch = ballEventRepository
+                        .findByMatchIdInOrderByMatchIdAscInningsNumberAscEventSequenceAsc(batchIds)
+                        .stream()
+                        .collect(Collectors.groupingBy(
+                                BallEventEntity::getMatchId,
+                                Collectors.mapping(BallEventEntity::toDomain, Collectors.toList())
+                        ));
+
+                for (MatchEntity m : batch) {
+                    List<InningsEntity> metaList = inningsByMatch.getOrDefault(m.getId(), List.of());
+                    List<BallEvent> events = eventsByMatch.getOrDefault(m.getId(), List.of());
+                    if (events.isEmpty()) continue;
+
+                    List<SnapshotPrediction> matchSnaps = evaluatePersistedMatch(m, metaList, events);
+                    if (!matchSnaps.isEmpty()) {
+                        allSnapshots.addAll(matchSnaps);
+                        evaluatedMatches++;
+                    }
+                }
+            }
+            pageNum++;
+        } while (page.hasNext());
+
+        if (evaluatedMatches == 0) {
             return emptyReport(
                     "0 completed canonical Cricsheet matches (with WIN or DRAW outcomes) found in PostgreSQL archive"
                             + (requestedFmt != null ? " for format " + requestedFmt.name() : "")
                             + ". Import completed Cricsheet matches to generate empirical backtest metrics.",
                     formatFilter
             );
-        }
-
-        List<SnapshotPrediction> allSnapshots = new ArrayList<>();
-        int evaluatedMatches = 0;
-
-        for (MatchEntity m : matches) {
-            List<InningsEntity> metaList = inningsRepository.findByMatchIdOrderByInningsNumberAsc(m.getId());
-            List<BallEvent> events = ballEventRepository
-                    .findByMatchIdOrderByInningsNumberAscEventSequenceAsc(m.getId())
-                    .stream()
-                    .map(BallEventEntity::toDomain)
-                    .toList();
-            if (events.isEmpty()) continue;
-
-            List<SnapshotPrediction> matchSnaps = evaluatePersistedMatch(m, metaList, events);
-            if (!matchSnaps.isEmpty()) {
-                allSnapshots.addAll(matchSnaps);
-                evaluatedMatches++;
-            }
         }
 
         return aggregateReport(

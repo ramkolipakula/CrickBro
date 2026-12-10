@@ -1,5 +1,8 @@
 package com.crickbro;
 
+import com.crickbro.cricketdata.MatchFormat;
+import com.crickbro.intelligence.BowlingAllocationPredictor;
+import com.crickbro.intelligence.IntelligenceModels.MatchSituation;
 import com.crickbro.support.PostgresIntegrationTestSupport;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -29,6 +32,9 @@ class PlayerMatchupAndTacticalIntegrationTest extends PostgresIntegrationTestSup
 
     @Autowired
     private ObjectMapper objectMapper;
+
+    @Autowired
+    private BowlingAllocationPredictor bowlingAllocationPredictor;
 
     @Test
     void computesAuthenticBatterVsBowlerStatsWithFiltersDedupAndTacticalPrecedents() throws Exception {
@@ -243,5 +249,96 @@ class PlayerMatchupAndTacticalIntegrationTest extends PostgresIntegrationTestSup
         mockMvc.perform(get("/api/intelligence/win-probability/evaluation").param("format", "ODI"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.totalMatchesEvaluated").value(org.hamcrest.Matchers.greaterThanOrEqualTo(1)));
+    }
+
+    @Test
+    void historicalDeathBowlerTacticalPriorIsNonZeroAfterCanonicalDeathOverImport() throws Exception {
+        String t20WithDeath = """
+                {
+                  "info": {
+                    "match_type": "T20",
+                    "overs": 5,
+                    "season": "2024",
+                    "event": { "name": "Death Prior Cup" },
+                    "dates": ["2024-05-01"],
+                    "teams": ["Mumbai", "Chennai"],
+                    "venue": "Wankhede Stadium",
+                    "outcome": { "winner": "Mumbai", "by": { "runs": 12 } }
+                  },
+                  "innings": [
+                    {
+                      "team": "Chennai",
+                      "overs": [
+                        {
+                          "over": 0,
+                          "deliveries": [
+                            { "batter": "R Gaikwad", "non_striker": "D Conway", "bowler": "JJ Bumrah", "runs": { "batter": 1, "extras": 0, "total": 1 } },
+                            { "batter": "D Conway", "non_striker": "R Gaikwad", "bowler": "JJ Bumrah", "runs": { "batter": 0, "extras": 0, "total": 0 } },
+                            { "batter": "D Conway", "non_striker": "R Gaikwad", "bowler": "JJ Bumrah", "runs": { "batter": 2, "extras": 0, "total": 2 } },
+                            { "batter": "D Conway", "non_striker": "R Gaikwad", "bowler": "JJ Bumrah", "runs": { "batter": 0, "extras": 0, "total": 0 } },
+                            { "batter": "D Conway", "non_striker": "R Gaikwad", "bowler": "JJ Bumrah", "runs": { "batter": 1, "extras": 0, "total": 1 } },
+                            { "batter": "R Gaikwad", "non_striker": "D Conway", "bowler": "JJ Bumrah", "runs": { "batter": 0, "extras": 0, "total": 0 } }
+                          ]
+                        },
+                        {
+                          "over": 1,
+                          "deliveries": [
+                            { "batter": "R Gaikwad", "non_striker": "D Conway", "bowler": "TA Boult", "runs": { "batter": 1, "extras": 0, "total": 1 } },
+                            { "batter": "D Conway", "non_striker": "R Gaikwad", "bowler": "TA Boult", "runs": { "batter": 0, "extras": 0, "total": 0 } },
+                            { "batter": "D Conway", "non_striker": "R Gaikwad", "bowler": "TA Boult", "runs": { "batter": 1, "extras": 0, "total": 1 } },
+                            { "batter": "R Gaikwad", "non_striker": "D Conway", "bowler": "TA Boult", "runs": { "batter": 0, "extras": 0, "total": 0 } },
+                            { "batter": "R Gaikwad", "non_striker": "D Conway", "bowler": "TA Boult", "runs": { "batter": 1, "extras": 0, "total": 1 } },
+                            { "batter": "D Conway", "non_striker": "R Gaikwad", "bowler": "TA Boult", "runs": { "batter": 0, "extras": 0, "total": 0 } }
+                          ]
+                        },
+                        {
+                          "over": 2,
+                          "deliveries": [
+                            { "batter": "MS Dhoni", "non_striker": "R Jadeja", "bowler": "JJ Bumrah", "runs": { "batter": 1, "extras": 0, "total": 1 } },
+                            { "batter": "R Jadeja", "non_striker": "MS Dhoni", "bowler": "JJ Bumrah", "runs": { "batter": 0, "extras": 0, "total": 0 } },
+                            { "batter": "R Jadeja", "non_striker": "MS Dhoni", "bowler": "JJ Bumrah", "runs": { "batter": 4, "extras": 0, "total": 4 } },
+                            { "batter": "R Jadeja", "non_striker": "MS Dhoni", "bowler": "JJ Bumrah", "runs": { "batter": 1, "extras": 0, "total": 1 } },
+                            { "batter": "MS Dhoni", "non_striker": "R Jadeja", "bowler": "JJ Bumrah", "runs": { "batter": 0, "extras": 0, "total": 0 } },
+                            { "batter": "MS Dhoni", "non_striker": "R Jadeja", "bowler": "JJ Bumrah", "runs": { "batter": 0, "extras": 0, "total": 0 } }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+                """;
+
+        MockMultipartFile file = new MockMultipartFile(
+                "files", "t20-death.json", "application/json", t20WithDeath.getBytes(StandardCharsets.UTF_8)
+        );
+        mockMvc.perform(multipart("/api/historical/import/batch").file(file))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.importedCount").value(1));
+
+        MatchSituation deathSituation = new MatchSituation(
+                "sim-death",
+                "Mumbai vs Chennai",
+                MatchFormat.T20,
+                2,
+                "Chennai",
+                "Mumbai",
+                160,
+                5,
+                108,
+                20,
+                175,
+                15,
+                8.89,
+                7.50,
+                false,
+                null,
+                java.util.List.of(),
+                java.util.List.of(),
+                java.util.List.of(),
+                "SIM"
+        );
+        BowlingAllocationPredictor.PatternContext ctx = bowlingAllocationPredictor.loadHistoricalPatternContext(deathSituation, 19);
+        assertThat(ctx.phaseSampleSize()).isGreaterThan(0);
+        assertThat(ctx.strikeBowlerDeathShare()).isGreaterThan(0.0);
     }
 }

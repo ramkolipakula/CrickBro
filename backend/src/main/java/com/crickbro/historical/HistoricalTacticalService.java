@@ -18,6 +18,7 @@ import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.Size;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -28,6 +29,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
 
@@ -117,27 +119,23 @@ public class HistoricalTacticalService {
     }
 
     private TacticalPrecedentsResponse searchInternal(TacticalSearchRequest req, UUID excludeMatchId) {
-        List<MatchEntity> canonicalMatches = matchRepository.findByCanonicalArchiveTrueOrderByMatchDateDescCreatedAtDesc()
-                .stream()
-                .filter(m -> !"MANUAL".equalsIgnoreCase(m.getSource()))
-                .filter(m -> excludeMatchId == null || !excludeMatchId.equals(m.getId()))
-                .toList();
-
         String fmtFilter = (req.format() != null && !req.format().isBlank() && !"ALL".equalsIgnoreCase(req.format()))
                 ? req.format().trim().toUpperCase(Locale.ROOT)
                 : null;
         String compFilter = (req.competition() != null && !req.competition().isBlank())
                 ? req.competition().trim().toLowerCase(Locale.ROOT) : null;
         String seasonFilter = (req.season() != null && !req.season().isBlank())
-                ? req.season().trim() : null;
+                ? req.season().trim().toLowerCase(Locale.ROOT) : null;
 
-        Map<UUID, MatchEntity> eligibleMatches = canonicalMatches.stream()
-                .filter(m -> fmtFilter == null || m.getFormat().name().equals(fmtFilter))
-                .filter(m -> compFilter == null || (m.getCompetition() != null && m.getCompetition().toLowerCase(Locale.ROOT).contains(compFilter)))
-                .filter(m -> seasonFilter == null || seasonFilter.equalsIgnoreCase(m.getSeason()))
-                .collect(Collectors.toMap(MatchEntity::getId, m -> m, (a, b) -> a, LinkedHashMap::new));
-
-        if (eligibleMatches.isEmpty()) {
+        UUID zeroUuid = UUID.fromString("00000000-0000-0000-0000-000000000000");
+        List<HistoricalTacticalEventEntity> candidates = tacticalEventRepository.searchCanonicalCandidates(
+                excludeMatchId != null, excludeMatchId != null ? excludeMatchId : zeroUuid,
+                fmtFilter != null, fmtFilter != null ? fmtFilter : "",
+                compFilter != null, compFilter != null ? compFilter : "",
+                seasonFilter != null, seasonFilter != null ? seasonFilter : "",
+                PageRequest.of(0, 400)
+        );
+        if (candidates.isEmpty()) {
             return new TacticalPrecedentsResponse(
                     0,
                     "No comparable canonical historical matches exist in the archive yet under the selected criteria. Import Cricsheet matches to populate historical tactical precedents.",
@@ -147,16 +145,11 @@ public class HistoricalTacticalService {
             );
         }
 
-        List<HistoricalTacticalEventEntity> candidates = tacticalEventRepository.findByMatchIdIn(eligibleMatches.keySet());
-        if (candidates.isEmpty()) {
-            return new TacticalPrecedentsResponse(
-                    0,
-                    "Eligible matches are archived, but no over-level tactical snapshots were recorded.",
-                    List.of(),
-                    List.of(),
-                    PlayerMatchupService.CRICSHEET_ATTRIBUTION
-            );
-        }
+        Set<UUID> candidateMatchIds = candidates.stream()
+                .map(HistoricalTacticalEventEntity::getMatchId)
+                .collect(Collectors.toSet());
+        Map<UUID, MatchEntity> eligibleMatches = matchRepository.findAllById(candidateMatchIds).stream()
+                .collect(Collectors.toMap(MatchEntity::getId, m -> m, (a, b) -> a, LinkedHashMap::new));
 
         int limit = req.limit() != null ? Math.max(1, Math.min(20, req.limit())) : 8;
         Double targetRrr = null;
@@ -183,14 +176,17 @@ public class HistoricalTacticalService {
                 .thenComparing(s -> s.event().getMatchDate(), Comparator.nullsLast(Comparator.reverseOrder())));
 
         List<ScoredEvent> top = scored.stream().limit(limit).toList();
+        MatchFormat batchFmt = fmtFilter != null ? MatchFormat.valueOf(fmtFilter) : null;
+        Map<String, CompactMatchupSummary> batchedMatchups = playerMatchupService.summarizeActivePairs(
+                top.stream().map(se -> se.event().getStrikerName()).filter(n -> n != null && !n.isBlank()).distinct().toList(),
+                top.stream().map(se -> se.event().getBowlerChosen()).filter(n -> n != null && !n.isBlank()).distinct().toList(),
+                batchFmt
+        );
         List<TacticalPrecedentItem> precedents = new ArrayList<>(top.size());
         for (ScoredEvent se : top) {
             HistoricalTacticalEventEntity ev = se.event();
             MatchEntity match = eligibleMatches.get(ev.getMatchId());
-            MatchFormat fmt = match != null ? match.getFormat() : MatchFormat.T20;
-            CompactMatchupSummary matchup = playerMatchupService
-                    .summarizeActivePair(ev.getStrikerName(), ev.getBowlerChosen(), fmt)
-                    .orElse(null);
+            CompactMatchupSummary matchup = batchedMatchups.get(PlayerMatchupService.pairKey(ev.getStrikerName(), ev.getBowlerChosen()));
 
             precedents.add(new TacticalPrecedentItem(
                     ev.getId(),
@@ -335,15 +331,25 @@ public class HistoricalTacticalService {
 
     private String humanizeCategory(String category) {
         if (category == null) return "Bowling rotation";
-        return switch (category) {
-            case "STRIKE_BOWLER_DEATH" -> "Primary strike / death bowler deployment";
-            case "DEATH_BOWLING_OPTION" -> "Death-phase specialist / rotation option";
-            case "OPENING_NEW_BALL" -> "Opening / new-ball spell continuation";
-            case "NEW_BOWLER_INTRODUCED" -> "New / change bowler introduced";
-            case "DEEP_ROTATION_OPTION" -> "Additional bowling option (5th/6th/part-time candidate)";
-            case "MIDDLE_OVERS_CONTROL" -> "Middle-overs spell control";
-            default -> category.replace('_', ' ').toLowerCase(Locale.ROOT);
-        };
+        if (TacticalConstants.DecisionCategory.DEATH_BOWLER_DEPLOYED.name().equals(category)) {
+            return "Primary strike / death bowler deployment";
+        }
+        if (TacticalConstants.DecisionCategory.PART_TIME_OR_DEPTH_BOWLER.name().equals(category)) {
+            return "Additional bowling option (5th/6th/part-time candidate)";
+        }
+        if (TacticalConstants.DecisionCategory.WICKET_PRESERVATION_CONSOLIDATION.name().equals(category)) {
+            return "Wicket-preservation & middle-overs consolidation";
+        }
+        if (TacticalConstants.DecisionCategory.BATTING_ACCELERATION.name().equals(category)) {
+            return "High-tempo batting acceleration phase";
+        }
+        if (TacticalConstants.DecisionCategory.BOWLER_ROTATION_CHANGE.name().equals(category)) {
+            return "New / change bowler introduced";
+        }
+        if (TacticalConstants.DecisionCategory.SPELL_CONTINUATION.name().equals(category)) {
+            return "Established spell continuation";
+        }
+        return category.replace('_', ' ').toLowerCase(Locale.ROOT);
     }
 
     private List<Map<String, Object>> parseJsonList(String json) {

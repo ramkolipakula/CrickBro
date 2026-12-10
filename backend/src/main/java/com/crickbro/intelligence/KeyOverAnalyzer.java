@@ -72,6 +72,14 @@ public class KeyOverAnalyzer {
         List<KeyOverProjection> projections = new ArrayList<>();
         int cumulativeAddedBalls = 0;
 
+        Map<String, CompactMatchupSummary> batchedMatchups = (playerMatchupService != null && !situation.currentBatters().isEmpty())
+                ? playerMatchupService.summarizeActivePairs(
+                        situation.currentBatters().stream().map(BatterContext::name).toList(),
+                        perOver.values().stream().map(d -> d.entrySet().iterator().next().getKey()).distinct().toList(),
+                        format
+                )
+                : Map.of();
+
         for (Map.Entry<Integer, Map<String, Double>> entry : perOver.entrySet()) {
             int overNum = entry.getKey();
             Map<String, Double> dist = entry.getValue();
@@ -101,14 +109,13 @@ public class KeyOverAnalyzer {
 
             // Integrate historical batter-vs-bowler matchup when >= 6 deliveries observed
             String matchupNote = null;
-            if (playerMatchupService != null && !situation.currentBatters().isEmpty()) {
+            if (!batchedMatchups.isEmpty() && !situation.currentBatters().isEmpty()) {
                 double matchupSrAdj = 1.0;
                 double matchupWktAdj = 0.0;
                 int hits = 0;
                 for (BatterContext bat : situation.currentBatters()) {
-                    var sumOpt = playerMatchupService.summarizeActivePair(bat.name(), topBowler, format);
-                    if (sumOpt.isPresent()) {
-                        CompactMatchupSummary m = sumOpt.get();
+                    CompactMatchupSummary m = batchedMatchups.get(PlayerMatchupService.pairKey(bat.name(), topBowler));
+                    if (m != null) {
                         if (m.hasHistoricalData() && m.ballsFaced() >= 6) {
                             double ratio = Math.min(1.30, Math.max(0.72, m.strikeRate() / parBatterSr));
                             matchupSrAdj += (ratio - 1.0) * 0.45;

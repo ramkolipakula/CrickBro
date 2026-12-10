@@ -410,20 +410,20 @@ public class ReelsService {
     }
 
     public record CreateReelRequest(
-            @jakarta.validation.constraints.NotBlank String title,
-            @jakarta.validation.constraints.NotBlank String caption,
-            String matchTag,
-            String category,
-            String creatorName,
-            String creatorHandle,
+            @jakarta.validation.constraints.NotBlank @Size(max = 160) String title,
+            @jakarta.validation.constraints.NotBlank @Size(max = 500) String caption,
+            @Size(max = 120) String matchTag,
+            @Size(max = 120) String category,
+            @Size(max = 120) String creatorName,
+            @Size(max = 120) String creatorHandle,
             Integer durationSeconds,
-            String thumbnailKey
+            @Size(max = 120) String thumbnailKey
     ) {
     }
 
     public record CreateCommentRequest(
-            String authorName,
-            @jakarta.validation.constraints.NotBlank String body
+            @Size(max = 80) String authorName,
+            @jakarta.validation.constraints.NotBlank @Size(max = 1000) String body
     ) {
     }
 

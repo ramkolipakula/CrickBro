@@ -188,6 +188,14 @@ class CricketDataOrgProviderTest {
         mockServer.verify();
     }
 
+    @Test
+    void malformedOverStringsDoNotThrowNumberFormatException() {
+        assertThat(MatchFormat.parseOversToLegalBalls("not-a-number")).isZero();
+        assertThat(MatchFormat.parseOversToLegalBalls("12.abc")).isZero();
+        assertThat(MatchFormat.parseOversToLegalBalls("  ")).isZero();
+        assertThat(MatchFormat.parseOversToLegalBalls("17.4")).isEqualTo(106);
+    }
+
     private static String fixture(String path) throws Exception {
         return new ClassPathResource(path).getContentAsString(StandardCharsets.UTF_8);
     }

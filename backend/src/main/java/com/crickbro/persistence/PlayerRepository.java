@@ -20,4 +20,36 @@ public interface PlayerRepository extends JpaRepository<PlayerEntity, UUID> {
 
     @Query("SELECT p FROM PlayerEntity p WHERE p.normalizedName LIKE CONCAT('%', :q, '%') OR LOWER(p.displayName) LIKE CONCAT('%', :q, '%') ORDER BY p.displayName ASC")
     List<PlayerEntity> searchByName(@Param("q") String normalizedQuery);
+
+    @Query(
+            value = """
+                    SELECT DISTINCT p FROM PlayerEntity p
+                    LEFT JOIN PlayerAliasEntity a ON a.playerId = p.id
+                    WHERE p.normalizedName LIKE CONCAT('%', :q, '%')
+                       OR LOWER(p.displayName) LIKE CONCAT('%', :q, '%')
+                       OR a.normalizedAlias LIKE CONCAT('%', :q, '%')
+                       OR (:surname <> '' AND (
+                            p.normalizedName LIKE CONCAT(:firstInitial, '% ', :surname)
+                         OR a.normalizedAlias LIKE CONCAT(:firstInitial, '% ', :surname)
+                       ))
+                    ORDER BY p.displayName ASC
+                    """,
+            countQuery = """
+                    SELECT COUNT(DISTINCT p.id) FROM PlayerEntity p
+                    LEFT JOIN PlayerAliasEntity a ON a.playerId = p.id
+                    WHERE p.normalizedName LIKE CONCAT('%', :q, '%')
+                       OR LOWER(p.displayName) LIKE CONCAT('%', :q, '%')
+                       OR a.normalizedAlias LIKE CONCAT('%', :q, '%')
+                       OR (:surname <> '' AND (
+                            p.normalizedName LIKE CONCAT(:firstInitial, '% ', :surname)
+                         OR a.normalizedAlias LIKE CONCAT(:firstInitial, '% ', :surname)
+                       ))
+                    """
+    )
+    Page<PlayerEntity> searchByNameOrAliasPaged(
+            @Param("q") String normalizedQuery,
+            @Param("firstInitial") String firstInitial,
+            @Param("surname") String surname,
+            Pageable pageable
+    );
 }

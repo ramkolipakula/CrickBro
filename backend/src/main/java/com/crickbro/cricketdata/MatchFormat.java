@@ -49,15 +49,19 @@ public enum MatchFormat {
             return 0;
         }
         String cleaned = oversText.trim();
-        int dotIdx = cleaned.indexOf('.');
-        if (dotIdx < 0) {
-            return Math.max(0, Integer.parseInt(cleaned)) * 6;
+        try {
+            int dotIdx = cleaned.indexOf('.');
+            if (dotIdx < 0) {
+                return Math.max(0, Integer.parseInt(cleaned)) * 6;
+            }
+            String wholePart = cleaned.substring(0, dotIdx);
+            String ballPart = cleaned.substring(dotIdx + 1);
+            int completedOvers = wholePart.isEmpty() ? 0 : Math.max(0, Integer.parseInt(wholePart));
+            int balls = ballPart.isEmpty() ? 0 : Math.min(5, Math.max(0, Integer.parseInt(ballPart.substring(0, 1))));
+            return completedOvers * 6 + balls;
+        } catch (NumberFormatException ex) {
+            return 0;
         }
-        String wholePart = cleaned.substring(0, dotIdx);
-        String ballPart = cleaned.substring(dotIdx + 1);
-        int completedOvers = wholePart.isEmpty() ? 0 : Math.max(0, Integer.parseInt(wholePart));
-        int balls = ballPart.isEmpty() ? 0 : Math.min(5, Math.max(0, Integer.parseInt(ballPart.substring(0, 1))));
-        return completedOvers * 6 + balls;
     }
 
     public static String formatLegalBallsAsOvers(int legalBalls) {

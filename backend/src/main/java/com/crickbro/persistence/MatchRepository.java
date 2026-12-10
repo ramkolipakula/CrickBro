@@ -9,6 +9,7 @@ import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
+import java.time.LocalDate;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -47,4 +48,49 @@ public interface MatchRepository extends JpaRepository<MatchEntity, UUID> {
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT m FROM MatchEntity m WHERE m.id = :id")
     Optional<MatchEntity> findByIdForUpdate(@Param("id") UUID id);
+
+    @Query("""
+            SELECT COUNT(m) FROM MatchEntity m
+            WHERE m.canonicalArchive = true
+              AND UPPER(COALESCE(m.source, '')) <> 'MANUAL'
+            """)
+    long countCanonicalNonManual();
+
+    @Query("""
+            SELECT COUNT(m), MIN(m.matchDate), MAX(m.matchDate)
+            FROM MatchEntity m
+            WHERE m.canonicalArchive = true
+              AND UPPER(COALESCE(m.source, '')) <> 'MANUAL'
+              AND (:hasFormat = false OR m.format = :format)
+              AND (:hasCompetition = false OR LOWER(COALESCE(m.competition, '')) LIKE CONCAT('%', :competition, '%'))
+              AND (:hasSeason = false OR LOWER(TRIM(COALESCE(m.season, ''))) = :season)
+              AND (:hasFromDate = false OR (m.matchDate IS NOT NULL AND m.matchDate >= :fromDate))
+              AND (:hasToDate = false OR (m.matchDate IS NOT NULL AND m.matchDate <= :toDate))
+            """)
+    List<Object[]> summarizeCanonicalNonManualScope(
+            @Param("hasFormat") boolean hasFormat,
+            @Param("format") MatchFormat format,
+            @Param("hasCompetition") boolean hasCompetition,
+            @Param("competition") String competition,
+            @Param("hasSeason") boolean hasSeason,
+            @Param("season") String season,
+            @Param("hasFromDate") boolean hasFromDate,
+            @Param("fromDate") LocalDate fromDate,
+            @Param("hasToDate") boolean hasToDate,
+            @Param("toDate") LocalDate toDate
+    );
+
+    @Query("""
+            SELECT m FROM MatchEntity m
+            WHERE m.canonicalArchive = true
+              AND UPPER(COALESCE(m.source, '')) <> 'MANUAL'
+              AND (:hasFormat = false OR m.format = :format)
+              AND m.outcomeType IN (com.crickbro.domain.MatchOutcomeType.WIN, com.crickbro.domain.MatchOutcomeType.DRAW)
+            ORDER BY m.matchDate DESC NULLS LAST, m.createdAt DESC
+            """)
+    Page<MatchEntity> findCanonicalDecidedMatches(
+            @Param("hasFormat") boolean hasFormat,
+            @Param("format") MatchFormat format,
+            Pageable pageable
+    );
 }

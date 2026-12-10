@@ -1,6 +1,16 @@
 package com.crickbro;
 
 import com.crickbro.ai.AiCompanionService;
+import com.crickbro.cricketdata.MatchFormat;
+import com.crickbro.domain.BallEvent;
+import com.crickbro.domain.DismissalType;
+import com.crickbro.domain.ExtraType;
+import com.crickbro.domain.MatchOutcomeType;
+import com.crickbro.persistence.BallEventEntity;
+import com.crickbro.persistence.BallEventRepository;
+import com.crickbro.persistence.InningsEntity;
+import com.crickbro.persistence.InningsRepository;
+import com.crickbro.persistence.MatchEntity;
 import com.crickbro.persistence.MatchRepository;
 import com.crickbro.persistence.PlayerEntity;
 import com.crickbro.persistence.PlayerRepository;
@@ -47,6 +57,12 @@ class ValidationAndPaginationIntegrationTest extends PostgresIntegrationTestSupp
 
     @Autowired
     private MatchRepository matchRepository;
+
+    @Autowired
+    private InningsRepository inningsRepository;
+
+    @Autowired
+    private BallEventRepository ballEventRepository;
 
     @Autowired
     private PlayerRepository playerRepository;
@@ -242,5 +258,97 @@ class ValidationAndPaginationIntegrationTest extends PostgresIntegrationTestSupp
         JsonNode json = objectMapper.readTree(result.getResponse().getContentAsString());
         assertThat(json.get("responseMode").asText()).isEqualTo("GROUNDED_DEGRADED");
         assertThat(json.get("answer").asText()).containsIgnoringCase("unavailable");
+    }
+
+    @Test
+    void discoveryProfileUnbeatenAverageIsNullAndDismissalTypesFollowDomainPredicates() throws Exception {
+        Instant now = Instant.now();
+        UUID matchId = UUID.randomUUID();
+        matchRepository.saveAndFlush(new MatchEntity(
+                matchId, "India", "England", "India", "Lords", java.time.LocalDate.of(2024, 7, 10), 90,
+                MatchFormat.TEST, "Test Series", "2024", "1", MatchOutcomeType.WIN, "India", "India won",
+                "CRICSHEET", null, "disc-" + matchId, null, true, 5, now, now
+        ));
+        inningsRepository.saveAndFlush(new InningsEntity(UUID.randomUUID(), matchId, 1, "India", "England", now));
+        ballEventRepository.saveAndFlush(BallEventEntity.fromDomain(new BallEvent(
+                UUID.randomUUID(), "d1", matchId, 1, 1, 0, 1,
+                "Unbeaten Star", "Partner", "Bowler One",
+                4, 0, ExtraType.NONE, 4, true, false, null, null, null, now
+        ), now));
+        ballEventRepository.saveAndFlush(BallEventEntity.fromDomain(new BallEvent(
+                UUID.randomUUID(), "d2", matchId, 1, 2, 0, 2,
+                "Unbeaten Star", "Partner", "Bowler One",
+                0, 0, ExtraType.NONE, 0, true, true, DismissalType.RETIRED_HURT, "Unbeaten Star", null, now
+        ), now));
+        ballEventRepository.saveAndFlush(BallEventEntity.fromDomain(new BallEvent(
+                UUID.randomUUID(), "d3", matchId, 1, 3, 0, 3,
+                "Partner", "Unbeaten Star", "Bowler One",
+                0, 0, ExtraType.NONE, 0, true, true, DismissalType.RUN_OUT, "Partner", null, now
+        ), now));
+
+        mockMvc.perform(get("/api/discovery/players/Unbeaten Star"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.runs").value(4))
+                .andExpect(jsonPath("$.average").doesNotExist());
+
+        mockMvc.perform(get("/api/discovery/players/Bowler One"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.wickets").value(0));
+    }
+
+    @Test
+    void testFourthInningsScenarioQueryAndDtoSizeBoundsEnforced() throws Exception {
+        mockMvc.perform(post("/api/historical/scenarios/search")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "format": "TEST",
+                                  "inningsNumber": 4,
+                                  "oversRemaining": 85.0,
+                                  "score": 180,
+                                  "target": 300,
+                                  "wicketsRemaining": 6
+                                }
+                                """))
+                .andExpect(status().isOk());
+
+        String over2000 = "x".repeat(2005);
+        String over500 = "y".repeat(505);
+        String over1000 = "z".repeat(1005);
+        String over160 = "s".repeat(165);
+
+        mockMvc.perform(post("/api/ai/chat")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"prompt\":\"" + over2000 + "\"}"))
+                .andExpect(status().isBadRequest());
+
+        mockMvc.perform(post("/api/reels")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"title\":\"Title\",\"caption\":\"" + over500 + "\"}"))
+                .andExpect(status().isBadRequest());
+
+        mockMvc.perform(post("/api/reels/" + UUID.randomUUID() + "/comments")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"authorName\":\"Fan\",\"body\":\"" + over1000 + "\"}"))
+                .andExpect(status().isBadRequest());
+
+        mockMvc.perform(post("/api/streaming/matchmaking/session/" + UUID.randomUUID() + "/message")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"senderAlias\":\"Fan\",\"body\":\"" + over1000 + "\"}"))
+                .andExpect(status().isBadRequest());
+
+        mockMvc.perform(post("/api/replays/import")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"sourceName\":\"" + over160 + "\",\"cricsheetJson\":\"{}\"}"))
+                .andExpect(status().isBadRequest());
+
+        List<String> tooManyTeams = new ArrayList<>();
+        for (int i = 0; i < 26; i++) {
+            tooManyTeams.add("\"Team" + i + "\"");
+        }
+        mockMvc.perform(put("/api/preferences")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"clientId\":\"test-client\",\"favoriteTeams\":[" + String.join(",", tooManyTeams) + "]}"))
+                .andExpect(status().isBadRequest());
     }
 }

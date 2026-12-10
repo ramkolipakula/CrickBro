@@ -17,6 +17,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -117,33 +118,55 @@ public class PlayerMatchupService {
         ResolutionResult batterRes = playerDirectoryService.resolvePlayer(batterQuery);
         ResolutionResult bowlerRes = playerDirectoryService.resolvePlayer(bowlerQuery);
 
-        List<MatchEntity> allArchiveMatches = loadHistoricalArchiveMatches();
-        List<MatchEntity> filteredMatches = filterMatches(allArchiveMatches, formatFilter, competitionFilter, seasonFilter, fromDate, toDate);
-        Map<UUID, MatchEntity> filteredById = filteredMatches.stream()
-                .collect(Collectors.toMap(MatchEntity::getId, m -> m, (a, b) -> a, LinkedHashMap::new));
+        MatchFormat fmt = parseFormatFilter(formatFilter);
+        String comp = competitionFilter != null && !competitionFilter.isBlank() ? competitionFilter.trim().toLowerCase(Locale.ROOT) : null;
+        String seas = seasonFilter != null && !seasonFilter.isBlank() ? seasonFilter.trim().toLowerCase(Locale.ROOT) : null;
+
+        long totalArchivedMatches = matchRepository.countCanonicalNonManual();
+        Object[] scopeSummary = firstRow(matchRepository.summarizeCanonicalNonManualScope(
+                fmt != null, fmt != null ? fmt : MatchFormat.T20,
+                comp != null, comp != null ? comp : "",
+                seas != null, seas != null ? seas : "",
+                fromDate != null, fromDate != null ? fromDate : LocalDate.EPOCH,
+                toDate != null, toDate != null ? toDate : LocalDate.EPOCH
+        ));
+        int filteredMatchesCount = scopeSummary != null && scopeSummary[0] != null ? ((Number) scopeSummary[0]).intValue() : 0;
+        LocalDate covEarliest = scopeSummary != null ? (LocalDate) scopeSummary[1] : null;
+        LocalDate covLatest = scopeSummary != null ? (LocalDate) scopeSummary[2] : null;
 
         Set<String> batterNorms = collectNormalizedTargets(batterQuery, batterRes);
         Set<String> bowlerNorms = collectNormalizedTargets(bowlerQuery, bowlerRes);
+        Set<String> batterLowerNames = collectLowerTargets(batterQuery, batterRes);
+        Set<String> bowlerLowerNames = collectLowerTargets(bowlerQuery, bowlerRes);
         UUID batterId = batterRes.resolved() != null ? batterRes.resolved().playerId() : null;
         UUID bowlerId = bowlerRes.resolved() != null ? bowlerRes.resolved().playerId() : null;
 
         boolean ambiguousBatter = batterId == null && !batterRes.ambiguousCandidates().isEmpty();
         boolean ambiguousBowler = bowlerId == null && !bowlerRes.ambiguousCandidates().isEmpty();
 
-        List<PlayerMatchupStatEntity> matchedRows = (!filteredMatches.isEmpty() && !ambiguousBatter && !ambiguousBowler)
-                ? matchupStatRepository.findByMatchIdIn(filteredById.keySet()).stream()
-                .filter(row -> matchesPlayer(row.getBatterPlayerId(), row.getBatterName(), batterId, batterNorms))
-                .filter(row -> matchesPlayer(row.getBowlerPlayerId(), row.getBowlerName(), bowlerId, bowlerNorms))
-                .toList()
+        UUID zeroUuid = UUID.fromString("00000000-0000-0000-0000-000000000000");
+        List<Object[]> rawRows = (filteredMatchesCount > 0 && !ambiguousBatter && !ambiguousBowler)
+                ? matchupStatRepository.findCanonicalMatchupsFiltered(
+                        fmt != null, fmt != null ? fmt : MatchFormat.T20,
+                        comp != null, comp != null ? comp : "",
+                        seas != null, seas != null ? seas : "",
+                        fromDate != null, fromDate != null ? fromDate : LocalDate.EPOCH,
+                        toDate != null, toDate != null ? toDate : LocalDate.EPOCH,
+                        batterId != null, batterId != null ? batterId : zeroUuid, batterLowerNames,
+                        bowlerId != null, bowlerId != null ? bowlerId : zeroUuid, bowlerLowerNames
+                )
                 : List.of();
 
         Totals acc = new Totals();
         Map<MatchFormat, Totals> byFormat = new LinkedHashMap<>();
         Map<UUID, MatchPairAcc> byMatch = new LinkedHashMap<>();
 
-        for (PlayerMatchupStatEntity row : matchedRows) {
-            MatchEntity match = filteredById.get(row.getMatchId());
+        for (Object[] pair : rawRows) {
+            PlayerMatchupStatEntity row = (PlayerMatchupStatEntity) pair[0];
+            MatchEntity match = (MatchEntity) pair[1];
             if (match == null) continue;
+            if (!matchesPlayer(row.getBatterPlayerId(), row.getBatterName(), batterId, batterNorms)) continue;
+            if (!matchesPlayer(row.getBowlerPlayerId(), row.getBowlerName(), bowlerId, bowlerNorms)) continue;
             Map<String, Integer> kinds = parseDismissalKinds(row.getDismissalTypesJson());
 
             acc.add(row, kinds);
@@ -206,18 +229,9 @@ public class PlayerMatchupService {
                 ))
                 .toList();
 
-        LocalDate covEarliest = null;
-        LocalDate covLatest = null;
-        for (MatchEntity m : filteredMatches) {
-            if (m.getMatchDate() != null) {
-                if (covEarliest == null || m.getMatchDate().isBefore(covEarliest)) covEarliest = m.getMatchDate();
-                if (covLatest == null || m.getMatchDate().isAfter(covLatest)) covLatest = m.getMatchDate();
-            }
-        }
-
         DatasetCoverage coverage = new DatasetCoverage(
-                allArchiveMatches.size(),
-                filteredMatches.size(),
+                (int) totalArchivedMatches,
+                filteredMatchesCount,
                 byMatch.size(),
                 covEarliest,
                 covLatest,
@@ -313,35 +327,177 @@ public class PlayerMatchupService {
         }
     }
 
+    /**
+     * Batch-loads historical matchup summaries for a pool of batters and bowlers in O(1) SQL queries,
+     * eliminating nested per-pair calls inside BowlingAllocationPredictor, KeyOverAnalyzer, and HistoricalTacticalService.
+     */
+    @Transactional(readOnly = true)
+    public Map<String, CompactMatchupSummary> summarizeActivePairs(
+            Collection<String> batterNames,
+            Collection<String> bowlerNames,
+            MatchFormat format
+    ) {
+        if (batterNames == null || batterNames.isEmpty() || bowlerNames == null || bowlerNames.isEmpty()) {
+            return Map.of();
+        }
+        try {
+            Map<String, ResolutionResult> batterResolutions = new LinkedHashMap<>();
+            Map<String, Set<String>> batterNormsByInput = new LinkedHashMap<>();
+            Map<String, UUID> batterIdByInput = new LinkedHashMap<>();
+            Set<UUID> allBatterIds = new LinkedHashSet<>();
+            Set<String> allBatterLowers = new LinkedHashSet<>();
+
+            for (String raw : batterNames) {
+                if (raw == null || raw.isBlank()) continue;
+                String key = raw.trim();
+                ResolutionResult res = playerDirectoryService.resolvePlayer(key);
+                batterResolutions.put(key, res);
+                batterNormsByInput.put(key, collectNormalizedTargets(key, res));
+                UUID pid = res.resolved() != null ? res.resolved().playerId() : null;
+                if (pid != null) {
+                    batterIdByInput.put(key, pid);
+                    allBatterIds.add(pid);
+                }
+                allBatterLowers.addAll(collectLowerTargets(key, res));
+            }
+
+            Map<String, ResolutionResult> bowlerResolutions = new LinkedHashMap<>();
+            Map<String, Set<String>> bowlerNormsByInput = new LinkedHashMap<>();
+            Map<String, UUID> bowlerIdByInput = new LinkedHashMap<>();
+            Set<UUID> allBowlerIds = new LinkedHashSet<>();
+            Set<String> allBowlerLowers = new LinkedHashSet<>();
+
+            for (String raw : bowlerNames) {
+                if (raw == null || raw.isBlank()) continue;
+                String key = raw.trim();
+                ResolutionResult res = playerDirectoryService.resolvePlayer(key);
+                bowlerResolutions.put(key, res);
+                bowlerNormsByInput.put(key, collectNormalizedTargets(key, res));
+                UUID pid = res.resolved() != null ? res.resolved().playerId() : null;
+                if (pid != null) {
+                    bowlerIdByInput.put(key, pid);
+                    allBowlerIds.add(pid);
+                }
+                allBowlerLowers.addAll(collectLowerTargets(key, res));
+            }
+
+            if (allBatterLowers.isEmpty()) allBatterLowers.add("__none__");
+            if (allBowlerLowers.isEmpty()) allBowlerLowers.add("__none__");
+            if (allBatterIds.isEmpty()) allBatterIds.add(UUID.fromString("00000000-0000-0000-0000-000000000000"));
+            if (allBowlerIds.isEmpty()) allBowlerIds.add(UUID.fromString("00000000-0000-0000-0000-000000000000"));
+
+            List<Object[]> rawRows = matchupStatRepository.findCanonicalMatchupsForPlayerPool(
+                    allBatterIds, allBatterLowers, allBowlerIds, allBowlerLowers
+            );
+
+            Map<String, CompactMatchupSummary> result = new LinkedHashMap<>();
+            for (String batKey : batterResolutions.keySet()) {
+                ResolutionResult batRes = batterResolutions.get(batKey);
+                UUID batId = batterIdByInput.get(batKey);
+                if (batId == null && !batRes.ambiguousCandidates().isEmpty()) continue;
+                Set<String> batNorms = batterNormsByInput.get(batKey);
+                String resolvedBat = batRes.resolved() != null ? batRes.resolved().displayName() : batKey;
+
+                for (String bowlKey : bowlerResolutions.keySet()) {
+                    ResolutionResult bowlRes = bowlerResolutions.get(bowlKey);
+                    UUID bowlId = bowlerIdByInput.get(bowlKey);
+                    if (bowlId == null && !bowlRes.ambiguousCandidates().isEmpty()) continue;
+                    Set<String> bowlNorms = bowlerNormsByInput.get(bowlKey);
+                    String resolvedBowl = bowlRes.resolved() != null ? bowlRes.resolved().displayName() : bowlKey;
+
+                    Totals fmtAcc = new Totals();
+                    Totals allAcc = new Totals();
+                    for (Object[] pair : rawRows) {
+                        PlayerMatchupStatEntity row = (PlayerMatchupStatEntity) pair[0];
+                        MatchEntity match = (MatchEntity) pair[1];
+                        if (match == null) continue;
+                        if (!matchesPlayer(row.getBatterPlayerId(), row.getBatterName(), batId, batNorms)) continue;
+                        if (!matchesPlayer(row.getBowlerPlayerId(), row.getBowlerName(), bowlId, bowlNorms)) continue;
+                        Map<String, Integer> kinds = parseDismissalKinds(row.getDismissalTypesJson());
+                        allAcc.add(row, kinds);
+                        if (format == null || match.getFormat() == format) {
+                            fmtAcc.add(row, kinds);
+                        }
+                    }
+
+                    boolean hasFmt = fmtAcc.ballsFaced > 0 || fmtAcc.legalBalls > 0 || fmtAcc.dismissals > 0 || fmtAcc.nonBowlerDismissals > 0;
+                    boolean hasAll = allAcc.ballsFaced > 0 || allAcc.legalBalls > 0 || allAcc.dismissals > 0 || allAcc.nonBowlerDismissals > 0;
+                    Totals chosen = hasFmt ? fmtAcc : allAcc;
+                    boolean hasData = hasFmt || hasAll;
+                    String scope = !hasData
+                            ? (format != null ? format.name() + " archive" : "All archived formats")
+                            : (hasFmt
+                                ? (format != null ? format.name() + " archive" : "All archived formats")
+                                : "All archived formats (no sample in " + format.name() + ")");
+
+                    result.put(pairKey(batKey, bowlKey), new CompactMatchupSummary(
+                            resolvedBat,
+                            resolvedBowl,
+                            hasData,
+                            hasData && chosen.dismissals == 0,
+                            chosen.batterRuns,
+                            chosen.ballsFaced,
+                            chosen.legalBalls,
+                            round2(chosen.strikeRate()),
+                            round2(chosen.dotBallPercentage()),
+                            chosen.dismissals,
+                            chosen.fours,
+                            chosen.sixes,
+                            scope
+                    ));
+                }
+            }
+            return result;
+        } catch (RuntimeException ex) {
+            return Map.of();
+        }
+    }
+
+    public static String pairKey(String batterName, String bowlerName) {
+        return (batterName == null ? "" : batterName.trim().toLowerCase(Locale.ROOT))
+                + "|" + (bowlerName == null ? "" : bowlerName.trim().toLowerCase(Locale.ROOT));
+    }
+
     private List<MatchEntity> loadHistoricalArchiveMatches() {
         return matchRepository.findByCanonicalArchiveTrueOrderByMatchDateDescCreatedAtDesc().stream()
                 .filter(m -> !"MANUAL".equalsIgnoreCase(m.getSource()))
                 .toList();
     }
 
-    private List<MatchEntity> filterMatches(
-            List<MatchEntity> all,
-            String formatFilter,
-            String competitionFilter,
-            String seasonFilter,
-            LocalDate fromDate,
-            LocalDate toDate
-    ) {
-        MatchFormat fmt = null;
-        if (formatFilter != null && !formatFilter.isBlank() && !"ALL".equalsIgnoreCase(formatFilter.trim())) {
-            fmt = MatchFormat.valueOf(formatFilter.trim().toUpperCase(Locale.ROOT));
-        }
-        String comp = competitionFilter != null && !competitionFilter.isBlank() ? competitionFilter.trim().toLowerCase(Locale.ROOT) : null;
-        String seas = seasonFilter != null && !seasonFilter.isBlank() ? seasonFilter.trim().toLowerCase(Locale.ROOT) : null;
+    private static Object[] firstRow(List<Object[]> rows) {
+        return (rows == null || rows.isEmpty()) ? null : rows.get(0);
+    }
 
-        MatchFormat finalFmt = fmt;
-        return all.stream()
-                .filter(m -> finalFmt == null || m.getFormat() == finalFmt)
-                .filter(m -> comp == null || (m.getCompetition() != null && m.getCompetition().toLowerCase(Locale.ROOT).contains(comp)))
-                .filter(m -> seas == null || (m.getSeason() != null && m.getSeason().trim().equalsIgnoreCase(seas)))
-                .filter(m -> fromDate == null || (m.getMatchDate() != null && !m.getMatchDate().isBefore(fromDate)))
-                .filter(m -> toDate == null || (m.getMatchDate() != null && !m.getMatchDate().isAfter(toDate)))
-                .toList();
+    private MatchFormat parseFormatFilter(String formatFilter) {
+        if (formatFilter == null || formatFilter.isBlank() || "ALL".equalsIgnoreCase(formatFilter.trim())) {
+            return null;
+        }
+        return MatchFormat.valueOf(formatFilter.trim().toUpperCase(Locale.ROOT));
+    }
+
+    private Set<String> collectLowerTargets(String rawQuery, ResolutionResult res) {
+        Set<String> set = new LinkedHashSet<>();
+        set.add(rawQuery.trim().toLowerCase(Locale.ROOT));
+        set.add(PlayerDirectoryService.normalizeName(rawQuery));
+        if (res.matchedNames() != null) {
+            for (String n : res.matchedNames()) {
+                if (n != null && !n.isBlank()) {
+                    set.add(n.trim().toLowerCase(Locale.ROOT));
+                    set.add(PlayerDirectoryService.normalizeName(n));
+                }
+            }
+        }
+        if (res.resolved() != null) {
+            set.add(res.resolved().canonicalName().trim().toLowerCase(Locale.ROOT));
+            set.add(res.resolved().displayName().trim().toLowerCase(Locale.ROOT));
+            set.add(PlayerDirectoryService.normalizeName(res.resolved().canonicalName()));
+            for (PlayerAliasEntity alias : playerAliasRepository.findByPlayerId(res.resolved().playerId())) {
+                if (alias.getAliasName() != null) set.add(alias.getAliasName().trim().toLowerCase(Locale.ROOT));
+                if (alias.getNormalizedAlias() != null) set.add(alias.getNormalizedAlias());
+            }
+        }
+        if (set.isEmpty()) set.add("__none__");
+        return set;
     }
 
     private Set<String> collectNormalizedTargets(String rawQuery, ResolutionResult res) {

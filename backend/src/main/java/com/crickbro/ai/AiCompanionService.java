@@ -296,11 +296,11 @@ public class AiCompanionService {
 
     public record AiChatRequest(
             UUID conversationId,
-            @jakarta.validation.constraints.NotBlank String prompt,
-            String matchId,
-            String matchSource,
-            String playerName,
-            String bowlerName
+            @jakarta.validation.constraints.NotBlank @Size(max = 2000) String prompt,
+            @Size(max = 120) String matchId,
+            @Size(max = 32) String matchSource,
+            @Size(max = 120) String playerName,
+            @Size(max = 120) String bowlerName
     ) {
     }
 

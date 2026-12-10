@@ -3,6 +3,8 @@ package com.crickbro.intelligence;
 import com.crickbro.cricketdata.MatchFormat;
 import com.crickbro.historical.PlayerMatchupService;
 import com.crickbro.historical.PlayerMatchupService.CompactMatchupSummary;
+import com.crickbro.historical.TacticalConstants;
+import org.springframework.data.domain.PageRequest;
 import com.crickbro.intelligence.IntelligenceModels.BatterContext;
 import com.crickbro.intelligence.IntelligenceModels.BowlerQuotaState;
 import com.crickbro.intelligence.IntelligenceModels.BowlingAllocationOption;
@@ -290,13 +292,17 @@ public class BowlingAllocationPredictor {
             return map;
         }
         double parSr = situation.format() == MatchFormat.TEST ? 55.0 : (situation.format() == MatchFormat.ODI ? 88.0 : 132.0);
+        List<String> batterNames = situation.currentBatters().stream().map(BatterContext::name).toList();
+        List<String> bowlerNames = activeWithQuota.stream().map(BowlerQuotaState::name).toList();
+        Map<String, CompactMatchupSummary> batchedMatchups = playerMatchupService.summarizeActivePairs(
+                batterNames, bowlerNames, situation.format()
+        );
         for (BowlerQuotaState b : activeWithQuota) {
             double totalDelta = 0.0;
             String bestNote = null;
             for (BatterContext bat : situation.currentBatters()) {
-                var summaryOpt = playerMatchupService.summarizeActivePair(bat.name(), b.name(), situation.format());
-                if (summaryOpt.isPresent()) {
-                    CompactMatchupSummary s = summaryOpt.get();
+                CompactMatchupSummary s = batchedMatchups.get(PlayerMatchupService.pairKey(bat.name(), b.name()));
+                if (s != null) {
                     if (s.hasHistoricalData() && s.ballsFaced() >= 6) {
                         double srDiff = (parSr - s.strikeRate()) / 80.0;
                         double wktBonus = Math.min(0.6, s.dismissals() * 0.25);
@@ -314,25 +320,20 @@ public class BowlingAllocationPredictor {
         return map;
     }
 
-    private PatternContext loadHistoricalPatternContext(MatchSituation s, int currentOverDisplay) {
+    public PatternContext loadHistoricalPatternContext(MatchSituation s, int currentOverDisplay) {
         if (tacticalEventRepository == null) {
             return new PatternContext(0.0, 0);
         }
         try {
-            List<HistoricalTacticalEventEntity> events = tacticalEventRepository.findByFormatOrderByMatchDateDesc(s.format().name());
-            if (events.isEmpty()) {
-                return new PatternContext(0.0, 0);
-            }
             String phase = classifyPhaseLabel(s.format(), currentOverDisplay, s.maxOvers());
-            List<HistoricalTacticalEventEntity> samePhase = events.stream()
-                    .filter(e -> phase.equals(e.getMatchPhase()))
-                    .limit(200)
-                    .toList();
+            List<HistoricalTacticalEventEntity> samePhase = tacticalEventRepository
+                    .findByFormatAndMatchPhaseOrderByMatchDateDesc(s.format().name(), phase, PageRequest.of(0, 200));
             if (samePhase.isEmpty()) {
                 return new PatternContext(0.0, 0);
             }
+            String deathDeployed = TacticalConstants.DecisionCategory.DEATH_BOWLER_DEPLOYED.name();
             long strikeUsed = samePhase.stream()
-                    .filter(e -> "STRIKE_BOWLER_DEATH".equals(e.getDecisionCategory()) || "DEATH_BOWLING_OPTION".equals(e.getDecisionCategory()))
+                    .filter(e -> deathDeployed.equals(e.getDecisionCategory()))
                     .count();
             return new PatternContext((double) strikeUsed / samePhase.size(), samePhase.size());
         } catch (RuntimeException ex) {
@@ -342,14 +343,14 @@ public class BowlingAllocationPredictor {
 
     private String classifyPhaseLabel(MatchFormat format, int overNum, Integer maxOvers) {
         if (format == MatchFormat.TEST || maxOvers == null) {
-            if (overNum <= 25) return "NEW_BALL";
-            if (overNum >= 80) return "SECOND_NEW_BALL";
-            return "TEST_MIDDLE";
+            if (overNum <= 25) return TacticalConstants.MatchPhase.NEW_BALL.name();
+            if (overNum >= 80) return TacticalConstants.MatchPhase.SECOND_NEW_BALL.name();
+            return TacticalConstants.MatchPhase.MIDDLE_OVERS.name();
         }
         double pct = overNum / (double) Math.max(1, maxOvers);
-        if (pct <= 0.30) return "POWERPLAY";
-        if (pct <= 0.75) return "MIDDLE";
-        return "DEATH";
+        if (pct <= 0.30) return TacticalConstants.MatchPhase.POWERPLAY.name();
+        if (pct <= 0.75) return TacticalConstants.MatchPhase.MIDDLE.name();
+        return TacticalConstants.MatchPhase.DEATH.name();
     }
 
     private String findMidOverBowler(List<BowlerQuotaState> active, String fallback) {
@@ -394,7 +395,7 @@ public class BowlingAllocationPredictor {
     private record BowlerMatchupSignal(double scoreDelta, String note) {
     }
 
-    private record PatternContext(double strikeBowlerDeathShare, int phaseSampleSize) {
+    public record PatternContext(double strikeBowlerDeathShare, int phaseSampleSize) {
     }
 
     private record BowlerCandidate(

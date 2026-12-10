@@ -309,23 +309,23 @@ public class TacticalEventExtractor {
     private String classifyPhase(MatchFormat format, int zeroBasedOver, Integer maxOvers, int inningsNumber) {
         int over1 = zeroBasedOver + 1;
         if (format == MatchFormat.TEST) {
-            if (inningsNumber == 4) return "TEST_FOURTH_INNINGS";
-            if (over1 <= 15) return "NEW_BALL";
-            if (over1 >= 80 && over1 % 80 <= 15) return "SECOND_NEW_BALL";
-            return "MIDDLE_OVERS";
+            if (inningsNumber == 4) return TacticalConstants.MatchPhase.TEST_FOURTH_INNINGS.name();
+            if (over1 <= 15) return TacticalConstants.MatchPhase.NEW_BALL.name();
+            if (over1 >= 80 && over1 % 80 <= 15) return TacticalConstants.MatchPhase.SECOND_NEW_BALL.name();
+            return TacticalConstants.MatchPhase.MIDDLE_OVERS.name();
         }
         if (format == MatchFormat.ODI) {
             int max = maxOvers != null ? maxOvers : 50;
-            if (over1 <= Math.min(10, Math.max(1, max / 5))) return "POWERPLAY";
-            if (over1 > max - 10) return "DEATH";
-            return "MIDDLE";
+            if (over1 <= Math.min(10, Math.max(1, max / 5))) return TacticalConstants.MatchPhase.POWERPLAY.name();
+            if (over1 > max - 10) return TacticalConstants.MatchPhase.DEATH.name();
+            return TacticalConstants.MatchPhase.MIDDLE.name();
         }
         int max = maxOvers != null ? maxOvers : 20;
         int ppEnd = Math.max(1, (int) Math.round(max * 0.3));
         int deathStart = Math.max(ppEnd + 1, max - 4);
-        if (over1 <= ppEnd) return "POWERPLAY";
-        if (over1 >= deathStart) return "DEATH";
-        return "MIDDLE";
+        if (over1 <= ppEnd) return TacticalConstants.MatchPhase.POWERPLAY.name();
+        if (over1 >= deathStart) return TacticalConstants.MatchPhase.DEATH.name();
+        return TacticalConstants.MatchPhase.MIDDLE.name();
     }
 
     private String classifyDecision(
@@ -337,22 +337,24 @@ public class TacticalEventExtractor {
             int prevCount,
             boolean newBowlerIntoAttack
     ) {
-        if ("DEATH".equals(matchPhase) && c.bowlerOversPrior() >= 1.0 && (c.bowlerEcoPrior() == null || c.bowlerEcoPrior() <= 8.5)) {
-            return "DEATH_BOWLER_DEPLOYED";
+        if (TacticalConstants.MatchPhase.DEATH.name().equals(matchPhase)
+                && c.bowlerOversPrior() >= 1.0
+                && (c.bowlerEcoPrior() == null || c.bowlerEcoPrior() <= 8.5)) {
+            return TacticalConstants.DecisionCategory.DEATH_BOWLER_DEPLOYED.name();
         }
         if (c.priorBowlersCount() >= 5 && c.bowlerOversPrior() == 0.0) {
-            return "PART_TIME_OR_DEPTH_BOWLER";
+            return TacticalConstants.DecisionCategory.PART_TIME_OR_DEPTH_BOWLER.name();
         }
         if (format != MatchFormat.TEST && prevCount > 0 && prevWkts >= 1 && c.overRuns() <= 5) {
-            return "WICKET_PRESERVATION_CONSOLIDATION";
+            return TacticalConstants.DecisionCategory.WICKET_PRESERVATION_CONSOLIDATION.name();
         }
         if ((format == MatchFormat.T20 && c.overRuns() >= 12) || (format == MatchFormat.ODI && c.overRuns() >= 9)) {
-            return "BATTING_ACCELERATION";
+            return TacticalConstants.DecisionCategory.BATTING_ACCELERATION.name();
         }
         if (newBowlerIntoAttack) {
-            return "BOWLER_ROTATION_CHANGE";
+            return TacticalConstants.DecisionCategory.BOWLER_ROTATION_CHANGE.name();
         }
-        return "SPELL_CONTINUATION";
+        return TacticalConstants.DecisionCategory.SPELL_CONTINUATION.name();
     }
 
     private String toJson(Object value) {

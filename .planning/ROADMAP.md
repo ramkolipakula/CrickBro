@@ -9,7 +9,7 @@ Stage 1.5 stabilizes CrickBro after the Stage 1 architecture audit (`docs/STAGE_
 ## Phases
 
 - [x] **Phase 1: GSD Baseline & Packaging Hygiene (`Stage 1.5.0`)** - Classify and checkpoint existing Git working-tree changes with user approval, isolate `embedded-postgres` from runtime packaging, and align repository docs.
-- [ ] **Phase 2: Backend Correctness, Bounded Queries & DTO Hardening (`Stage 1.5.1`)** - Fix silent tactical prior enum mismatch, eliminate remaining full-archive Java scans & N+1 queries, fix dismissal/average/Test validation bugs, and close DTO `@Size` & observability gaps.
+- [x] **Phase 2: Backend Correctness, Bounded Queries & DTO Hardening (`Stage 1.5.1`)** - Fix silent tactical prior enum mismatch, eliminate remaining full-archive Java scans & N+1 queries, fix dismissal/average/Test validation bugs, and close DTO `@Size` & observability gaps.
 - [ ] **Phase 3: Security Foundation & Supabase Auth / RLS (`Stage 1.5.2`)** - Implement Spring Security Supabase JWT Resource Server, separate shared canonical cricket data from user-owned records in additive Flyway `V5`, enforce `NOBYPASSRLS` runtime role + transaction-local `set_config` RLS, and restrict PostgREST schema access.
 - [ ] **Phase 4: Flutter Integration, Auth & Release Hardening (`Stage 1.5.3`)** - Remove silent demo error fallbacks, fix local scorecard parsing & controls, add Supabase Auth Bearer session flow & graceful `401` handling, preserve full scope with honest preview badges, and fix Android `INTERNET`/signing hygiene without unnecessary Material mass refactoring.
 - [ ] **Phase 5: Cross-Stack Testing & Stage 1.5 Exit Gate (`Stage 1.5.4`)** - Add HTTP `200`/`401`/`503` Flutter tests, contract tests, `NOBYPASSRLS` database verification, JaCoCo/LCOV coverage reporting, and CI verification before Stage 2 kickoff.
@@ -41,8 +41,8 @@ Plans:
 **Plans**: 2 plans
 
 Plans:
-- [ ] 02-01: Unify tactical decision/phase constants & eliminate remaining full-archive scans / N+1 loops (testing bounded queries per batch cleanly).
-- [ ] 02-02: Fix `DiscoveryService` dismissal/average math, Test `ScenarioQueryRequest` limits, provider over parsing, missing DTO `@Size` bounds, session eviction, and MDC log formatting.
+- [x] 02-01: Unify tactical decision/phase constants & eliminate remaining full-archive scans / N+1 loops (testing bounded queries per batch cleanly).
+- [x] 02-02: Fix `DiscoveryService` dismissal/average math, Test `ScenarioQueryRequest` limits, provider over parsing, missing DTO `@Size` bounds, session eviction, and MDC log formatting.
 
 ### Phase 3: Security Foundation & Supabase Auth / RLS (`Stage 1.5.2`)
 **Goal**: Verify target Supabase JWT signing algorithm & pooling behavior (Tasks A–C), document legacy null-owner handling (Task D), enforce server-side Supabase JWT authentication with Swagger disabled in prod/Supabase profiles, default new user-created matches & replay imports to `PRIVATE` with explicit authenticated publishing, and protect user-owned tables plus `PRIVATE` matches and child tables (`innings`, `ball_events`, `replay_sessions`) with PostgreSQL RLS under pre-provisioned `NOBYPASSRLS` role `crickbro_app`, while keeping shared canonical cricket records readable.
@@ -91,7 +91,7 @@ Plans:
 | Phase | Plans Complete | Status | Completed |
 |---|---|---|---|
 | 1. GSD Baseline & Packaging Hygiene (`Stage 1.5.0`) | 1/1 | Complete | 2026-12-10 |
-| 2. Backend Correctness, Bounded Queries & DTO Hardening (`Stage 1.5.1`) | 0/2 | In Progress | - |
-| 3. Security Foundation & Supabase Auth / RLS (`Stage 1.5.2`) | 0/2 | Pending Approval | - |
+| 2. Backend Correctness, Bounded Queries & DTO Hardening (`Stage 1.5.1`) | 2/2 | Complete | 2026-12-10 |
+| 3. Security Foundation & Supabase Auth / RLS (`Stage 1.5.2`) | 0/2 | In Progress | - |
 | 4. Flutter Integration, Auth & Release Hardening (`Stage 1.5.3`) | 0/3 | Pending Approval | - |
 | 5. Cross-Stack Testing & Stage 1.5 Exit Gate (`Stage 1.5.4`) | 0/1 | Pending Approval | - |

@@ -7,10 +7,13 @@ import com.crickbro.service.ResourceNotFoundException;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
+import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 
+import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -25,6 +28,9 @@ public class StreamingMatchmakingService {
             "Other fans do not see your name, email, or profile. Ephemeral session metadata and abuse reports are logged for moderation safety.";
     private static final String TRANSPORT_NOTICE =
             "Signaling state is backed by CrickBro server; live peer WebRTC/LiveKit media requires LiveKit/TURN server credentials.";
+
+    private static final Duration SESSION_TTL = Duration.ofMinutes(30);
+    private static final int MAX_SESSIONS = 1000;
 
     private final CricketDataCacheService cacheService;
     private final FanConnectReportRepository reportRepository;
@@ -72,6 +78,7 @@ public class StreamingMatchmakingService {
     }
 
     public FanSessionDto joinMatchmaking(JoinMatchmakingRequest req) {
+        evictStaleSessions();
         String sessionId = UUID.randomUUID().toString();
         String mode = req.mode() != null && !req.mode().isBlank() ? req.mode().toUpperCase() : "VIDEO";
         String team = req.favoriteTeam() != null && !req.favoriteTeam().isBlank() ? req.favoriteTeam().trim() : "Cricket";
@@ -91,7 +98,9 @@ public class StreamingMatchmakingService {
     }
 
     public FanSessionDto getSession(String sessionId) {
+        evictStaleSessions();
         ActiveSession session = requireSession(sessionId);
+        session.touch();
         if ("SEARCHING".equals(session.status)) {
             session.status = "CONNECTED";
             if (session.messages.isEmpty()) {
@@ -183,6 +192,7 @@ public class StreamingMatchmakingService {
         volatile String peerAlias;
         final String sharedInterests;
         final String mode;
+        volatile Instant lastAccessedAt;
         final List<FanChatMessageDto> messages = new CopyOnWriteArrayList<>();
 
         ActiveSession(String sessionId, String clientId, String status, String peerAlias, String sharedInterests, String mode) {
@@ -192,6 +202,11 @@ public class StreamingMatchmakingService {
             this.peerAlias = peerAlias;
             this.sharedInterests = sharedInterests;
             this.mode = mode;
+            this.lastAccessedAt = Instant.now();
+        }
+
+        void touch() {
+            this.lastAccessedAt = Instant.now();
         }
 
         FanSessionDto toDto() {
@@ -199,6 +214,21 @@ public class StreamingMatchmakingService {
                     sessionId, status, peerAlias, sharedInterests, mode,
                     PRIVACY_NOTICE, TRANSPORT_NOTICE, List.copyOf(messages)
             );
+        }
+    }
+
+    @Scheduled(fixedDelay = 300_000)
+    public void evictStaleSessions() {
+        Instant cutoff = Instant.now().minus(SESSION_TTL);
+        sessions.entrySet().removeIf(entry -> entry.getValue().lastAccessedAt.isBefore(cutoff));
+        if (sessions.size() > MAX_SESSIONS) {
+            int excess = sessions.size() - MAX_SESSIONS;
+            sessions.values().stream()
+                    .sorted(Comparator.comparing(s -> s.lastAccessedAt))
+                    .limit(excess)
+                    .map(s -> s.sessionId)
+                    .toList()
+                    .forEach(sessions::remove);
         }
     }
 
@@ -220,8 +250,8 @@ public class StreamingMatchmakingService {
     }
 
     public record SendFanMessageRequest(
-            String senderAlias,
-            @jakarta.validation.constraints.NotBlank String body
+            @Size(max = 80) String senderAlias,
+            @jakarta.validation.constraints.NotBlank @Size(max = 1000) String body
     ) {
     }
 

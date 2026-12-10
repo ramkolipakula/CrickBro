@@ -14,8 +14,8 @@ public final class HistoricalModels {
 
     public record ScenarioQueryRequest(
             MatchFormat format,
-            @Min(1) @Max(2) int inningsNumber,
-            @Min(0) @Max(50) double oversRemaining,
+            @Min(1) @Max(4) int inningsNumber,
+            @Min(0) @Max(450) double oversRemaining,
             @Min(0) int score,
             Integer target,
             @Min(0) @Max(10) int wicketsRemaining,

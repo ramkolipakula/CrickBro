@@ -12,8 +12,15 @@ import com.crickbro.domain.MatchOutcomeType;
 import com.crickbro.historical.HistoricalModels.HistoricalScenarioSearchResponse;
 import com.crickbro.historical.HistoricalModels.ScenarioQueryRequest;
 import com.crickbro.historical.HistoricalScenarioService;
+import com.crickbro.historical.HistoricalTacticalService;
+import com.crickbro.historical.HistoricalTacticalService.TacticalSearchRequest;
+import com.crickbro.historical.PlayerMatchupService;
+import com.crickbro.intelligence.BowlingAllocationPredictor;
+import com.crickbro.intelligence.IntelligenceModels.MatchSituation;
+import com.crickbro.intelligence.WinProbabilityEvaluator;
 import com.crickbro.persistence.BallEventEntity;
 import com.crickbro.persistence.BallEventRepository;
+import com.crickbro.persistence.HistoricalTacticalEventRepository;
 import com.crickbro.persistence.InningsEntity;
 import com.crickbro.persistence.InningsRepository;
 import com.crickbro.persistence.MatchEntity;
@@ -21,6 +28,8 @@ import com.crickbro.persistence.MatchRepository;
 import com.crickbro.persistence.PlayerAliasEntity;
 import com.crickbro.persistence.PlayerAliasRepository;
 import com.crickbro.persistence.PlayerEntity;
+import com.crickbro.persistence.PlayerMatchupStatEntity;
+import com.crickbro.persistence.PlayerMatchupStatRepository;
 import com.crickbro.persistence.PlayerRepository;
 import com.crickbro.service.MatchService;
 import com.crickbro.support.PostgresIntegrationTestSupport;
@@ -53,6 +62,18 @@ class TargetedQueryPerformanceTest extends PostgresIntegrationTestSupport {
     private HistoricalScenarioService historicalScenarioService;
 
     @Autowired
+    private PlayerMatchupService playerMatchupService;
+
+    @Autowired
+    private HistoricalTacticalService historicalTacticalService;
+
+    @Autowired
+    private BowlingAllocationPredictor bowlingAllocationPredictor;
+
+    @Autowired
+    private WinProbabilityEvaluator winProbabilityEvaluator;
+
+    @Autowired
     private MatchService matchService;
 
     @Autowired
@@ -73,9 +94,17 @@ class TargetedQueryPerformanceTest extends PostgresIntegrationTestSupport {
     @MockitoSpyBean
     private BallEventRepository ballEventRepository;
 
+    @MockitoSpyBean
+    private PlayerMatchupStatRepository playerMatchupStatRepository;
+
+    @MockitoSpyBean
+    private HistoricalTacticalEventRepository historicalTacticalEventRepository;
+
     @BeforeEach
     @AfterEach
     void cleanup() {
+        playerMatchupStatRepository.deleteAll();
+        historicalTacticalEventRepository.deleteAll();
         ballEventRepository.deleteAll();
         inningsRepository.deleteAll();
         matchRepository.deleteAll();
@@ -267,5 +296,60 @@ class TargetedQueryPerformanceTest extends PostgresIntegrationTestSupport {
                 "idx_reels_created_at",
                 "idx_ai_conversations_updated_at"
         );
+    }
+
+    @Test
+    void analyticsServicesAndWinProbabilityEvaluatorUseBoundedSqlAndBatchedLoads() {
+        Instant now = Instant.now();
+        for (int idx = 0; idx < 3; idx++) {
+            UUID mId = UUID.randomUUID();
+            matchRepository.saveAndFlush(new MatchEntity(
+                    mId, "India", "Australia", "India", "MCG", LocalDate.of(2024, 1, 10 + idx), 20,
+                    MatchFormat.T20, "T20I", "2024", String.valueOf(idx + 1), MatchOutcomeType.WIN, "India", "India won",
+                    "CRICSHEET", null, "perf-cs-" + idx, null, true, 5, now, now
+            ));
+            inningsRepository.saveAndFlush(new InningsEntity(UUID.randomUUID(), mId, 1, "India", "Australia", now));
+            inningsRepository.saveAndFlush(new InningsEntity(UUID.randomUUID(), mId, 2, "Australia", "India", now));
+            for (int b = 1; b <= 6; b++) {
+                ballEventRepository.saveAndFlush(BallEventEntity.fromDomain(new BallEvent(
+                        UUID.randomUUID(), "p1-" + idx + "-" + b, mId, 1, b, 0, b,
+                        "V Kohli", "RG Sharma", "JJ Bumrah",
+                        b == 1 ? 4 : 1, 0, ExtraType.NONE, b == 1 ? 4 : 1, true, false, null, null, null, now
+                ), now));
+            }
+            ballEventRepository.saveAndFlush(BallEventEntity.fromDomain(new BallEvent(
+                    UUID.randomUUID(), "p2-" + idx, mId, 2, 1, 0, 1,
+                    "DA Warner", "TM Head", "JJ Bumrah",
+                    1, 0, ExtraType.NONE, 1, true, false, null, null, null, now
+            ), now));
+            playerMatchupStatRepository.saveAndFlush(new PlayerMatchupStatEntity(
+                    UUID.randomUUID(), mId, 1, null, null, "V Kohli", "JJ Bumrah",
+                    4, 1, 1, 0, 1, 0, 0, 0, "{}", now
+            ));
+        }
+
+        Mockito.clearInvocations(matchRepository, inningsRepository, ballEventRepository,
+                playerMatchupStatRepository, historicalTacticalEventRepository);
+
+        var matchupReport = playerMatchupService.analyzeMatchup("V Kohli", "JJ Bumrah", "T20", null, null, null, null);
+        assertThat(matchupReport.runs()).isEqualTo(12);
+        verify(playerMatchupStatRepository, never()).findByMatchIdIn(any());
+        verify(matchRepository, never()).findByCanonicalArchiveTrueOrderByMatchDateDescCreatedAtDesc();
+
+        historicalTacticalService.searchPrecedents(new TacticalSearchRequest(
+                "T20", 1, 5.0, 100, 6, null, null, null, null, null, 5
+        ));
+        verify(matchRepository, never()).findByCanonicalArchiveTrueOrderByMatchDateDescCreatedAtDesc();
+
+        bowlingAllocationPredictor.loadHistoricalPatternContext(new MatchSituation(
+                "s1", "India vs Australia", MatchFormat.T20, 1, "India", "Australia",
+                150, 4, 108, 20, null, null, 8.33, null, false, null, List.of(), List.of(), List.of(), "LIVE"
+        ), 19);
+        verify(historicalTacticalEventRepository, never()).findByFormatOrderByMatchDateDesc(any());
+
+        var evalReport = winProbabilityEvaluator.evaluateArchive("T20");
+        assertThat(evalReport.totalMatchesEvaluated()).isEqualTo(3);
+        verify(inningsRepository, never()).findByMatchIdOrderByInningsNumberAsc(any());
+        verify(ballEventRepository, never()).findByMatchIdOrderByInningsNumberAscEventSequenceAsc(any());
     }
 }

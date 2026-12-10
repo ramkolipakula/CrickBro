@@ -5,6 +5,7 @@ import com.crickbro.api.dto.MatchDtos.MatchScoreResponse;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Size;
 
 import java.time.Instant;
 import java.util.UUID;
@@ -37,7 +38,7 @@ public final class ReplayDtos {
     }
 
     public record ImportCricsheetRequest(
-            String sourceName,
+            @Size(max = 160) String sourceName,
             @NotBlank(message = "cricsheetJson is required")
             String cricsheetJson
     ) {
@@ -52,7 +53,7 @@ public final class ReplayDtos {
             @Min(value = 1, message = "steps must be >= 1")
             @Max(value = 300, message = "steps must be <= 300")
             Integer steps,
-            String sourceName,
+            @Size(max = 160) String sourceName,
             String cricsheetJson
     ) {
     }

@@ -3,10 +3,10 @@ gsd_state_version: '1.0'
 status: executing
 progress:
   total_phases: 5
-  completed_phases: 1
+  completed_phases: 2
   total_plans: 9
-  completed_plans: 1
-  percent: 11
+  completed_plans: 3
+  percent: 33
 ---
 # Project State
 
@@ -15,13 +15,13 @@ progress:
 See: .planning/PROJECT.md (updated 2026-12-10)
 
 **Core value:** Every cricket match score, analytical statistic, tactical insight, and prediction surfaced to users must be backed by verified domain rules, honest error states, strict user-level security boundaries, and reproducible empirical data.
-**Current focus:** Stage 1.5 — Executing Phase 2 (`02-01`)
+**Current focus:** Stage 1.5 — Executing Phase 3 (`03-01`)
 
 ## Current Position
 
-Phase: 2 of 5 (Backend Correctness, Bounded Queries & DTO Hardening)
+Phase: 3 of 5 (Security Foundation & Supabase Auth / RLS)
 Plan: 0 of 2 in current phase
-Status: Phase 1 complete; executing Phase 2 (`02-01`)
+Status: Phase 2 complete (72/72 backend tests passing); executing Phase 3 (`03-01`)
 Last activity: 2026-12-10 — Initialized Stage 1.5 GSD docs, requirements, roadmap, and phase plans from verified source inspection
 
 Progress: [░░░░░░░░░░] 0%
@@ -38,7 +38,7 @@ Progress: [░░░░░░░░░░] 0%
 | Phase | Plans | Total | Avg/Plan |
 |-------|-------|-------|----------|
 | 1. GSD Baseline & Packaging Hygiene | 1/1 | - | - |
-| 2. Backend Correctness & Queries | 0/2 | - | - |
+| 2. Backend Correctness & Queries | 2/2 | - | - |
 | 3. Security Foundation & RLS | 0/2 | - | - |
 | 4. Flutter Integration & Auth | 0/3 | - | - |
 | 5. Cross-Stack Exit Gate | 0/1 | - | - |

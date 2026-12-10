@@ -188,22 +188,20 @@ public class DiscoveryService {
                 if (b.getBatterRuns() == 6) sixes++;
                 runsPerMatch.merge(b.getMatchId(), b.getBatterRuns(), Integer::sum);
             }
-            if (isDismissed) {
+            if (isDismissed && (b.getDismissalType() == null || b.getDismissalType().countsAsTeamWicket())) {
                 outs++;
             }
             if (isBowl) {
                 if (b.isLegalDelivery()) bowledBalls++;
                 runsConceded += b.getBatterRuns() + b.getWidesRuns() + b.getNoballsRuns();
-                if (b.isWicket() && b.getDismissalType() != null
-                        && !"RUN_OUT".equals(b.getDismissalType().name())
-                        && !"RETIRED_HURT".equals(b.getDismissalType().name())) {
+                if (b.isWicket() && b.getDismissalType() != null && b.getDismissalType().creditsBowler()) {
                     wickets++;
                 }
             }
         }
 
         double sr = balls > 0 ? Math.round((runs * 10000.0) / balls) / 100.0 : 0.0;
-        double avg = outs > 0 ? Math.round((runs * 100.0) / outs) / 100.0 : runs;
+        Double avg = outs > 0 ? Math.round((runs * 100.0) / outs) / 100.0 : null;
         int highest = runsPerMatch.values().stream().mapToInt(Integer::intValue).max().orElse(0);
 
         List<PlayerInningsScoreDto> recentScores = new ArrayList<>();
@@ -451,7 +449,7 @@ public class DiscoveryService {
             int matches,
             int runs,
             int ballsFaced,
-            double average,
+            Double average,
             double strikeRate,
             int fours,
             int sixes,
@@ -489,8 +487,8 @@ public class DiscoveryService {
             @Size(max = 80) String clientId,
             @Size(max = 120) String displayName,
             @Email @Size(max = 160) String email,
-            List<String> favoriteTeams,
-            List<String> favoritePlayers,
+            @Size(max = 25) List<@Size(max = 80) String> favoriteTeams,
+            @Size(max = 25) List<@Size(max = 80) String> favoritePlayers,
             boolean notificationsEnabled,
             @Size(max = 32) String streamingQuality,
             boolean dataSaver

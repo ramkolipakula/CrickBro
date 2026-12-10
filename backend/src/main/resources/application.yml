@@ -78,3 +78,7 @@ management:
   health:
     db:
       enabled: true
+
+logging:
+  pattern:
+    console: "%d{yyyy-MM-dd'T'HH:mm:ss.SSSXXX} %5p [${spring.application.name:crickbro-backend}] [%t] [%X{correlationId:-none}] %-40.40logger{39} : %m%n"
