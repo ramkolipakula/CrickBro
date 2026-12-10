@@ -2,13 +2,12 @@
 
 ## Architectural Style
 
-CrickBro follows a **modular monolith** architecture using **Spring Boot 3.4.3** (Java 21 target / JDK 17 fallback profile) + **PostgreSQL 16 + Flyway** on the backend and **React 19 + TypeScript + Vite 6 + Tailwind CSS** on the frontend.
+CrickBro follows a **modular monolith** architecture using **Spring Boot 3.4.3** (Java 21 target / JDK 17 fallback profile) + **PostgreSQL 16 + Flyway** on the backend and **Flutter** (`go_router`, `provider`, `http`) on the frontend (with planned Stage 2 Python ML services integrated behind Spring Boot).
 
 ```text
 +-------------------------------------------------------------------+
-|                   React 19 + TypeScript Frontend                  |
-|  Home / Live Fixtures / Match Centre / Intelligence / Scenarios   |
-|  Historical Replay & Import / Simulation Lab / (Phases 2-4 UI)    |
+|                   Flutter Multi-Platform Client                   |
+|  Home / Match Centre / Discovery / Reels / AI Chat / Streaming    |
 +---------------------------------+---------------------------------+
                                   | REST (JSON) over /api/**
                                   | (Future Ph 3/4: WS + WebRTC media)
@@ -68,9 +67,9 @@ CrickBro follows a **modular monolith** architecture using **Spring Boot 3.4.3**
 
 ## Frontend Architecture
 
-- **State & Caching:** React 19, TanStack Query (`QueryClientProvider`), Zustand (`useCrickBroStore` for user preferences & feed mode), React Router v7 lazy-loaded routes.
-- **API Client (`src/api/client.ts`):** Typed REST wrapper against `/api/**`; never embeds external provider keys.
-- **Truthfulness Rule:** Real API responses (including `UNCONFIGURED` or empty datasets) are displayed honestly. Demonstration/simulated data is only shown when explicitly requested via the `Simulated` feed mode toggle or clearly labeled `Sample Demonstration` preview, never silently substituting for live scores on a specific match route.
+- **State & Navigation:** Flutter (`AppState` via `provider`, `GoRouter` declarative shell routes).
+- **API Client (`frontend/lib/data/services/crickbro_api_service.dart`):** Typed REST wrapper against `/api/**` configured via `--dart-define=CRICKBRO_API_BASE_URL`; never embeds database credentials or external provider keys.
+- **Stage 2 Roadmap:** Python ML training/inference services integrated behind Spring Boot orchestration (`STAGE_1_ARCHITECTURE_AUDIT.md`, `.planning/ROADMAP.md`).
 
 ---
 

@@ -12,26 +12,24 @@ CrickBro/
 │   ├── src/main/java/com/crickbro/
 │   │   ├── cricketdata/              # CricketDataProvider abstraction, CricketDataOrgProvider, caching & backoff
 │   │   ├── intelligence/             # BowlingQuotaCalculator, BowlingAllocationPredictor, KeyOverAnalyzer, WinProbabilityService
-│   │   ├── historical/               # Feature-based nearest-neighbor HistoricalScenarioService over Cricsheet archives
-│   │   ├── domain/                   # Pure T20 cricket MatchEngine & ball-event value objects
+│   │   ├── historical/               # Cricsheet ingestion, player directory, tactical & scenario search
+│   │   ├── domain/                   # Pure cricket MatchEngine (T20, ODI, Test) & value objects
 │   │   ├── persistence/              # JPA entities & Spring Data repositories (PostgreSQL)
 │   │   ├── service/                  # MatchService, CricsheetParser, ReplayService
-│   │   ├── api/                      # Simulation/Replay REST controllers & GlobalExceptionHandler
-│   │   └── config/                   # Scheduling, CORS, and embedded-pg profile config
+│   │   ├── social/ / ai/ / discovery/ / streaming/ # Reels, AI companion, discovery & fan connect
+│   │   ├── api/                      # REST controllers, PaginationHeaders & GlobalExceptionHandler
+│   │   └── config/                   # Scheduling, CORS, RequestCorrelationFilter, embedded-pg config
 │   ├── src/main/resources/db/migration/
-│   │   └── V1__init_schema.sql       # Flyway schema (matches, innings, ball_events, replay_sessions)
+│   │   └── V1..V4 SQL migrations     # Flyway versioned PostgreSQL schema
 │   └── pom.xml
-├── frontend/                         # React 19 + TypeScript + Vite + Tailwind CSS + Recharts
-│   ├── src/pages/
-│   │   ├── LiveDiscoveryPage.tsx     # Primary homepage: Live, Upcoming, Recently Completed matches
-│   │   ├── LiveMatchCentrePage.tsx   # Auto-polling Match Centre (Scorecard, Ball-by-ball, Intelligence, Similar Matches)
-│   │   ├── HistoricalScenariosPage.tsx # Historical Scenario Search
-│   │   ├── HistoricalReplayPage.tsx  # Cricsheet import & step/fast/full replay
-│   │   ├── ReplayResultsPage.tsx     # Reconstructed replay scorecards
-│   │   ├── DashboardPage.tsx         # Secondary Simulation / Custom Match hub
-│   │   ├── CreateMatchPage.tsx       # Custom match creation
-│   │   └── MatchDetailsPage.tsx      # Custom/replayed match scoring + tactical intelligence
-│   └── package.json
+├── frontend/                         # Flutter mobile/web/desktop app (Dart 3.14+ / Flutter 3.50+)
+│   ├── lib/
+│   │   ├── core/                     # ApiConfig (--dart-define=CRICKBRO_API_BASE_URL), ApiClient, GoRouter, CrickTheme
+│   │   ├── data/                     # CrickbroApiService, models & isolated SampleDataRepository
+│   │   ├── state/                    # AppState (ChangeNotifier)
+│   │   ├── features/                 # opening, home, match_centre, discovery, reels, ai_chat, streaming
+│   │   └── widgets/                  # Shared UI primitives & custom painters
+│   └── pubspec.yaml
 ├── docker-compose.yml
 ├── .env.example
 └── README.md
@@ -81,14 +79,14 @@ Spring Boot automatically imports `.env` / `../.env` via `spring.config.import` 
 ```powershell
 # Terminal 1: Backend (optionally set $env:CRICKET_API_KEY="your_key" first)
 cd backend
-.\mvnw.cmd spring-boot:run "-Dspring-boot.run.profiles=embedded-pg"
+.\mvnw.cmd spring-boot:run -Pembedded-pg "-Dspring-boot.run.profiles=embedded-pg"
 ```
 
 ```powershell
-# Terminal 2: Frontend
+# Terminal 2: Flutter Frontend
 cd frontend
-npm install
-npm run dev
+flutter pub get
+flutter run --dart-define=CRICKBRO_API_BASE_URL=http://localhost:8080
 ```
 
 ### Option B: External PostgreSQL / Docker Compose
@@ -117,8 +115,9 @@ cd backend
 
 ```powershell
 cd frontend
-npm test
-npm run build
+flutter analyze --no-fatal-infos --no-fatal-warnings --no-pub
+flutter test --no-pub
+flutter build web --no-pub
 ```
 
 ---

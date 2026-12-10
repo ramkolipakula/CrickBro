@@ -8,7 +8,7 @@ Stage 1.5 stabilizes CrickBro after the Stage 1 architecture audit (`docs/STAGE_
 
 ## Phases
 
-- [ ] **Phase 1: GSD Baseline & Packaging Hygiene (`Stage 1.5.0`)** - Classify and checkpoint existing Git working-tree changes with user approval, isolate `embedded-postgres` from runtime packaging, and align repository docs.
+- [x] **Phase 1: GSD Baseline & Packaging Hygiene (`Stage 1.5.0`)** - Classify and checkpoint existing Git working-tree changes with user approval, isolate `embedded-postgres` from runtime packaging, and align repository docs.
 - [ ] **Phase 2: Backend Correctness, Bounded Queries & DTO Hardening (`Stage 1.5.1`)** - Fix silent tactical prior enum mismatch, eliminate remaining full-archive Java scans & N+1 queries, fix dismissal/average/Test validation bugs, and close DTO `@Size` & observability gaps.
 - [ ] **Phase 3: Security Foundation & Supabase Auth / RLS (`Stage 1.5.2`)** - Implement Spring Security Supabase JWT Resource Server, separate shared canonical cricket data from user-owned records in additive Flyway `V5`, enforce `NOBYPASSRLS` runtime role + transaction-local `set_config` RLS, and restrict PostgREST schema access.
 - [ ] **Phase 4: Flutter Integration, Auth & Release Hardening (`Stage 1.5.3`)** - Remove silent demo error fallbacks, fix local scorecard parsing & controls, add Supabase Auth Bearer session flow & graceful `401` handling, preserve full scope with honest preview badges, and fix Android `INTERNET`/signing hygiene without unnecessary Material mass refactoring.
@@ -27,7 +27,7 @@ Stage 1.5 stabilizes CrickBro after the Stage 1 architecture audit (`docs/STAGE_
 **Plans**: 1 plan (with mandatory user-approval checkpoint)
 
 Plans:
-- [ ] 01-01: Classify uncommitted Git baseline (`checkpoint:decision`), separate `embedded-postgres` from production runtime packaging, and sync project documentation.
+- [x] 01-01: Classify uncommitted Git baseline (`checkpoint:decision`), separate `embedded-postgres` from production runtime packaging, and sync project documentation.
 
 ### Phase 2: Backend Correctness, Bounded Queries & DTO Hardening (`Stage 1.5.1`)
 **Goal**: Repair verified Stage 1 backend logic defects, bounded-query regressions, validation gaps, and logging correlation before introducing auth layers.
@@ -90,8 +90,8 @@ Plans:
 
 | Phase | Plans Complete | Status | Completed |
 |---|---|---|---|
-| 1. GSD Baseline & Packaging Hygiene (`Stage 1.5.0`) | 0/1 | Pending Approval | - |
-| 2. Backend Correctness, Bounded Queries & DTO Hardening (`Stage 1.5.1`) | 0/2 | Pending Approval | - |
+| 1. GSD Baseline & Packaging Hygiene (`Stage 1.5.0`) | 1/1 | Complete | 2026-12-10 |
+| 2. Backend Correctness, Bounded Queries & DTO Hardening (`Stage 1.5.1`) | 0/2 | In Progress | - |
 | 3. Security Foundation & Supabase Auth / RLS (`Stage 1.5.2`) | 0/2 | Pending Approval | - |
 | 4. Flutter Integration, Auth & Release Hardening (`Stage 1.5.3`) | 0/3 | Pending Approval | - |
 | 5. Cross-Stack Testing & Stage 1.5 Exit Gate (`Stage 1.5.4`) | 0/1 | Pending Approval | - |

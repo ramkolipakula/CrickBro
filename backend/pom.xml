@@ -36,6 +36,17 @@
                 <maven.compiler.release>17</maven.compiler.release>
             </properties>
         </profile>
+        <profile>
+            <id>embedded-pg</id>
+            <dependencies>
+                <dependency>
+                    <groupId>io.zonky.test</groupId>
+                    <artifactId>embedded-postgres</artifactId>
+                    <version>${embedded-postgres.version}</version>
+                    <scope>compile</scope>
+                </dependency>
+            </dependencies>
+        </profile>
     </profiles>
 
     <dependencies>
@@ -76,12 +87,12 @@
             <version>${springdoc.version}</version>
         </dependency>
 
-        <!-- Embedded PostgreSQL for zero-Docker local development & verification on Windows -->
+        <!-- Embedded PostgreSQL for zero-Docker local testing; use -Pembedded-pg for local bootRun -->
         <dependency>
             <groupId>io.zonky.test</groupId>
             <artifactId>embedded-postgres</artifactId>
             <version>${embedded-postgres.version}</version>
-            <scope>compile</scope>
+            <scope>test</scope>
         </dependency>
 
         <!-- Test Dependencies -->

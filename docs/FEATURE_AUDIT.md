@@ -10,9 +10,9 @@
 
 | Suite | Command | Result | Observed Evidence |
 |---|---|---|---|
-| Backend Tests | `cd backend; .\mvnw.cmd test` | **PASS** (50/50 tests, 0 failures, 0 errors, 0 skipped) | Runs under `jdk17-fallback` (OpenJDK 17.0.21) with EmbeddedPostgres 14.15 fallback (`DockerClientFactory` reports Docker unavailable on host). Covers `domain`, `cricketdata`, `service`, `intelligence`, `historical`, `ai`, `social`, `streaming`, `discovery`, and Flyway `V1`–`V3` schema migration. |
-| Backend Package | `cd backend; .\mvnw.cmd package -DskipTests` | **PASS** (exit 0) | Produces `backend/target/crickbro-backend-1.0.0-SNAPSHOT.jar`. |
-| Flutter Analyze | `cd frontend; flutter analyze` | **PASS** (exit 0; 0 errors, 0 warnings, 46 `info`) | 46 `deprecated_member_use` info notices (`package:flutter/material.dart` deprecation after Flutter `v3.47.0-0.0.pre`). |
+| Backend Tests | `cd backend; .\mvnw.cmd test` | **PASS** (67/67 tests, 0 failures, 0 errors, 0 skipped) | Runs under OpenJDK 17 with EmbeddedPostgres 14.15 fallback (`DockerClientFactory` reports Docker unavailable on host). Covers `domain`, `cricketdata`, `service`, `intelligence`, `historical`, `ai`, `social`, `streaming`, `discovery`, `performance`, and Flyway `V1`–`V4` schema migration. |
+| Backend Package | `cd backend; .\mvnw.cmd package -DskipTests` | **PASS** (exit 0) | Produces `backend/target/crickbro-backend-1.0.0-SNAPSHOT.jar` with zero `embedded-postgres` JARs bundled in `BOOT-INF/lib/`. |
+| Flutter Analyze | `cd frontend; flutter analyze --no-fatal-infos --no-fatal-warnings --no-pub` | **PASS** (exit 0) | Analyzer passes with `--no-fatal-infos --no-fatal-warnings --no-pub` (46 `deprecated_member_use` `info` notices under Flutter 3.50.2). |
 | Flutter Tests | `cd frontend; flutter test` | **PASS** (18/18 tests) | Unit + widget + service tests using `MockClient` / `AppState` fakes. |
 | Flutter Web Build | `cd frontend; flutter build web --no-pub` | **PASS** (exit 0) | Built `frontend/build/web` cleanly. |
 
