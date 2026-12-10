@@ -17,6 +17,8 @@ import com.crickbro.service.CricsheetParser.ParsedCricsheetMatch;
 import com.crickbro.service.CricsheetParser.ParsedInningsMeta;
 import com.crickbro.service.MatchService;
 import com.crickbro.service.ReplayService;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.multipart.MultipartFile;
@@ -48,6 +50,7 @@ public class HistoricalIngestionService {
     private final MatchEngine matchEngine;
     private final MatchAnalyticsSyncService analyticsSyncService;
     private final TransactionTemplate transactionTemplate;
+    private final JdbcTemplate jdbcTemplate;
 
     public HistoricalIngestionService(
             CricsheetParser cricsheetParser,
@@ -60,6 +63,23 @@ public class HistoricalIngestionService {
             MatchAnalyticsSyncService analyticsSyncService,
             org.springframework.transaction.PlatformTransactionManager txManager
     ) {
+        this(cricsheetParser, matchRepository, inningsRepository, ballEventRepository,
+                matchService, replayService, matchEngine, analyticsSyncService, txManager, null);
+    }
+
+    @Autowired
+    public HistoricalIngestionService(
+            CricsheetParser cricsheetParser,
+            MatchRepository matchRepository,
+            InningsRepository inningsRepository,
+            BallEventRepository ballEventRepository,
+            MatchService matchService,
+            ReplayService replayService,
+            MatchEngine matchEngine,
+            MatchAnalyticsSyncService analyticsSyncService,
+            org.springframework.transaction.PlatformTransactionManager txManager,
+            @Autowired(required = false) JdbcTemplate jdbcTemplate
+    ) {
         this.cricsheetParser = cricsheetParser;
         this.matchRepository = matchRepository;
         this.inningsRepository = inningsRepository;
@@ -69,6 +89,7 @@ public class HistoricalIngestionService {
         this.matchEngine = matchEngine;
         this.analyticsSyncService = analyticsSyncService;
         this.transactionTemplate = new TransactionTemplate(txManager);
+        this.jdbcTemplate = jdbcTemplate;
     }
 
     public BatchImportResponse importFiles(MultipartFile[] files) throws IOException {
@@ -120,7 +141,59 @@ public class HistoricalIngestionService {
             }
         }
 
-        return new BatchImportResponse(imported, skippedDuplicates, failed, List.copyOf(importedMatches), List.copyOf(errors));
+        BatchImportResponse response = new BatchImportResponse(imported, skippedDuplicates, failed, List.copyOf(importedMatches), List.copyOf(errors));
+        recordDatasetVersionAndJob(entries, response);
+        return response;
+    }
+
+    private void recordDatasetVersionAndJob(List<ImportEntry> entries, BatchImportResponse response) {
+        if (jdbcTemplate == null || entries.isEmpty()) {
+            return;
+        }
+        StringBuilder manifestInput = new StringBuilder();
+        for (ImportEntry e : entries) {
+            manifestInput.append(CricsheetParser.computeSha256(e.jsonContent())).append('|');
+        }
+        String manifestSha = CricsheetParser.computeSha256(manifestInput.toString());
+        String versionTag = "cricsheet-" + manifestSha.substring(0, 12);
+        int totalEvents = response.importedMatches().stream().mapToInt(ImportedMatchSummary::deliveriesCount).sum();
+        String coverageJson = String.format(
+                "{\"imported\":%d,\"skippedDuplicates\":%d,\"failed\":%d,\"events\":%d}",
+                response.importedCount(), response.skippedDuplicateCount(), response.failedCount(), totalEvents
+        );
+        java.time.OffsetDateTime now = java.time.OffsetDateTime.now();
+        UUID datasetId = UUID.randomUUID();
+        jdbcTemplate.update(
+                """
+                INSERT INTO dataset_versions (id, version_tag, source_name, manifest_sha256, matches_count, ball_events_count, super_over_innings_count, coverage_json, created_at)
+                VALUES (?, ?, 'CRICSHEET', ?, ?, ?, 0, ?, ?)
+                ON CONFLICT (version_tag) DO UPDATE SET
+                    matches_count = dataset_versions.matches_count + EXCLUDED.matches_count,
+                    ball_events_count = dataset_versions.ball_events_count + EXCLUDED.ball_events_count,
+                    coverage_json = EXCLUDED.coverage_json
+                """,
+                datasetId, versionTag, manifestSha, response.importedCount(), totalEvents, coverageJson, now
+        );
+        UUID resolvedDatasetId = jdbcTemplate.queryForObject(
+                "SELECT id FROM dataset_versions WHERE version_tag = ?",
+                UUID.class,
+                versionTag
+        );
+        jdbcTemplate.update(
+                """
+                INSERT INTO ingestion_jobs (id, dataset_version_id, status, source_name, files_processed, matches_ingested, matches_skipped, error_message, started_at, completed_at)
+                VALUES (?, ?, ?, 'CRICSHEET', ?, ?, ?, ?, ?, ?)
+                """,
+                UUID.randomUUID(),
+                resolvedDatasetId,
+                response.failedCount() > 0 && response.importedCount() == 0 ? "FAILED" : "COMPLETED",
+                entries.size(),
+                response.importedCount(),
+                response.skippedDuplicateCount(),
+                response.errors().isEmpty() ? null : String.join("; ", response.errors()),
+                now,
+                now
+        );
     }
 
     private SingleImportOutcome importSingleCanonicalMatch(String sourceName, String jsonContent) {
@@ -158,6 +231,7 @@ public class HistoricalIngestionService {
         );
 
         Map<String, UUID> playerIds = replayService.registerPlayersForParsedMatch(parsed);
+        linkCanonicalMetadata(match.getId(), parsed);
         ParsedCricsheetMatch bound = cricsheetParser.parse(jsonContent, match.getId());
 
         MatchState working = parsed.format() == MatchFormat.TEST
@@ -293,6 +367,61 @@ public class HistoricalIngestionService {
             int deliveriesCount,
             String resultSummary
     ) {
+    }
+
+    private void linkCanonicalMetadata(UUID matchId, ParsedCricsheetMatch parsed) {
+        if (jdbcTemplate == null) {
+            return;
+        }
+        java.time.OffsetDateTime now = java.time.OffsetDateTime.now();
+        UUID teamAId = upsertTeam(parsed.teamA(), now);
+        UUID teamBId = upsertTeam(parsed.teamB(), now);
+        UUID venueId = parsed.venue() != null && !parsed.venue().isBlank() ? upsertVenue(parsed.venue(), now) : null;
+        UUID compId = parsed.competition() != null && !parsed.competition().isBlank()
+                ? upsertCompetition(parsed.competition(), parsed.format() != null ? parsed.format().name() : null, now)
+                : null;
+        UUID seasonId = parsed.season() != null && !parsed.season().isBlank() ? upsertSeason(parsed.season(), now) : null;
+
+        jdbcTemplate.update(
+                "UPDATE matches SET team_a_id = ?, team_b_id = ?, venue_id = ?, competition_id = ?, season_id = ? WHERE id = ?",
+                teamAId, teamBId, venueId, compId, seasonId, matchId
+        );
+    }
+
+    private UUID upsertTeam(String name, java.time.OffsetDateTime now) {
+        String norm = name.trim().toLowerCase(java.util.Locale.ROOT);
+        jdbcTemplate.update(
+                "INSERT INTO teams (id, name, normalized_name, created_at, updated_at) VALUES (?, ?, ?, ?, ?) ON CONFLICT (normalized_name) DO NOTHING",
+                UUID.randomUUID(), name.trim(), norm, now, now
+        );
+        return jdbcTemplate.queryForObject("SELECT id FROM teams WHERE normalized_name = ?", UUID.class, norm);
+    }
+
+    private UUID upsertVenue(String name, java.time.OffsetDateTime now) {
+        String norm = name.trim().toLowerCase(java.util.Locale.ROOT);
+        jdbcTemplate.update(
+                "INSERT INTO venues (id, name, normalized_name, created_at, updated_at) VALUES (?, ?, ?, ?, ?) ON CONFLICT (normalized_name) DO NOTHING",
+                UUID.randomUUID(), name.trim(), norm, now, now
+        );
+        return jdbcTemplate.queryForObject("SELECT id FROM venues WHERE normalized_name = ?", UUID.class, norm);
+    }
+
+    private UUID upsertCompetition(String name, String format, java.time.OffsetDateTime now) {
+        String norm = name.trim().toLowerCase(java.util.Locale.ROOT);
+        jdbcTemplate.update(
+                "INSERT INTO competitions (id, name, normalized_name, format, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (normalized_name) DO NOTHING",
+                UUID.randomUUID(), name.trim(), norm, format, now, now
+        );
+        return jdbcTemplate.queryForObject("SELECT id FROM competitions WHERE normalized_name = ?", UUID.class, norm);
+    }
+
+    private UUID upsertSeason(String label, java.time.OffsetDateTime now) {
+        String norm = label.trim().toLowerCase(java.util.Locale.ROOT);
+        jdbcTemplate.update(
+                "INSERT INTO seasons (id, label, normalized_label, created_at) VALUES (?, ?, ?, ?) ON CONFLICT (normalized_label) DO NOTHING",
+                UUID.randomUUID(), label.trim(), norm, now
+        );
+        return jdbcTemplate.queryForObject("SELECT id FROM seasons WHERE normalized_label = ?", UUID.class, norm);
     }
 
     public record BatchImportResponse(

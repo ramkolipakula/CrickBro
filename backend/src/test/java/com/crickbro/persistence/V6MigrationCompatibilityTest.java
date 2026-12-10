@@ -1,11 +1,11 @@
 package com.crickbro.persistence;
 
+import com.crickbro.support.PostgresIntegrationTestSupport;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.test.context.ActiveProfiles;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.OffsetDateTime;
@@ -14,10 +14,9 @@ import java.util.UUID;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-@SpringBootTest(properties = "SUPABASE_JWT_SECRET=test-secret-key-at-least-32-bytes-long-123456")
-@ActiveProfiles("test")
+@SpringBootTest
 @Transactional
-class V6MigrationCompatibilityTest {
+class V6MigrationCompatibilityTest extends PostgresIntegrationTestSupport {
 
     @Autowired
     private JdbcTemplate jdbcTemplate;
