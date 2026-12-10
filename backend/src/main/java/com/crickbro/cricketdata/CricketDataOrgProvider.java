@@ -35,6 +35,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.regex.Pattern;
 
 /**
  * CricketData.org (CricAPI v1) implementation of CricketDataProvider.
@@ -44,6 +45,8 @@ import java.util.Map;
 public class CricketDataOrgProvider implements CricketDataProvider {
 
     private static final Logger log = LoggerFactory.getLogger(CricketDataOrgProvider.class);
+    private static final Pattern API_KEY_QUERY_PATTERN =
+            Pattern.compile("(?i)([?&]apikey=)[^&\\s\"'<>]+");
 
     private final CricketApiProperties properties;
     private final RestClient restClient;
@@ -150,7 +153,7 @@ public class CricketDataOrgProvider implements CricketDataProvider {
         try {
             squads = getPlayingXI(matchId).data();
         } catch (ProviderException ex) {
-            log.debug("Squad lookup unavailable for {}: {}", matchId, ex.getMessage());
+            log.debug("Squad lookup unavailable for {}: {}", matchId, redactApiKey(ex.getMessage(), properties.apiKey()));
         }
 
         List<NormalizedBallEntry> balls = List.of();
@@ -162,7 +165,8 @@ public class CricketDataOrgProvider implements CricketDataProvider {
             bbbAvailable = !balls.isEmpty();
             bbbNotice = bbbResp.notice();
         } catch (ProviderException ex) {
-            bbbNotice = "Ball-by-ball feed unavailable from provider for this match (" + ex.getMessage() + ")";
+            bbbNotice = "Ball-by-ball feed unavailable from provider for this match ("
+                    + redactApiKey(ex.getMessage(), properties.apiKey()) + ")";
         }
 
         NormalizedMatchCentre centre = buildMatchCentre(
@@ -196,7 +200,12 @@ public class CricketDataOrgProvider implements CricketDataProvider {
         } catch (ProviderRateLimitException ex) {
             throw ex;
         } catch (ProviderException ex) {
-            return ProviderResponse.ok(List.of(), null, null, "Ball-by-ball unavailable: " + ex.getMessage());
+            return ProviderResponse.ok(
+                    List.of(),
+                    null,
+                    null,
+                    "Ball-by-ball unavailable: " + redactApiKey(ex.getMessage(), properties.apiKey())
+            );
         }
     }
 
@@ -255,15 +264,21 @@ public class CricketDataOrgProvider implements CricketDataProvider {
                 if (code == 429) {
                     throw new ProviderRateLimitException("Provider HTTP 429 rate limit exceeded on " + path);
                 }
-                throw new ProviderException("Provider client error (" + code + ") on " + path, code, ex);
+                String safeMsg = redactApiKey(ex.getMessage(), properties.apiKey());
+                throw new ProviderException(
+                        "Provider client error (" + code + ") on " + path + (safeMsg.isBlank() ? "" : ": " + safeMsg),
+                        code
+                );
             } catch (HttpServerErrorException | ResourceAccessException ex) {
+                String safeMsg = redactApiKey(ex.getMessage(), properties.apiKey());
                 lastError = new ProviderException(
-                        "Transient provider error on " + path + ": " + ex.getMessage(), 503, ex);
-                log.warn("Attempt {}/{} failed for provider endpoint {}: {}", attempt, maxAttempts, path, ex.getMessage());
+                        "Transient provider error on " + path + ": " + safeMsg, 503);
+                log.warn("Attempt {}/{} failed for provider endpoint {}: {}", attempt, maxAttempts, path, safeMsg);
             } catch (ProviderException ex) {
                 throw ex;
             } catch (Exception ex) {
-                throw new ProviderException("Failed to parse provider JSON from " + path + ": " + ex.getMessage(), 502, ex);
+                String safeMsg = redactApiKey(ex.getMessage(), properties.apiKey());
+                throw new ProviderException("Failed to parse provider JSON from " + path + ": " + safeMsg, 502);
             }
         }
         throw lastError != null ? lastError : new ProviderException("Provider request failed on " + path, 503);
@@ -715,5 +730,16 @@ public class CricketDataOrgProvider implements CricketDataProvider {
             }
         }
         return null;
+    }
+
+    static String redactApiKey(String rawMessage, String configuredApiKey) {
+        if (rawMessage == null) {
+            return "";
+        }
+        String sanitized = API_KEY_QUERY_PATTERN.matcher(rawMessage).replaceAll("$1[REDACTED]");
+        if (configuredApiKey != null && !configuredApiKey.isBlank()) {
+            sanitized = sanitized.replace(configuredApiKey, "[REDACTED]");
+        }
+        return sanitized;
     }
 }

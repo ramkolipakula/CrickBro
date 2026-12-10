@@ -11,6 +11,7 @@ import org.springframework.http.MediaType;
 import org.springframework.test.web.client.MockRestServiceServer;
 import org.springframework.web.client.RestClient;
 
+import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 
@@ -18,6 +19,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.method;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.requestTo;
+import static org.springframework.test.web.client.response.MockRestResponseCreators.withException;
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withSuccess;
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withTooManyRequests;
 
@@ -143,6 +145,47 @@ class CricketDataOrgProviderTest {
 
         assertThatThrownBy(() -> provider.getUpcomingMatches())
                 .isInstanceOf(ProviderRateLimitException.class);
+    }
+
+    @Test
+    void redactsApiKeyFromTransportErrors() {
+        mockServer.expect(requestTo("https://api.cricapi.com/v1/currentMatches?apikey=recorded-test-key&offset=0"))
+                .andRespond(withException(new IOException("Connect timeout to https://api.cricapi.com/v1/currentMatches?apikey=recorded-test-key&offset=0")));
+        mockServer.expect(requestTo("https://api.cricapi.com/v1/currentMatches?apikey=recorded-test-key&offset=0"))
+                .andRespond(withException(new IOException("Connect timeout to https://api.cricapi.com/v1/currentMatches?apikey=recorded-test-key&offset=0")));
+
+        assertThatThrownBy(() -> provider.getLiveMatches())
+                .isInstanceOf(ProviderException.class)
+                .satisfies(ex -> {
+                    assertThat(ex.getMessage()).doesNotContain("recorded-test-key");
+                    assertThat(ex.getMessage()).contains("[REDACTED]");
+                    for (Throwable cause = ex.getCause(); cause != null; cause = cause.getCause()) {
+                        if (cause.getMessage() != null) {
+                            assertThat(cause.getMessage()).doesNotContain("recorded-test-key");
+                        }
+                    }
+                });
+
+        mockServer.verify();
+    }
+
+    @Test
+    void redactsApiKeyFromBallByBallUnavailableNotice() throws Exception {
+        String scorecardJson = fixture("fixtures/provider/match_scorecard.json");
+        String squadJson = fixture("fixtures/provider/match_squad.json");
+        mockServer.expect(requestTo("https://api.cricapi.com/v1/match_scorecard?apikey=recorded-test-key&id=live-ipl-2026-1"))
+                .andRespond(withSuccess(scorecardJson, MediaType.APPLICATION_JSON));
+        mockServer.expect(requestTo("https://api.cricapi.com/v1/match_squad?apikey=recorded-test-key&id=live-ipl-2026-1"))
+                .andRespond(withSuccess(squadJson, MediaType.APPLICATION_JSON));
+        mockServer.expect(requestTo("https://api.cricapi.com/v1/match_bbb?apikey=recorded-test-key&id=live-ipl-2026-1"))
+                .andRespond(withException(new IOException("Timeout on https://api.cricapi.com/v1/match_bbb?apikey=recorded-test-key&id=live-ipl-2026-1")));
+
+        NormalizedMatchCentre centre = provider.getLiveScore("live-ipl-2026-1").data();
+        assertThat(centre.ballByBallAvailable()).isFalse();
+        assertThat(centre.providerNotice()).doesNotContain("recorded-test-key");
+        assertThat(centre.providerNotice()).contains("[REDACTED]");
+
+        mockServer.verify();
     }
 
     private static String fixture(String path) throws Exception {

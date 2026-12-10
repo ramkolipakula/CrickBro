@@ -158,18 +158,19 @@ public class CricketDataCacheService {
             }
             throw ex;
         } catch (ProviderException ex) {
+            String safeMessage = sanitizeProviderMessage(ex.getMessage());
             if (ex.getStatusCode() == 404) {
-                throw new ResourceNotFoundException(ex.getMessage());
+                throw new ResourceNotFoundException(safeMessage);
             }
             triggerBackoff();
             if (existing != null && existing.data() != null) {
                 NormalizedMatchCentre stale = withFreshness(
                         existing.data(), FreshnessStatus.STALE_CACHE,
-                        "Temporary provider error; serving cached data (" + ex.getMessage() + ")");
+                        "Temporary provider error; serving cached data (" + safeMessage + ")");
                 matchCentreCache.put(matchId, new CachedBucket<>(stale, existing.lastUpdatedAt(), FreshnessStatus.STALE_CACHE, stale.providerNotice()));
                 return stale;
             }
-            throw ex;
+            throw new ProviderException(safeMessage, ex.getStatusCode());
         }
     }
 
@@ -189,7 +190,7 @@ public class CricketDataCacheService {
             if (cached != null && cached.data() != null) {
                 return cached.data().recentDeliveries();
             }
-            throw ex;
+            throw new ProviderException(sanitizeProviderMessage(ex.getMessage()), ex.getStatusCode());
         }
     }
 
@@ -226,14 +227,16 @@ public class CricketDataCacheService {
             recentBucket.set(new CachedBucket<>(recentResp.data(), now, FreshnessStatus.FRESH, recentResp.notice()));
         } catch (ProviderRateLimitException ex) {
             triggerBackoff();
-            preserveOnError(liveBucket, FreshnessStatus.RATE_LIMITED, ex.getMessage());
-            preserveOnError(recentBucket, FreshnessStatus.RATE_LIMITED, ex.getMessage());
-            log.warn("Rate limit on live refresh: {}", ex.getMessage());
+            String safeMessage = sanitizeProviderMessage(ex.getMessage());
+            preserveOnError(liveBucket, FreshnessStatus.RATE_LIMITED, safeMessage);
+            preserveOnError(recentBucket, FreshnessStatus.RATE_LIMITED, safeMessage);
+            log.warn("Rate limit on live refresh: {}", safeMessage);
         } catch (ProviderException ex) {
             triggerBackoff();
-            preserveOnError(liveBucket, FreshnessStatus.STALE_CACHE, ex.getMessage());
-            preserveOnError(recentBucket, FreshnessStatus.STALE_CACHE, ex.getMessage());
-            log.warn("Provider error on live refresh (preserving cache): {}", ex.getMessage());
+            String safeMessage = sanitizeProviderMessage(ex.getMessage());
+            preserveOnError(liveBucket, FreshnessStatus.STALE_CACHE, safeMessage);
+            preserveOnError(recentBucket, FreshnessStatus.STALE_CACHE, safeMessage);
+            log.warn("Provider error on live refresh (preserving cache): {}", safeMessage);
         }
     }
 
@@ -252,11 +255,15 @@ public class CricketDataCacheService {
             upcomingBucket.set(new CachedBucket<>(upcomingResp.data(), now, FreshnessStatus.FRESH, upcomingResp.notice()));
         } catch (ProviderRateLimitException ex) {
             triggerBackoff();
-            preserveOnError(upcomingBucket, FreshnessStatus.RATE_LIMITED, ex.getMessage());
+            preserveOnError(upcomingBucket, FreshnessStatus.RATE_LIMITED, sanitizeProviderMessage(ex.getMessage()));
         } catch (ProviderException ex) {
             triggerBackoff();
-            preserveOnError(upcomingBucket, FreshnessStatus.STALE_CACHE, ex.getMessage());
+            preserveOnError(upcomingBucket, FreshnessStatus.STALE_CACHE, sanitizeProviderMessage(ex.getMessage()));
         }
+    }
+
+    private String sanitizeProviderMessage(String message) {
+        return CricketDataOrgProvider.redactApiKey(message, properties.apiKey());
     }
 
     private <T> void preserveOnError(

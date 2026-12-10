@@ -67,4 +67,23 @@ class CricketDataCacheServiceTest {
         assertThat(afterFailure.liveMatches()).hasSize(1);
         assertThat(afterFailure.liveMatches().get(0).matchId()).isEqualTo("m1");
     }
+
+    @Test
+    void redactsConfiguredApiKeyFromProviderNoticeOnFailure() {
+        CricketDataProvider provider = Mockito.mock(CricketDataProvider.class);
+        when(provider.isConfigured()).thenReturn(true);
+        when(provider.providerName()).thenReturn("cricketdata");
+        when(provider.getLiveMatches()).thenThrow(new ProviderException(
+                "Transient error calling https://api.cricapi.com/v1/currentMatches?apikey=real-key&offset=0",
+                503
+        ));
+        when(provider.getUpcomingMatches()).thenReturn(ProviderResponse.ok(List.of(), 1, 100, null));
+
+        CricketDataCacheService cacheService = new CricketDataCacheService(provider, configuredProps);
+        LiveDashboardResponse dashboard = cacheService.getDashboard(true);
+
+        assertThat(dashboard.freshnessStatus()).isEqualTo(FreshnessStatus.PROVIDER_ERROR);
+        assertThat(dashboard.providerNotice()).doesNotContain("real-key");
+        assertThat(dashboard.providerNotice()).contains("[REDACTED]");
+    }
 }
