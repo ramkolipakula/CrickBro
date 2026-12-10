@@ -97,7 +97,7 @@ Stage 2 expands the canonical cricket archive (`V6` schema, Super Overs, teams/v
 ## Stage 2 Phases
 
 - [x] **Phase 6: Canonical Cricket Data Expansion (`Stage 2.0`)** - Extend PostgreSQL (`V6`) for teams, venues, competitions, seasons, Super Over innings identity, and dataset/ingestion versioning; update `CricsheetParser` and ingestion jobs with migration & multi-Super-Over tests.
-- [ ] **Phase 7: Python ML Infrastructure & Training (`Stage 2.1`)** - Build read-only PostgreSQL feature extraction, match-grouped chronological splits, automated leakage tests, Win Probability training & Stage 1 heuristic benchmarking (Brier, log loss, ECE by format), versioned artifact storage, and FastAPI inference with `INSUFFICIENT_DATA` guardrails. (Bowling Allocation gated on Win Probability evaluation.)
+- [x] **Phase 7: Python ML Infrastructure & Training (`Stage 2.1`)** - Build read-only PostgreSQL feature extraction, match-grouped chronological splits, automated leakage tests, Win Probability training & Stage 1 heuristic benchmarking (Brier, log loss, ECE by format), versioned artifact storage, and FastAPI inference with `INSUFFICIENT_DATA` guardrails. (Bowling Allocation gated on Win Probability evaluation.)
 - [ ] **Phase 8: Spring Boot ↔ Python ML Integration (`Stage 2.2`)** - Integrate `MlInferenceClient` with strict timeouts, circuit breaker, and heuristic fallback (for genuine service failures only, never converting `INSUFFICIENT_DATA`), preserving `modelSource`, `modelVersion`, and `fallbackUsed` metadata.
 - [ ] **Phase 9: Flutter Product Integration & Cross-Stack Verification (`Stage 2.3`)** - Wire Flutter intelligence views to honest ML/fallback/`INSUFFICIENT_DATA` states and execute a dedicated cross-stack verification gate (Java + Python + Flutter + RLS).
 
@@ -123,9 +123,9 @@ Stage 2 expands the canonical cricket archive (`V6` schema, Super Overs, teams/v
   3. Win Probability model beats or matches Stage 1 `WinProbabilityEvaluator` heuristic on Brier score, log loss, and ECE segmented by format (T20/ODI/Test); metadata/checksums/metrics are persisted in PostgreSQL (`ml_model_versions`, `ml_evaluations`) and artifacts in versioned storage.
   4. Bowling Allocation ML deliverable is explicitly gated on Win Probability passing evaluation.
 **Plans**: 3 plans
-- [ ] 07-01: Python `ml/` project setup, read-only DB access, point-in-time feature store, chronological splits, and leakage tests.
-- [ ] 07-02: Win Probability training, Stage 1 baseline comparison (Brier/log-loss/ECE by format), and versioned artifact/metadata persistence.
-- [ ] 07-03: FastAPI inference service (`/predict/win-probability`), `INSUFFICIENT_DATA` guardrails, and Bowling Allocation gate definition.
+- [x] 07-01: Python `ml/` project setup, read-only DB access, point-in-time feature store, chronological splits, and leakage tests.
+- [x] 07-02: Win Probability training, Stage 1 baseline comparison (Brier/log-loss/ECE by format), and versioned artifact/metadata persistence.
+- [x] 07-03: FastAPI inference service (`/predict/win-probability`), `INSUFFICIENT_DATA` guardrails, and Bowling Allocation gate definition.
 
 ### Phase 8: Spring Boot ↔ Python ML Integration (`Stage 2.2`)
 **Goal**: Connect Spring Boot to Python ML inference with strict API contracts, timeouts, circuit-breaker fallback, and honest metadata propagation.
