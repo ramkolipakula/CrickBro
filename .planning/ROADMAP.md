@@ -12,7 +12,7 @@ Stage 1.5 stabilizes CrickBro after the Stage 1 architecture audit (`docs/STAGE_
 - [x] **Phase 2: Backend Correctness, Bounded Queries & DTO Hardening (`Stage 1.5.1`)** - Fix silent tactical prior enum mismatch, eliminate remaining full-archive Java scans & N+1 queries, fix dismissal/average/Test validation bugs, and close DTO `@Size` & observability gaps.
 - [x] **Phase 3: Security Foundation & Supabase Auth / RLS (`Stage 1.5.2`)** - Implement Spring Security Supabase JWT Resource Server, separate shared canonical cricket data from user-owned records in additive Flyway `V5`, enforce `NOBYPASSRLS` runtime role + transaction-local `set_config` RLS, and restrict PostgREST schema access.
 - [x] **Phase 4: Flutter Integration, Auth & Release Hardening (`Stage 1.5.3`)** - Remove silent demo error fallbacks, fix local scorecard parsing & controls, add Supabase Auth Bearer session flow & graceful `401` handling, preserve full scope with honest preview badges, and fix Android `INTERNET`/signing hygiene without unnecessary Material mass refactoring.
-- [ ] **Phase 5: Cross-Stack Testing & Stage 1.5 Exit Gate (`Stage 1.5.4`)** - Add HTTP `200`/`401`/`503` Flutter tests, contract tests, `NOBYPASSRLS` database verification, JaCoCo/LCOV coverage reporting, and CI verification before Stage 2 kickoff.
+- [x] **Phase 5: Cross-Stack Testing & Stage 1.5 Exit Gate (`Stage 1.5.4`)** - Add HTTP `200`/`401`/`503` Flutter tests, contract tests, `NOBYPASSRLS` database verification, JaCoCo/LCOV coverage reporting, and CI verification before Stage 2 kickoff.
 
 ## Phase Details
 
@@ -84,7 +84,7 @@ Plans:
 **Plans**: 1 plan
 
 Plans:
-- [ ] 05-01: Add JaCoCo + Flutter coverage instrumentation, cross-stack API/OpenAPI contract parity verification, CI workflow, and Stage 1.5 sign-off checklist.
+- [x] 05-01: Add JaCoCo + Flutter coverage instrumentation, cross-stack API/OpenAPI contract parity verification, CI workflow, and Stage 1.5 sign-off checklist.
 
 ## Progress
 
@@ -94,4 +94,4 @@ Plans:
 | 2. Backend Correctness, Bounded Queries & DTO Hardening (`Stage 1.5.1`) | 2/2 | Complete | 2026-12-10 |
 | 3. Security Foundation & Supabase Auth / RLS (`Stage 1.5.2`) | 2/2 | Complete | 2026-12-10 |
 | 4. Flutter Integration, Auth & Release Hardening (`Stage 1.5.3`) | 3/3 | Complete | 2026-12-10 |
-| 5. Cross-Stack Testing & Stage 1.5 Exit Gate (`Stage 1.5.4`) | 0/1 | In Progress | - |
+| 5. Cross-Stack Testing & Stage 1.5 Exit Gate (`Stage 1.5.4`) | 1/1 | Complete | 2026-12-10 |

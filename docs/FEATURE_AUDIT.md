@@ -13,7 +13,7 @@
 | Backend Tests | `cd backend; .\mvnw.cmd test` | **PASS** (67/67 tests, 0 failures, 0 errors, 0 skipped) | Runs under OpenJDK 17 with EmbeddedPostgres 14.15 fallback (`DockerClientFactory` reports Docker unavailable on host). Covers `domain`, `cricketdata`, `service`, `intelligence`, `historical`, `ai`, `social`, `streaming`, `discovery`, `performance`, and Flyway `V1`–`V4` schema migration. |
 | Backend Package | `cd backend; .\mvnw.cmd package -DskipTests` | **PASS** (exit 0) | Produces `backend/target/crickbro-backend-1.0.0-SNAPSHOT.jar` with zero `embedded-postgres` JARs bundled in `BOOT-INF/lib/`. |
 | Flutter Analyze | `cd frontend; flutter analyze --no-fatal-infos --no-fatal-warnings --no-pub` | **PASS** (exit 0) | Analyzer passes with `--no-fatal-infos --no-fatal-warnings --no-pub` (46 `deprecated_member_use` `info` notices under Flutter 3.50.2). |
-| Flutter Tests | `cd frontend; flutter test` | **PASS** (18/18 tests) | Unit + widget + service tests using `MockClient` / `AppState` fakes. |
+| Flutter Tests & LCOV | `cd frontend; flutter test --coverage --no-pub` | **PASS** (25/25 tests) | Unit + widget + service tests including `200`/`401`/`503` integration, pagination header parsing, and Demo Preview opt-in tests. |
 | Flutter Web Build | `cd frontend; flutter build web --no-pub` | **PASS** (exit 0) | Built `frontend/build/web` cleanly. |
 
 ---
