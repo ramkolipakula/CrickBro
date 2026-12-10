@@ -1,5 +1,6 @@
 package com.crickbro.historical;
 
+import com.crickbro.api.PaginationHeaders;
 import com.crickbro.historical.HistoricalIngestionService.BatchImportResponse;
 import com.crickbro.historical.HistoricalModels.HistoricalScenarioSearchResponse;
 import com.crickbro.historical.HistoricalModels.ScenarioQueryRequest;
@@ -11,8 +12,12 @@ import com.crickbro.historical.PlayerMatchupService.PlayerMatchupReport;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.Max;
+import jakarta.validation.constraints.Min;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
+import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -28,6 +33,7 @@ import java.util.List;
 import java.util.UUID;
 
 @RestController
+@Validated
 @RequestMapping("/api")
 @Tag(name = "Historical Scenarios", description = "Feature-based similarity search, player identity, matchups, and tactical precedents across archived Cricsheet matches")
 public class HistoricalController {
@@ -60,8 +66,12 @@ public class HistoricalController {
 
     @GetMapping("/historical/players")
     @Operation(summary = "Search canonical players and registered aliases in the historical archive")
-    public List<PlayerCandidate> searchPlayers(@RequestParam(required = false, defaultValue = "") String q) {
-        return playerDirectoryService.searchPlayers(q);
+    public ResponseEntity<List<PlayerCandidate>> searchPlayers(
+            @RequestParam(required = false, defaultValue = "") String q,
+            @RequestParam(defaultValue = "0") @Min(0) int page,
+            @RequestParam(defaultValue = "25") @Min(1) @Max(100) int size
+    ) {
+        return PaginationHeaders.ok(playerDirectoryService.searchPlayers(q, page, size));
     }
 
     @GetMapping("/historical/facets")
@@ -86,7 +96,7 @@ public class HistoricalController {
 
     @PostMapping("/historical/tactical-decisions/search")
     @Operation(summary = "Search evidence-based historical tactical decisions and outcomes in similar match situations")
-    public TacticalPrecedentsResponse searchTacticalPrecedents(@RequestBody TacticalSearchRequest request) {
+    public TacticalPrecedentsResponse searchTacticalPrecedents(@Valid @RequestBody TacticalSearchRequest request) {
         return historicalTacticalService.searchPrecedents(request);
     }
 

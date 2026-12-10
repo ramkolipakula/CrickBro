@@ -4,6 +4,9 @@ import com.crickbro.persistence.PlayerAliasEntity;
 import com.crickbro.persistence.PlayerAliasRepository;
 import com.crickbro.persistence.PlayerEntity;
 import com.crickbro.persistence.PlayerRepository;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -128,11 +131,17 @@ public class PlayerDirectoryService {
 
     @Transactional(readOnly = true)
     public List<PlayerCandidate> searchPlayers(String query) {
+        return searchPlayers(query, 0, 25).getContent();
+    }
+
+    @Transactional(readOnly = true)
+    public Page<PlayerCandidate> searchPlayers(String query, int page, int size) {
+        int safePage = Math.max(0, page);
+        int safeSize = Math.min(Math.max(1, size), 100);
+        PageRequest pageable = PageRequest.of(safePage, safeSize);
         if (query == null || query.isBlank()) {
-            return playerRepository.findAll().stream()
-                    .limit(25)
-                    .map(p -> new PlayerCandidate(p.getId(), p.getCanonicalName(), p.getDisplayName(), p.getCricsheetPersonId()))
-                    .toList();
+            return playerRepository.findAllByOrderByDisplayNameAsc(pageable)
+                    .map(p -> new PlayerCandidate(p.getId(), p.getCanonicalName(), p.getDisplayName(), p.getCricsheetPersonId()));
         }
         String norm = normalizeName(query);
         Map<UUID, PlayerCandidate> byId = new LinkedHashMap<>();
@@ -157,7 +166,10 @@ public class PlayerDirectoryService {
                 }
             }
         }
-        return List.copyOf(byId.values());
+        List<PlayerCandidate> all = List.copyOf(byId.values());
+        int fromIndex = Math.min(safePage * safeSize, all.size());
+        int toIndex = Math.min(fromIndex + safeSize, all.size());
+        return new PageImpl<>(all.subList(fromIndex, toIndex), pageable, all.size());
     }
 
     /**

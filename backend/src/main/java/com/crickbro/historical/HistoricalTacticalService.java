@@ -13,6 +13,11 @@ import com.crickbro.persistence.MatchRepository;
 import com.crickbro.service.MatchService;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import jakarta.validation.constraints.DecimalMax;
+import jakarta.validation.constraints.DecimalMin;
+import jakarta.validation.constraints.Max;
+import jakarta.validation.constraints.Min;
+import jakarta.validation.constraints.Size;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -354,17 +359,17 @@ public class HistoricalTacticalService {
     }
 
     public record TacticalSearchRequest(
-            String format,
-            Integer inningsNumber,
-            Double oversRemaining,
-            Integer score,
-            Integer wicketsRemaining,
-            Integer targetRuns,
-            String striker,
-            String nonStriker,
-            String competition,
-            String season,
-            Integer limit
+            @Size(max = 24) String format,
+            @Min(1) @Max(4) Integer inningsNumber,
+            @DecimalMin("0.0") @DecimalMax("90.0") Double oversRemaining,
+            @Min(0) @Max(1200) Integer score,
+            @Min(0) @Max(10) Integer wicketsRemaining,
+            @Min(1) @Max(1200) Integer targetRuns,
+            @Size(max = 120) String striker,
+            @Size(max = 120) String nonStriker,
+            @Size(max = 160) String competition,
+            @Size(max = 32) String season,
+            @Min(1) @Max(50) Integer limit
     ) {
     }
 

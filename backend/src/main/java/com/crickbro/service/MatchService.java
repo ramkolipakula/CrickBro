@@ -23,6 +23,8 @@ import com.crickbro.persistence.InningsEntity;
 import com.crickbro.persistence.InningsRepository;
 import com.crickbro.persistence.MatchEntity;
 import com.crickbro.persistence.MatchRepository;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -188,28 +190,38 @@ public class MatchService {
         return match;
     }
 
+    public static final int DEFAULT_PAGE_SIZE = 20;
+    public static final int MAX_PAGE_SIZE = 100;
+
     @Transactional(readOnly = true)
     public List<MatchSummaryResponse> listMatches() {
-        List<MatchEntity> matches = matchRepository.findAllByOrderByCreatedAtDesc();
-        if (matches.isEmpty()) {
-            return List.of();
+        return listMatches(0, MAX_PAGE_SIZE).getContent();
+    }
+
+    @Transactional(readOnly = true)
+    public Page<MatchSummaryResponse> listMatches(int page, int size) {
+        int safePage = Math.max(0, page);
+        int safeSize = Math.min(Math.max(1, size), MAX_PAGE_SIZE);
+        Page<MatchEntity> matchesPage = matchRepository.findAllByOrderByCreatedAtDesc(PageRequest.of(safePage, safeSize));
+        if (matchesPage.isEmpty()) {
+            return Page.empty(matchesPage.getPageable());
         }
+        List<UUID> matchIds = matchesPage.getContent().stream().map(MatchEntity::getId).toList();
         Map<UUID, List<BallEvent>> eventsByMatch = ballEventRepository
-                .findAllByOrderByMatchIdAscInningsNumberAscEventSequenceAsc()
+                .findByMatchIdInOrderByMatchIdAscInningsNumberAscEventSequenceAsc(matchIds)
                 .stream()
                 .map(BallEventEntity::toDomain)
                 .collect(Collectors.groupingBy(BallEvent::matchId));
-        Map<UUID, List<InningsEntity>> inningsByMatch = inningsRepository.findAll()
+        Map<UUID, List<InningsEntity>> inningsByMatch = inningsRepository
+                .findByMatchIdInOrderByMatchIdAscInningsNumberAsc(matchIds)
                 .stream()
                 .collect(Collectors.groupingBy(InningsEntity::getMatchId));
 
-        return matches.stream()
-                .map(entity -> {
-                    List<BallEvent> events = eventsByMatch.getOrDefault(entity.getId(), List.of());
-                    List<InningsEntity> inningsMeta = inningsByMatch.getOrDefault(entity.getId(), List.of());
-                    return MatchSummaryResponse.from(entity, reconstructStateFromData(entity, inningsMeta, events));
-                })
-                .toList();
+        return matchesPage.map(entity -> {
+            List<BallEvent> events = eventsByMatch.getOrDefault(entity.getId(), List.of());
+            List<InningsEntity> inningsMeta = inningsByMatch.getOrDefault(entity.getId(), List.of());
+            return MatchSummaryResponse.from(entity, reconstructStateFromData(entity, inningsMeta, events));
+        });
     }
 
     @Transactional(readOnly = true)
@@ -232,6 +244,17 @@ public class MatchService {
                 .map(BallEventEntity::toDomain)
                 .map(BallEventDto::from)
                 .toList();
+    }
+
+    @Transactional(readOnly = true)
+    public Page<BallEventDto> getMatchEvents(UUID matchId, int page, int size) {
+        findMatchOrThrow(matchId);
+        int safePage = Math.max(0, page);
+        int safeSize = Math.min(Math.max(1, size), MAX_PAGE_SIZE);
+        return ballEventRepository
+                .findByMatchIdOrderByInningsNumberAscEventSequenceAsc(matchId, PageRequest.of(safePage, safeSize))
+                .map(BallEventEntity::toDomain)
+                .map(BallEventDto::from);
     }
 
     @Transactional

@@ -2,6 +2,7 @@ package com.crickbro.streaming;
 
 import com.crickbro.streaming.StreamingMatchmakingService.FanSessionDto;
 import com.crickbro.streaming.StreamingMatchmakingService.JoinMatchmakingRequest;
+import com.crickbro.streaming.StreamingMatchmakingService.ModerationActionRequest;
 import com.crickbro.streaming.StreamingMatchmakingService.SendFanMessageRequest;
 import com.crickbro.streaming.StreamingMatchmakingService.StreamingHubResponse;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -32,7 +33,7 @@ public class StreamingController {
     }
 
     @PostMapping("/matchmaking/join")
-    public FanSessionDto join(@RequestBody JoinMatchmakingRequest request) {
+    public FanSessionDto join(@Valid @RequestBody JoinMatchmakingRequest request) {
         return service.joinMatchmaking(request);
     }
 
@@ -60,22 +61,22 @@ public class StreamingController {
     }
 
     @PostMapping("/matchmaking/report")
-    public Map<String, String> report(@RequestBody Map<String, String> body) {
+    public Map<String, String> report(@Valid @RequestBody ModerationActionRequest request) {
         return service.reportOrBlock(
-                body.getOrDefault("sessionId", "unknown"),
+                request.sessionId().trim(),
                 "REPORT",
-                body.getOrDefault("reason", "Abuse report"),
-                body.getOrDefault("details", "")
+                request.reason() != null && !request.reason().isBlank() ? request.reason().trim() : "Abuse report",
+                request.details() != null ? request.details().trim() : ""
         );
     }
 
     @PostMapping("/matchmaking/block")
-    public Map<String, String> block(@RequestBody Map<String, String> body) {
+    public Map<String, String> block(@Valid @RequestBody ModerationActionRequest request) {
         return service.reportOrBlock(
-                body.getOrDefault("sessionId", "unknown"),
+                request.sessionId().trim(),
                 "BLOCKED",
-                body.getOrDefault("reason", "Blocked peer"),
-                body.getOrDefault("details", "")
+                request.reason() != null && !request.reason().isBlank() ? request.reason().trim() : "Blocked peer",
+                request.details() != null ? request.details().trim() : ""
         );
     }
 }

@@ -12,6 +12,11 @@ import com.crickbro.service.MatchService;
 import com.crickbro.service.ResourceNotFoundException;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import jakarta.validation.constraints.Size;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -23,6 +28,10 @@ import java.util.UUID;
 
 @Service
 public class AiCompanionService {
+
+    private static final Logger log = LoggerFactory.getLogger(AiCompanionService.class);
+    public static final int DEFAULT_PAGE_SIZE = 20;
+    public static final int MAX_PAGE_SIZE = 100;
 
     private static final TypeReference<List<String>> LIST_STRING = new TypeReference<>() {
     };
@@ -60,11 +69,17 @@ public class AiCompanionService {
 
     @Transactional(readOnly = true)
     public List<AiConversationSummaryDto> listConversations() {
-        return conversationRepo.findAllByOrderByUpdatedAtDesc().stream()
+        return listConversations(0, MAX_PAGE_SIZE).getContent();
+    }
+
+    @Transactional(readOnly = true)
+    public Page<AiConversationSummaryDto> listConversations(int page, int size) {
+        int safePage = Math.max(0, page);
+        int safeSize = Math.min(Math.max(1, size), MAX_PAGE_SIZE);
+        return conversationRepo.findAllByOrderByUpdatedAtDesc(PageRequest.of(safePage, safeSize))
                 .map(c -> new AiConversationSummaryDto(
                         c.getId(), c.getTitle(), c.getMatchId(), c.getMatchSource(),
-                        c.getPlayerContext(), c.getUpdatedAt()))
-                .toList();
+                        c.getPlayerContext(), c.getUpdatedAt()));
     }
 
     @Transactional
@@ -121,7 +136,7 @@ public class AiCompanionService {
         AiMessageEntity assistantMsg = new AiMessageEntity(
                 UUID.randomUUID(), conv.getId(), "ASSISTANT",
                 grounded.headline(), grounded.answer(), grounded.keyFactor(),
-                writeBullets(grounded.bullets()), "GROUNDED_ENGINE", Instant.now());
+                writeBullets(grounded.bullets()), grounded.responseMode(), Instant.now());
         messageRepo.save(assistantMsg);
 
         return new AiChatResponseDto(
@@ -131,7 +146,7 @@ public class AiCompanionService {
                 grounded.answer(),
                 grounded.keyFactor(),
                 grounded.bullets(),
-                "GROUNDED_ENGINE",
+                grounded.responseMode(),
                 HONESTY_NOTE,
                 assistantMsg.getCreatedAt()
         );
@@ -194,10 +209,18 @@ public class AiCompanionService {
                                 + " (" + intel.keyOver().projectedBowler() + ", ~"
                                 + intel.keyOver().expectedRuns() + " exp runs)";
                     }
-                    return new GroundedAnswer(headline, answer.toString().trim(), keyFactor, bullets);
+                    return new GroundedAnswer(headline, answer.toString().trim(), keyFactor, bullets, "GROUNDED_ENGINE");
                 }
-            } catch (Exception ignored) {
-                // Fall through to player matchup / general cricket engine explanation
+            } catch (Exception ex) {
+                log.warn("AI companion match telemetry lookup failed for matchId={} source={}: {}", matchId, source, ex.getMessage());
+                bullets.add("Match telemetry lookup unavailable for context " + matchId);
+                return new GroundedAnswer(
+                        "Match telemetry context unavailable",
+                        "Live or local match telemetry for context '" + matchId + "' is currently unavailable. Verify the match ID and source before retrying.",
+                        "Fallback diagnostic · Requested match telemetry unavailable.",
+                        bullets,
+                        "GROUNDED_DEGRADED"
+                );
             }
         }
 
@@ -209,8 +232,10 @@ public class AiCompanionService {
                 bullets.add("Dismissals: " + h2h.dismissals() + " · SR " + h2h.strikeRate());
                 bullets.add("Dot ball %: " + h2h.dotBallPercentage() + "%");
                 keyFactor = h2h.coverage().appliedFiltersDescription();
-                return new GroundedAnswer(headline, h2h.statusMessage(), keyFactor, bullets);
-            } catch (Exception ignored) {
+                return new GroundedAnswer(headline, h2h.statusMessage(), keyFactor, bullets, "GROUNDED_ENGINE");
+            } catch (Exception ex) {
+                log.warn("AI companion matchup lookup failed for batter={} bowler={}: {}", req.playerName(), req.bowlerName(), ex.getMessage());
+                bullets.add("Matchup lookup unavailable for " + req.playerName() + " vs " + req.bowlerName());
             }
         }
 
@@ -233,7 +258,7 @@ public class AiCompanionService {
             keyFactor = "Select a match context above for live delivery telemetry.";
         }
 
-        return new GroundedAnswer(headline, answer.toString(), keyFactor, bullets);
+        return new GroundedAnswer(headline, answer.toString(), keyFactor, bullets, "GROUNDED_ENGINE");
     }
 
     private static String summarizeTitle(String prompt) {
@@ -258,10 +283,15 @@ public class AiCompanionService {
         }
     }
 
-    private record GroundedAnswer(String headline, String answer, String keyFactor, List<String> bullets) {
+    private record GroundedAnswer(String headline, String answer, String keyFactor, List<String> bullets, String responseMode) {
     }
 
-    public record CreateConversationRequest(String title, String matchId, String matchSource, String playerContext) {
+    public record CreateConversationRequest(
+            @Size(max = 160) String title,
+            @Size(max = 120) String matchId,
+            @Size(max = 32) String matchSource,
+            @Size(max = 120) String playerContext
+    ) {
     }
 
     public record AiChatRequest(

@@ -6,17 +6,22 @@ import com.crickbro.cricketdata.NormalizedMatchModels.NormalizedMatchSummary;
 import com.crickbro.domain.MatchOutcomeType;
 import com.crickbro.historical.PlayerDirectoryService;
 import com.crickbro.historical.PlayerDirectoryService.PlayerCandidate;
+import com.crickbro.historical.PlayerDirectoryService.ResolutionResult;
 import com.crickbro.persistence.BallEventEntity;
 import com.crickbro.persistence.BallEventRepository;
 import com.crickbro.persistence.MatchEntity;
 import com.crickbro.persistence.MatchRepository;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import jakarta.validation.constraints.Email;
+import jakarta.validation.constraints.Size;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -83,7 +88,11 @@ public class DiscoveryService {
             }
         }
 
-        for (MatchEntity m : matchRepository.findAllByOrderByCreatedAtDesc()) {
+        List<MatchEntity> localMatches = lower.isEmpty()
+                ? matchRepository.findAllByOrderByCreatedAtDesc(PageRequest.of(0, 15)).getContent()
+                : matchRepository.searchMatchesByKeyword(lower, PageRequest.of(0, 15));
+
+        for (MatchEntity m : localMatches) {
             if (lower.isEmpty() || m.getTeamA().toLowerCase(Locale.ROOT).contains(lower)) teamSet.add(m.getTeamA());
             if (lower.isEmpty() || m.getTeamB().toLowerCase(Locale.ROOT).contains(lower)) teamSet.add(m.getTeamB());
             String title = m.getTeamA() + " vs " + m.getTeamB();
@@ -113,8 +122,40 @@ public class DiscoveryService {
     public PlayerProfileDto getPlayerProfile(String name) {
         String clean = name != null ? name.trim() : "";
         String lower = clean.toLowerCase(Locale.ROOT);
+        if (clean.isEmpty()) {
+            return new PlayerProfileDto(
+                    "", "No archived innings recorded yet", false,
+                    0, 0, 0, 0.0, 0.0, 0, 0, 0, 0, 0.0, List.of(), "NO_ARCHIVE_DATA"
+            );
+        }
 
-        List<MatchEntity> canonical = matchRepository.findByCanonicalArchiveTrueOrderByMatchDateDescCreatedAtDesc();
+        ResolutionResult resolution = playerDirectoryService.resolvePlayer(clean);
+        Set<UUID> resolvedPlayerIds = new LinkedHashSet<>();
+        Set<String> exactLowerNames = new LinkedHashSet<>();
+        exactLowerNames.add(lower);
+
+        if (resolution.resolved() != null) {
+            PlayerCandidate resolved = resolution.resolved();
+            resolvedPlayerIds.add(resolved.playerId());
+            if (resolved.canonicalName() != null && !resolved.canonicalName().isBlank()) {
+                exactLowerNames.add(resolved.canonicalName().trim().toLowerCase(Locale.ROOT));
+            }
+            if (resolved.displayName() != null && !resolved.displayName().isBlank()) {
+                exactLowerNames.add(resolved.displayName().trim().toLowerCase(Locale.ROOT));
+            }
+        }
+        for (String matched : resolution.matchedNames()) {
+            if (matched != null && !matched.isBlank()) {
+                exactLowerNames.add(matched.trim().toLowerCase(Locale.ROOT));
+            }
+        }
+
+        boolean allowSubstring = resolvedPlayerIds.isEmpty();
+        String substringTerm = allowSubstring ? lower : "";
+        List<BallEventEntity> matchingDeliveries = resolvedPlayerIds.isEmpty()
+                ? ballEventRepository.findCanonicalDeliveriesForPlayerNames(exactLowerNames, substringTerm)
+                : ballEventRepository.findCanonicalDeliveriesForPlayer(resolvedPlayerIds, exactLowerNames, substringTerm);
+
         Set<UUID> matchIds = new LinkedHashSet<>();
         int runs = 0;
         int balls = 0;
@@ -126,10 +167,16 @@ public class DiscoveryService {
         int runsConceded = 0;
         Map<UUID, Integer> runsPerMatch = new LinkedHashMap<>();
 
-        for (BallEventEntity b : ballEventRepository.findAllByOrderByMatchIdAscInningsNumberAscEventSequenceAsc()) {
-            boolean isBat = b.getBatter() != null && b.getBatter().toLowerCase(Locale.ROOT).contains(lower);
-            boolean isBowl = b.getBowler() != null && b.getBowler().toLowerCase(Locale.ROOT).contains(lower);
-            if (!isBat && !isBowl) continue;
+        for (BallEventEntity b : matchingDeliveries) {
+            boolean isBat = (b.getBatterPlayerId() != null && resolvedPlayerIds.contains(b.getBatterPlayerId()))
+                    || matchesPlayerName(b.getBatter(), exactLowerNames, lower, allowSubstring);
+            boolean isBowl = (b.getBowlerPlayerId() != null && resolvedPlayerIds.contains(b.getBowlerPlayerId()))
+                    || matchesPlayerName(b.getBowler(), exactLowerNames, lower, allowSubstring);
+            boolean isDismissed = b.isWicket() && (
+                    (b.getDismissedPlayerId() != null && resolvedPlayerIds.contains(b.getDismissedPlayerId()))
+                            || matchesPlayerName(b.getDismissedBatter(), exactLowerNames, lower, allowSubstring)
+            );
+            if (!isBat && !isBowl && !isDismissed) continue;
 
             matchIds.add(b.getMatchId());
             if (isBat) {
@@ -141,7 +188,7 @@ public class DiscoveryService {
                 if (b.getBatterRuns() == 6) sixes++;
                 runsPerMatch.merge(b.getMatchId(), b.getBatterRuns(), Integer::sum);
             }
-            if (b.isWicket() && b.getDismissedBatter() != null && b.getDismissedBatter().toLowerCase(Locale.ROOT).contains(lower)) {
+            if (isDismissed) {
                 outs++;
             }
             if (isBowl) {
@@ -160,14 +207,20 @@ public class DiscoveryService {
         int highest = runsPerMatch.values().stream().mapToInt(Integer::intValue).max().orElse(0);
 
         List<PlayerInningsScoreDto> recentScores = new ArrayList<>();
-        for (MatchEntity m : canonical) {
-            if (runsPerMatch.containsKey(m.getId())) {
-                recentScores.add(new PlayerInningsScoreDto(
-                        runsPerMatch.get(m.getId()),
-                        m.getTeamA() + " vs " + m.getTeamB(),
-                        m.getFormat().name()
-                ));
-                if (recentScores.size() >= 5) break;
+        if (!runsPerMatch.isEmpty()) {
+            List<MatchEntity> battedMatches = new ArrayList<>(matchRepository.findAllById(runsPerMatch.keySet()));
+            battedMatches.sort(Comparator
+                    .comparing(MatchEntity::getMatchDate, Comparator.nullsLast(Comparator.reverseOrder()))
+                    .thenComparing(MatchEntity::getCreatedAt, Comparator.reverseOrder()));
+            for (MatchEntity m : battedMatches) {
+                if (runsPerMatch.containsKey(m.getId())) {
+                    recentScores.add(new PlayerInningsScoreDto(
+                            runsPerMatch.get(m.getId()),
+                            m.getTeamA() + " vs " + m.getTeamB(),
+                            m.getFormat().name()
+                    ));
+                    if (recentScores.size() >= 5) break;
+                }
             }
         }
 
@@ -191,6 +244,22 @@ public class DiscoveryService {
         );
     }
 
+    private static boolean matchesPlayerName(
+            String candidate,
+            Set<String> exactLowerNames,
+            String cleanLower,
+            boolean allowSubstring
+    ) {
+        if (candidate == null || candidate.isBlank()) {
+            return false;
+        }
+        String norm = candidate.trim().toLowerCase(Locale.ROOT);
+        if (exactLowerNames.contains(norm)) {
+            return true;
+        }
+        return allowSubstring && !cleanLower.isEmpty() && norm.contains(cleanLower);
+    }
+
     @Transactional(readOnly = true)
     public TeamProfileDto getTeamProfile(String teamName) {
         String clean = teamName != null ? teamName.trim() : "";
@@ -201,28 +270,30 @@ public class DiscoveryService {
         List<String> form = new ArrayList<>();
         List<SearchMatchHit> fixtures = new ArrayList<>();
 
-        for (MatchEntity m : matchRepository.findAllByOrderByCreatedAtDesc()) {
-            boolean matchesTeam = m.getTeamA().toLowerCase(Locale.ROOT).contains(lower)
-                    || m.getTeamB().toLowerCase(Locale.ROOT).contains(lower);
-            if (!matchesTeam) continue;
-            fixtures.add(new SearchMatchHit(
-                    m.getId().toString(),
-                    "LOCAL",
-                    m.getTeamA() + " vs " + m.getTeamB(),
-                    m.getFormat().name(),
-                    m.getResultSummary() != null ? m.getResultSummary() : m.getOutcomeType().name()
-            ));
-            if (m.getOutcomeType() == MatchOutcomeType.WIN && m.getWinnerTeam() != null) {
-                if (m.getWinnerTeam().toLowerCase(Locale.ROOT).contains(lower)) {
-                    wins++;
-                    if (form.size() < 5) form.add("W");
-                } else {
-                    losses++;
-                    if (form.size() < 5) form.add("L");
+        if (!lower.isEmpty()) {
+            for (MatchEntity m : matchRepository.findByTeamKeywordOrderByCreatedAtDesc(lower, PageRequest.of(0, 50))) {
+                boolean matchesTeam = m.getTeamA().toLowerCase(Locale.ROOT).contains(lower)
+                        || m.getTeamB().toLowerCase(Locale.ROOT).contains(lower);
+                if (!matchesTeam) continue;
+                fixtures.add(new SearchMatchHit(
+                        m.getId().toString(),
+                        "LOCAL",
+                        m.getTeamA() + " vs " + m.getTeamB(),
+                        m.getFormat().name(),
+                        m.getResultSummary() != null ? m.getResultSummary() : m.getOutcomeType().name()
+                ));
+                if (m.getOutcomeType() == MatchOutcomeType.WIN && m.getWinnerTeam() != null) {
+                    if (m.getWinnerTeam().toLowerCase(Locale.ROOT).contains(lower)) {
+                        wins++;
+                        if (form.size() < 5) form.add("W");
+                    } else {
+                        losses++;
+                        if (form.size() < 5) form.add("L");
+                    }
+                } else if (m.getOutcomeType() == MatchOutcomeType.DRAW || m.getOutcomeType() == MatchOutcomeType.TIE || m.getOutcomeType() == MatchOutcomeType.NO_RESULT) {
+                    noResult++;
+                    if (form.size() < 5) form.add("N");
                 }
-            } else if (m.getOutcomeType() == MatchOutcomeType.DRAW || m.getOutcomeType() == MatchOutcomeType.TIE || m.getOutcomeType() == MatchOutcomeType.NO_RESULT) {
-                noResult++;
-                if (form.size() < 5) form.add("N");
             }
         }
 
@@ -415,13 +486,13 @@ public class DiscoveryService {
     }
 
     public record UserPreferenceDto(
-            String clientId,
-            String displayName,
-            String email,
+            @Size(max = 80) String clientId,
+            @Size(max = 120) String displayName,
+            @Email @Size(max = 160) String email,
             List<String> favoriteTeams,
             List<String> favoritePlayers,
             boolean notificationsEnabled,
-            String streamingQuality,
+            @Size(max = 32) String streamingQuality,
             boolean dataSaver
     ) {
     }

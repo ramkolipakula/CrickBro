@@ -1,7 +1,16 @@
 package com.crickbro.social;
 
 import com.crickbro.service.ResourceNotFoundException;
+import com.crickbro.streaming.FanConnectReportEntity;
+import com.crickbro.streaming.FanConnectReportRepository;
 import jakarta.annotation.PostConstruct;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Size;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -17,24 +26,34 @@ import java.util.stream.Collectors;
 @Service
 public class ReelsService {
 
+    public static final int DEFAULT_PAGE_SIZE = 20;
+    public static final int MAX_PAGE_SIZE = 100;
+
     private final ReelRepository reelRepository;
     private final ReelCommentRepository commentRepository;
     private final ReelUserStateRepository userStateRepository;
+    private final FanConnectReportRepository reportRepository;
+    private final boolean seedDemoData;
 
+    @Autowired
     public ReelsService(
             ReelRepository reelRepository,
             ReelCommentRepository commentRepository,
-            ReelUserStateRepository userStateRepository
+            ReelUserStateRepository userStateRepository,
+            FanConnectReportRepository reportRepository,
+            @Value("${crickbro.seed.demo-data:false}") boolean seedDemoData
     ) {
         this.reelRepository = reelRepository;
         this.commentRepository = commentRepository;
         this.userStateRepository = userStateRepository;
+        this.reportRepository = reportRepository;
+        this.seedDemoData = seedDemoData;
     }
 
     @PostConstruct
     @Transactional
     public void seedInitialReelsIfEmpty() {
-        if (reelRepository.count() > 0) {
+        if (!seedDemoData || reelRepository.count() > 0) {
             return;
         }
         Instant now = Instant.now();
@@ -125,30 +144,33 @@ public class ReelsService {
 
     @Transactional(readOnly = true)
     public List<ReelDto> listReels(String tab, String category, String query, String clientId) {
+        return listReels(tab, category, query, clientId, 0, MAX_PAGE_SIZE).getContent();
+    }
+
+    @Transactional(readOnly = true)
+    public Page<ReelDto> listReels(String tab, String category, String query, String clientId, int page, int size) {
         String effectiveClient = normalizeClient(clientId);
         Map<UUID, ReelUserStateEntity> states = userStateRepository.findByClientId(effectiveClient)
                 .stream()
                 .collect(Collectors.toMap(ReelUserStateEntity::getReelId, s -> s, (a, b) -> a));
 
-        List<ReelEntity> all = reelRepository.findAllByOrderByCreatedAtDesc();
         String normCat = category != null ? category.trim().toUpperCase(Locale.ROOT) : "";
+        if ("ALL".equals(normCat)) {
+            normCat = "";
+        }
         String normQuery = query != null ? query.trim().toLowerCase(Locale.ROOT) : "";
         String normTab = tab != null ? tab.trim().toLowerCase(Locale.ROOT) : "for_you";
+        boolean followingOnly = "following".equals(normTab);
+        Sort sort = "trending".equals(normTab)
+                ? Sort.by(Sort.Order.desc("likesCount"), Sort.Order.desc("createdAt"))
+                : Sort.by(Sort.Order.desc("createdAt"));
 
-        var stream = all.stream()
-                .filter(r -> !"following".equals(normTab) || r.isFollowingCreator())
-                .filter(r -> normCat.isEmpty() || "ALL".equals(normCat) || r.getCategory().equalsIgnoreCase(normCat))
-                .filter(r -> normQuery.isEmpty()
-                        || r.getTitle().toLowerCase(Locale.ROOT).contains(normQuery)
-                        || r.getCaption().toLowerCase(Locale.ROOT).contains(normQuery)
-                        || r.getCreatorName().toLowerCase(Locale.ROOT).contains(normQuery)
-                        || r.getMatchTag().toLowerCase(Locale.ROOT).contains(normQuery));
+        int safePage = Math.max(0, page);
+        int safeSize = Math.min(Math.max(1, size), MAX_PAGE_SIZE);
 
-        if ("trending".equals(normTab)) {
-            stream = stream.sorted(Comparator.comparingInt(ReelEntity::getLikesCount).reversed());
-        }
-
-        return stream.map(r -> toDto(r, states.get(r.getId()))).toList();
+        return reelRepository
+                .findFilteredReels(followingOnly, normCat, normQuery, PageRequest.of(safePage, safeSize, sort))
+                .map(r -> toDto(r, states.get(r.getId())));
     }
 
     @Transactional
@@ -219,10 +241,27 @@ public class ReelsService {
 
     @Transactional(readOnly = true)
     public List<ReelCommentDto> listComments(UUID reelId) {
+        return listComments(reelId, 0, MAX_PAGE_SIZE).getContent();
+    }
+
+    @Transactional(readOnly = true)
+    public Page<ReelCommentDto> listComments(UUID reelId, int page, int size) {
         findReel(reelId);
-        return commentRepository.findByReelIdOrderByCreatedAtDesc(reelId).stream()
-                .map(c -> new ReelCommentDto(c.getId(), c.getReelId(), c.getAuthorName(), c.getBody(), c.getCreatedAt()))
-                .toList();
+        int safePage = Math.max(0, page);
+        int safeSize = Math.min(Math.max(1, size), MAX_PAGE_SIZE);
+        return commentRepository
+                .findByReelIdOrderByCreatedAtDesc(reelId, PageRequest.of(safePage, safeSize))
+                .map(c -> new ReelCommentDto(c.getId(), c.getReelId(), c.getAuthorName(), c.getBody(), c.getCreatedAt()));
+    }
+
+    @Transactional
+    public Map<String, String> reportReel(UUID reelId, ReportReelRequest request) {
+        findReel(reelId);
+        String reason = request.reason().trim();
+        String details = request.details() != null ? request.details().trim() : "";
+        reportRepository.save(new FanConnectReportEntity(
+                UUID.randomUUID(), "reel:" + reelId, "REEL_REPORT", reason, details, null, Instant.now()));
+        return Map.of("status", "REPORTED");
     }
 
     @Transactional
@@ -385,6 +424,12 @@ public class ReelsService {
     public record CreateCommentRequest(
             String authorName,
             @jakarta.validation.constraints.NotBlank String body
+    ) {
+    }
+
+    public record ReportReelRequest(
+            @NotBlank @Size(max = 120) String reason,
+            @Size(max = 1000) String details
     ) {
     }
 }

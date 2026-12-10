@@ -4,6 +4,9 @@ import com.crickbro.cricketdata.CricketDataCacheService;
 import com.crickbro.cricketdata.NormalizedMatchModels.LiveDashboardResponse;
 import com.crickbro.cricketdata.NormalizedMatchModels.NormalizedMatchSummary;
 import com.crickbro.service.ResourceNotFoundException;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Pattern;
+import jakarta.validation.constraints.Size;
 import org.springframework.stereotype.Service;
 
 import java.time.Instant;
@@ -200,12 +203,19 @@ public class StreamingMatchmakingService {
     }
 
     public record JoinMatchmakingRequest(
-            String clientId,
-            String favoriteTeam,
-            String favoriteFormat,
-            String matchId,
-            String topic,
-            String mode
+            @Size(max = 80) String clientId,
+            @Size(max = 80) String favoriteTeam,
+            @Size(max = 32) String favoriteFormat,
+            @Size(max = 120) String matchId,
+            @Size(max = 160) String topic,
+            @Pattern(regexp = "(?i)^(TEXT|VIDEO|AUDIO)$", message = "mode must be TEXT, VIDEO, or AUDIO") String mode
+    ) {
+    }
+
+    public record ModerationActionRequest(
+            @NotBlank @Size(max = 120) String sessionId,
+            @Size(max = 120) String reason,
+            @Size(max = 1000) String details
     ) {
     }
 

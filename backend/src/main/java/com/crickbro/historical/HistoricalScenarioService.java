@@ -16,9 +16,12 @@ import com.crickbro.intelligence.IntelligenceModels.ConfidenceLevel;
 import com.crickbro.intelligence.IntelligenceModels.MatchSituation;
 import com.crickbro.persistence.BallEventEntity;
 import com.crickbro.persistence.BallEventRepository;
+import com.crickbro.persistence.InningsEntity;
+import com.crickbro.persistence.InningsRepository;
 import com.crickbro.persistence.MatchEntity;
 import com.crickbro.persistence.MatchRepository;
 import com.crickbro.service.MatchService;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -37,8 +40,10 @@ import java.util.stream.Collectors;
 public class HistoricalScenarioService {
 
     private static final double MIN_SIMILARITY_THRESHOLD = 35.0;
+    private static final int MAX_CANDIDATE_MATCHES = 200;
 
     private final MatchRepository matchRepository;
+    private final InningsRepository inningsRepository;
     private final BallEventRepository ballEventRepository;
     private final MatchEngine matchEngine;
     private final MatchService matchService;
@@ -47,6 +52,7 @@ public class HistoricalScenarioService {
 
     public HistoricalScenarioService(
             MatchRepository matchRepository,
+            InningsRepository inningsRepository,
             BallEventRepository ballEventRepository,
             MatchEngine matchEngine,
             MatchService matchService,
@@ -54,6 +60,7 @@ public class HistoricalScenarioService {
             BowlingQuotaCalculator quotaCalculator
     ) {
         this.matchRepository = matchRepository;
+        this.inningsRepository = inningsRepository;
         this.ballEventRepository = ballEventRepository;
         this.matchEngine = matchEngine;
         this.matchService = matchService;
@@ -100,32 +107,45 @@ public class HistoricalScenarioService {
         MatchFormat queryFormat = query.format() != null ? query.format() : MatchFormat.T20;
         int limit = query.limit() != null ? query.limit() : 5;
 
-        List<MatchEntity> allMatches = matchRepository.findByCanonicalArchiveTrueOrderByMatchDateDescCreatedAtDesc();
-        Map<UUID, List<BallEvent>> eventsByMatch = ballEventRepository
-                .findAllByOrderByMatchIdAscInningsNumberAscEventSequenceAsc()
-                .stream()
-                .map(BallEventEntity::toDomain)
-                .collect(Collectors.groupingBy(BallEvent::matchId));
+        List<MatchEntity> rawMatches = queryFormat == MatchFormat.OTHER
+                ? matchRepository.findByCanonicalArchiveTrueOrderByMatchDateDescCreatedAtDesc(
+                        PageRequest.of(0, MAX_CANDIDATE_MATCHES)).getContent()
+                : matchRepository.findByCanonicalArchiveTrueAndFormatOrderByMatchDateDescCreatedAtDesc(
+                        queryFormat, PageRequest.of(0, MAX_CANDIDATE_MATCHES)).getContent();
+
+        List<MatchEntity> candidateMatches = rawMatches.stream()
+                .filter(m -> query.excludeMatchId() == null || !query.excludeMatchId().equals(m.getId().toString()))
+                .toList();
+
+        Map<UUID, List<BallEvent>> eventsByMatch = Map.of();
+        Map<UUID, List<InningsEntity>> inningsByMatch = Map.of();
+        if (!candidateMatches.isEmpty()) {
+            List<UUID> matchIds = candidateMatches.stream().map(MatchEntity::getId).toList();
+            eventsByMatch = ballEventRepository
+                    .findByMatchIdInOrderByMatchIdAscInningsNumberAscEventSequenceAsc(matchIds)
+                    .stream()
+                    .map(BallEventEntity::toDomain)
+                    .collect(Collectors.groupingBy(BallEvent::matchId));
+            inningsByMatch = inningsRepository
+                    .findByMatchIdInOrderByMatchIdAscInningsNumberAsc(matchIds)
+                    .stream()
+                    .collect(Collectors.groupingBy(InningsEntity::getMatchId));
+        }
 
         List<HistoricalScenarioMatch> bestPerMatch = new ArrayList<>();
         int archivedWithEvents = 0;
         int evaluatedSnapshots = 0;
 
-        for (MatchEntity match : allMatches) {
-            if (query.excludeMatchId() != null && query.excludeMatchId().equals(match.getId().toString())) {
-                continue;
-            }
+        for (MatchEntity match : candidateMatches) {
             List<BallEvent> events = eventsByMatch.getOrDefault(match.getId(), List.of());
             if (events.isEmpty()) {
                 continue;
             }
             MatchFormat matchFormat = match.getFormat();
-            if (queryFormat != MatchFormat.OTHER && matchFormat != queryFormat) {
-                continue;
-            }
 
             archivedWithEvents++;
-            MatchState finalState = matchService.reconstructState(match);
+            List<InningsEntity> inningsMeta = inningsByMatch.getOrDefault(match.getId(), List.of());
+            MatchState finalState = matchService.reconstructStateFromData(match, inningsMeta, events);
             MatchState initial = matchFormat == MatchFormat.TEST
                     ? MatchState.initialTest(match.getId(), match.getTeamA(), match.getTeamB(), match.getBattingFirstTeam(), match.getDaysScheduled())
                     : MatchState.initialLimitedOvers(match.getId(), match.getTeamA(), match.getTeamB(), match.getBattingFirstTeam(),
@@ -136,10 +156,21 @@ public class HistoricalScenarioService {
             MatchState working = initial;
             for (BallEvent ev : events) {
                 if (ev.inningsNumber() <= working.maxInningsCount() && working.status() != MatchStatus.COMPLETED) {
-                    if (ev.inningsNumber() > working.currentInningsNumber()
-                            && working.format() == MatchFormat.TEST
-                            && working.currentInnings().status() != com.crickbro.domain.InningsStatus.COMPLETED) {
-                        working = matchEngine.declareInnings(working, false);
+                    if (ev.inningsNumber() > working.currentInningsNumber()) {
+                        if (working.format() == MatchFormat.TEST
+                                && working.currentInnings().status() != com.crickbro.domain.InningsStatus.COMPLETED) {
+                            working = matchEngine.declareInnings(working, false);
+                        } else if (working.format() != MatchFormat.TEST
+                                && ev.inningsNumber() == 2
+                                && working.currentInningsNumber() == 1) {
+                            Integer metaTarget = inningsMeta.stream()
+                                    .filter(im -> im.getInningsNumber() == 2)
+                                    .map(InningsEntity::getTargetRuns)
+                                    .filter(java.util.Objects::nonNull)
+                                    .findFirst()
+                                    .orElse(null);
+                            working = matchEngine.concludeLimitedOversInnings(working, metaTarget);
+                        }
                     }
                     working = matchEngine.apply(working, ev);
                 }

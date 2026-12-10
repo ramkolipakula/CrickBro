@@ -6,6 +6,7 @@ import com.crickbro.discovery.DiscoveryService.SearchResponseDto;
 import com.crickbro.discovery.DiscoveryService.TeamProfileDto;
 import com.crickbro.discovery.DiscoveryService.UserPreferenceDto;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.validation.Valid;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PutMapping;
@@ -53,7 +54,7 @@ public class DiscoveryController {
     }
 
     @PutMapping("/preferences")
-    public UserPreferenceDto savePreferences(@RequestBody UserPreferenceDto request) {
+    public UserPreferenceDto savePreferences(@Valid @RequestBody UserPreferenceDto request) {
         return service.savePreferences(request);
     }
 }
