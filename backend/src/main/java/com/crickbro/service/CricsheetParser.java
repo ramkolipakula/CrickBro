@@ -110,8 +110,10 @@ public class CricsheetParser {
         }
 
         List<JsonNode> regulationInnings = new ArrayList<>();
+        List<JsonNode> superOverInnings = new ArrayList<>();
         for (JsonNode inn : inningsArray) {
             if (inn.path("super_over").asBoolean(false)) {
+                superOverInnings.add(inn);
                 continue;
             }
             regulationInnings.add(inn);
@@ -288,7 +290,9 @@ public class CricsheetParser {
                 registryPeople,
                 List.copyOf(inningsMetadata),
                 computeSha256(jsonContent),
-                List.copyOf(events)
+                List.copyOf(events),
+                parseSuperOverMetadata(superOverInnings, teamA, teamB),
+                parseSuperOverEvents(superOverInnings, matchId, baseTimestamp)
         );
     }
 
@@ -504,8 +508,21 @@ public class CricsheetParser {
             boolean declared,
             boolean forfeited,
             boolean followOn,
-            Integer targetRuns
+            Integer targetRuns,
+            boolean isSuperOver,
+            int superOverRound
     ) {
+        public ParsedInningsMeta(
+                int inningsNumber,
+                String battingTeam,
+                String bowlingTeam,
+                boolean declared,
+                boolean forfeited,
+                boolean followOn,
+                Integer targetRuns
+        ) {
+            this(inningsNumber, battingTeam, bowlingTeam, declared, forfeited, followOn, targetRuns, false, 0);
+        }
     }
 
     public record ParsedCricsheetMatch(
@@ -527,7 +544,103 @@ public class CricsheetParser {
             Map<String, String> registryPeople,
             List<ParsedInningsMeta> inningsMetadata,
             String payloadSha256,
-            List<BallEvent> events
+            List<BallEvent> events,
+            List<ParsedInningsMeta> superOverInningsMetadata,
+            List<BallEvent> superOverEvents
     ) {
+        public ParsedCricsheetMatch(
+                String teamA,
+                String teamB,
+                String battingFirstTeam,
+                String venue,
+                LocalDate matchDate,
+                Integer oversPerInnings,
+                MatchFormat format,
+                String competition,
+                String season,
+                String matchNumber,
+                Integer daysScheduled,
+                MatchOutcomeType outcomeType,
+                String winnerTeam,
+                String resultSummary,
+                Map<String, List<String>> playersByTeam,
+                Map<String, String> registryPeople,
+                List<ParsedInningsMeta> inningsMetadata,
+                String payloadSha256,
+                List<BallEvent> events
+        ) {
+            this(teamA, teamB, battingFirstTeam, venue, matchDate, oversPerInnings, format, competition, season,
+                    matchNumber, daysScheduled, outcomeType, winnerTeam, resultSummary, playersByTeam,
+                    registryPeople, inningsMetadata, payloadSha256, events, List.of(), List.of());
+        }
+    }
+
+    private List<ParsedInningsMeta> parseSuperOverMetadata(List<JsonNode> superOverInnings, String teamA, String teamB) {
+        List<ParsedInningsMeta> meta = new ArrayList<>();
+        for (int idx = 0; idx < superOverInnings.size(); idx++) {
+            JsonNode innNode = superOverInnings.get(idx);
+            int round = (idx / 2) + 1;
+            int inningsNum = (idx % 2) + 1;
+            String batTeam = innNode.path("team").asText().trim();
+            String bowlTeam = batTeam.equals(teamA) ? teamB : teamA;
+            Integer target = innNode.path("target").hasNonNull("runs")
+                    ? innNode.path("target").path("runs").asInt()
+                    : null;
+            meta.add(new ParsedInningsMeta(inningsNum, batTeam, bowlTeam, false, false, false, target, true, round));
+        }
+        return meta;
+    }
+
+    private List<BallEvent> parseSuperOverEvents(List<JsonNode> superOverInnings, UUID matchId, Instant baseTimestamp) {
+        List<BallEvent> soEvents = new ArrayList<>();
+        int globalOrder = 0;
+        for (int idx = 0; idx < superOverInnings.size(); idx++) {
+            JsonNode innNode = superOverInnings.get(idx);
+            int inningsNum = (idx % 2) + 1;
+            int seq = 0;
+            JsonNode oversNode = innNode.path("overs");
+            if (!oversNode.isArray()) {
+                continue;
+            }
+            for (JsonNode overNode : oversNode) {
+                int overNum = overNode.path("over").asInt(0);
+                JsonNode deliveries = overNode.path("deliveries");
+                if (!deliveries.isArray()) {
+                    continue;
+                }
+                for (int ballIdx = 0; ballIdx < deliveries.size(); ballIdx++) {
+                    JsonNode d = deliveries.get(ballIdx);
+                    seq++;
+                    globalOrder++;
+                    JsonNode runsNode = d.path("runs");
+                    int batterRuns = runsNode.path("batter").asInt(0);
+                    int extras = runsNode.path("extras").asInt(0);
+                    int totalRuns = runsNode.path("total").asInt(batterRuns + extras);
+                    soEvents.add(new BallEvent(
+                            UUID.randomUUID(),
+                            "so-" + matchId + "-" + idx + "-" + seq,
+                            matchId,
+                            inningsNum,
+                            seq,
+                            overNum,
+                            ballIdx + 1,
+                            d.path("batter").asText("Unknown"),
+                            d.path("non_striker").asText("Unknown"),
+                            d.path("bowler").asText("Unknown"),
+                            batterRuns,
+                            extras,
+                            ExtraType.NONE,
+                            totalRuns,
+                            true,
+                            d.path("wickets").isArray() && !d.path("wickets").isEmpty(),
+                            null,
+                            null,
+                            null,
+                            baseTimestamp.plusSeconds(globalOrder)
+                    ));
+                }
+            }
+        }
+        return soEvents;
     }
 }

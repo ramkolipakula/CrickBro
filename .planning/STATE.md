@@ -15,13 +15,13 @@ progress:
 See: .planning/PROJECT.md (updated 2026-12-10)
 
 **Core value:** Every cricket match score, analytical statistic, tactical insight, and prediction surfaced to users must be backed by verified domain rules, honest error states, strict user-level security boundaries, and reproducible empirical data.
-**Current focus:** Stage 1.5 Complete (`05-01` Exit Gate passed)
+**Current focus:** Stage 2 Phase 6 Complete (`06-01`, `06-02` verified); ready for Phase 7
 
 ## Current Position
 
-Phase: 5 of 5 (Cross-Stack Testing & Stage 1.5 Exit Gate)
-Plan: 0 of 1 in current phase
-Status: Phase 4 complete (25/25 Flutter tests passing); executing Phase 5 (`05-01`)
+Phase: 6 of 9 (Canonical Cricket Data Expansion)
+Plan: 2 of 2 in current phase
+Status: Phase 6 complete (V6 migrated, 12/12 targeted tests passing)
 Last activity: 2026-12-10 — Initialized Stage 1.5 GSD docs, requirements, roadmap, and phase plans from verified source inspection
 
 Progress: [░░░░░░░░░░] 0%

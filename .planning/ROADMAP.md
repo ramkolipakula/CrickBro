@@ -86,6 +86,68 @@ Plans:
 Plans:
 - [x] 05-01: Add JaCoCo + Flutter coverage instrumentation, cross-stack API/OpenAPI contract parity verification, CI workflow, and Stage 1.5 sign-off checklist.
 
+---
+
+# Roadmap: CrickBro Stage 2 — Canonical Data Expansion & Python ML Integration
+
+## Overview
+
+Stage 2 expands the canonical cricket archive (`V6` schema, Super Overs, teams/venues/competitions/seasons, dataset versioning) and introduces a reproducible Python ML service integrated with Spring Boot and Flutter, while preserving all Stage 1 `MatchEngine` deterministic calculations and Stage 1.5 `V5` RLS security boundaries.
+
+## Stage 2 Phases
+
+- [x] **Phase 6: Canonical Cricket Data Expansion (`Stage 2.0`)** - Extend PostgreSQL (`V6`) for teams, venues, competitions, seasons, Super Over innings identity, and dataset/ingestion versioning; update `CricsheetParser` and ingestion jobs with migration & multi-Super-Over tests.
+- [ ] **Phase 7: Python ML Infrastructure & Training (`Stage 2.1`)** - Build read-only PostgreSQL feature extraction, match-grouped chronological splits, automated leakage tests, Win Probability training & Stage 1 heuristic benchmarking (Brier, log loss, ECE by format), versioned artifact storage, and FastAPI inference with `INSUFFICIENT_DATA` guardrails. (Bowling Allocation gated on Win Probability evaluation.)
+- [ ] **Phase 8: Spring Boot ↔ Python ML Integration (`Stage 2.2`)** - Integrate `MlInferenceClient` with strict timeouts, circuit breaker, and heuristic fallback (for genuine service failures only, never converting `INSUFFICIENT_DATA`), preserving `modelSource`, `modelVersion`, and `fallbackUsed` metadata.
+- [ ] **Phase 9: Flutter Product Integration & Cross-Stack Verification (`Stage 2.3`)** - Wire Flutter intelligence views to honest ML/fallback/`INSUFFICIENT_DATA` states and execute a dedicated cross-stack verification gate (Java + Python + Flutter + RLS).
+
+## Stage 2 Phase Details
+
+### Phase 6: Canonical Cricket Data Expansion (`Stage 2.0`)
+**Goal**: Expand canonical PostgreSQL schema (`V6`) and Cricsheet ingestion to support teams, venues, competitions, seasons, multiple Super Over rounds, and dataset versioning without altering Stage 1 `MatchEngine` regulation-scoring invariants.
+**Depends on**: Phase 5 (Stage 1.5 Exit Gate)
+**Success Criteria** (what must be TRUE):
+  1. `V6` migration adds `teams`, `venues`, `competitions`, `seasons`, `dataset_versions`, and `ingestion_jobs` with `V5`-compatible RLS policies and least-privilege `crickbro_app` grants.
+  2. Super Over innings and ball events use an explicit `is_super_over` + `super_over_round` identity model (with composite uniqueness) that preserves `innings_number BETWEEN 1 AND 4` for regulation innings and passes migration compatibility tests.
+  3. `CricsheetParser` parses multiple Super Over rounds and normalized metadata; `MatchEngine` regulation-scoring tests remain 100% green.
+**Plans**: 2 plans
+- [x] 06-01: Flyway `V6` canonical schema, Super Over identity model, RLS policies, and migration compatibility tests.
+- [x] 06-02: `CricsheetParser` multi-Super-Over & metadata support + idempotent `IngestionJobService` with coverage metadata.
+
+### Phase 7: Python ML Infrastructure & Training (`Stage 2.1`)
+**Goal**: Build a reproducible Python ML pipeline (`ml/`) with Win Probability as the first production model, strict point-in-time features, automated leakage tests, Stage 1 heuristic benchmarking, and versioned artifact storage.
+**Depends on**: Phase 6
+**Success Criteria** (what must be TRUE):
+  1. Python training connects via a read-only PostgreSQL role, uses match-grouped chronological train/val/test splits, and passes automated future-data leakage tests.
+  2. Minimum dataset and coverage thresholds are enforced before training or inference; insufficient coverage returns `INSUFFICIENT_DATA`.
+  3. Win Probability model beats or matches Stage 1 `WinProbabilityEvaluator` heuristic on Brier score, log loss, and ECE segmented by format (T20/ODI/Test); metadata/checksums/metrics are persisted in PostgreSQL (`ml_model_versions`, `ml_evaluations`) and artifacts in versioned storage.
+  4. Bowling Allocation ML deliverable is explicitly gated on Win Probability passing evaluation.
+**Plans**: 3 plans
+- [ ] 07-01: Python `ml/` project setup, read-only DB access, point-in-time feature store, chronological splits, and leakage tests.
+- [ ] 07-02: Win Probability training, Stage 1 baseline comparison (Brier/log-loss/ECE by format), and versioned artifact/metadata persistence.
+- [ ] 07-03: FastAPI inference service (`/predict/win-probability`), `INSUFFICIENT_DATA` guardrails, and Bowling Allocation gate definition.
+
+### Phase 8: Spring Boot ↔ Python ML Integration (`Stage 2.2`)
+**Goal**: Connect Spring Boot to Python ML inference with strict API contracts, timeouts, circuit-breaker fallback, and honest metadata propagation.
+**Depends on**: Phase 7
+**Success Criteria** (what must be TRUE):
+  1. `MlInferenceClient` distinguishes Python service failures (timeout/5xx) from `INSUFFICIENT_DATA` responses; heuristic fallback is used only for genuine service failures when heuristic data is valid, and `INSUFFICIENT_DATA` is never silently converted into a fabricated prediction.
+  2. `IntelligenceController` responses preserve `modelSource`, `modelVersion`, and `fallbackUsed` metadata, and `MatchEngine` deterministic calculations remain untouched.
+  3. Timeout, circuit-breaker, and contract tests pass.
+**Plans**: 2 plans
+- [ ] 08-01: `MlInferenceClient`, timeout/circuit-breaker configuration, and honest fallback wiring in `MatchIntelligenceService`.
+- [ ] 08-02: Prediction persistence (`ml_predictions`), `modelSource`/`modelVersion`/`fallbackUsed` API contracts, and integration/contract tests.
+
+### Phase 9: Flutter Product Integration & Cross-Stack Verification (`Stage 2.3`)
+**Goal**: Surface real ML predictions in Flutter with honest source/calibration indicators, and run a dedicated cross-stack verification gate.
+**Depends on**: Phase 8
+**Success Criteria** (what must be TRUE):
+  1. Flutter intelligence views (`InsightsTab`, `WhyThisBallMattersCard`, `MomentumChart`, `MatchPreviewScreen`) display probability, `modelSource`, and calibration/confidence indicators only when backed by actual evaluation, preserving loading/empty/error/`INSUFFICIENT_DATA` states.
+  2. Cross-stack verification gate passes: Spring Boot `mvnw clean verify`, Python `pytest` (including leakage & contract tests), Flutter `flutter analyze --no-fatal-infos` + `flutter test --coverage`, and RLS/read-only role checks.
+**Plans**: 2 plans
+- [ ] 09-01: Flutter ML prediction wiring, `modelSource`/calibration UI, and widget tests for `PYTHON_ML` / `HEURISTIC_FALLBACK` / `INSUFFICIENT_DATA`.
+- [ ] 09-02: Cross-stack Stage 2 verification gate (Java + Python + Flutter + RLS + CI).
+
 ## Progress
 
 | Phase | Plans Complete | Status | Completed |
