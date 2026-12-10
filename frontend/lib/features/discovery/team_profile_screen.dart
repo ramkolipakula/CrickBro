@@ -19,6 +19,7 @@ class TeamProfileScreen extends StatefulWidget {
 class _TeamProfileScreenState extends State<TeamProfileScreen> {
   TeamProfileData? _data;
   bool _loading = true;
+  String? _error;
   int _tabIndex = 0;
 
   @override
@@ -28,23 +29,18 @@ class _TeamProfileScreenState extends State<TeamProfileScreen> {
   }
 
   Future<void> _load() async {
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
     final state = context.read<AppState>();
     try {
       final fetched = await state.api.fetchTeamProfile(widget.teamName);
       if (mounted) setState(() => _data = fetched);
-    } catch (_) {
+    } catch (e) {
       if (mounted) {
         setState(() {
-          _data = TeamProfileData(
-            name: widget.teamName,
-            shortName: widget.teamName.substring(0, widget.teamName.length.clamp(0, 3)).toUpperCase(),
-            wins: 28,
-            losses: 7,
-            noResult: 2,
-            recentForm: const ['W', 'W', 'W', 'L', 'W'],
-            fixtures: const [],
-            hasArchiveData: false,
-          );
+          _error = 'Unable to load team profile: $e';
         });
       }
     }
@@ -56,9 +52,23 @@ class _TeamProfileScreenState extends State<TeamProfileScreen> {
     final data = _data;
     return Scaffold(
       appBar: AppBar(title: Text(widget.teamName)),
-      body: _loading || data == null
+      body: _loading
           ? const Center(child: CircularProgressIndicator(color: CrickColors.crimson))
-          : ListView(
+          : _error != null || data == null
+              ? Center(
+                  child: Padding(
+                    padding: const EdgeInsets.all(CrickSpacing.xl),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(_error ?? 'Team profile unavailable.', textAlign: TextAlign.center),
+                        const SizedBox(height: CrickSpacing.md),
+                        ElevatedButton(onPressed: _load, child: const Text('Retry')),
+                      ],
+                    ),
+                  ),
+                )
+              : ListView(
               padding: const EdgeInsets.all(CrickSpacing.lg),
               children: [
                 Center(

@@ -1,4 +1,5 @@
 import 'package:crickbro/core/theme/crick_theme.dart';
+import 'package:crickbro/features/auth/auth_screen.dart';
 import 'package:crickbro/state/app_state.dart';
 import 'package:crickbro/widgets/crick_card.dart';
 import 'package:flutter/material.dart';
@@ -45,16 +46,25 @@ class SettingsScreen extends StatelessWidget {
                         style: Theme.of(context).textTheme.titleMedium,
                       ),
                       Text(
-                        prefs.email,
+                        state.isAuthenticated
+                            ? (state.currentUserEmail?.isNotEmpty == true ? state.currentUserEmail! : prefs.email)
+                            : 'Not signed in',
                         style: Theme.of(context).textTheme.bodySmall,
                       ),
                     ],
                   ),
                 ),
-                const Icon(
-                  LucideIcons.chevronRight,
-                  size: 18,
-                  color: CrickColors.inkMuted,
+                TextButton(
+                  onPressed: () {
+                    if (state.isAuthenticated) {
+                      state.signOut();
+                    } else {
+                      Navigator.of(context).push(
+                        MaterialPageRoute<void>(builder: (_) => const AuthScreen()),
+                      );
+                    }
+                  },
+                  child: Text(state.isAuthenticated ? 'Sign Out' : 'Sign In'),
                 ),
               ],
             ),

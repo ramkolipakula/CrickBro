@@ -95,6 +95,10 @@ class _MatchCentreScreenState extends State<MatchCentreScreen> {
 
     // Mathematically consistent insight recomputation for selected delivery
     final c = loaded.centre;
+    if (c == null) {
+      setState(() => _updatingBall = false);
+      return;
+    }
     final selectedLegalBalls = (ball.over * 6) + ball.ball.clamp(0, 5);
     final runsReq = CricketMath.computeRunsRequired(
       target: c.target,
@@ -109,6 +113,10 @@ class _MatchCentreScreenState extends State<MatchCentreScreen> {
       ballsRemaining: ballsRem,
     );
     final base = _activeInsight ?? loaded.ballInsight;
+    if (base == null) {
+      if (mounted) setState(() => _updatingBall = false);
+      return;
+    }
     final updatedNarrative = CricketMath.buildBallImportanceSummary(
       battingTeam: c.battingTeam,
       bowlingTeam: c.bowlingTeam,
@@ -157,7 +165,8 @@ class _MatchCentreScreenState extends State<MatchCentreScreen> {
   @override
   Widget build(BuildContext context) {
     final loaded = _data;
-    final title = loaded?.centre.summary.name ?? 'Match Centre';
+    final centre = loaded?.centre;
+    final title = centre?.summary.name ?? 'Match Centre';
 
     return Scaffold(
       appBar: AppBar(
@@ -174,7 +183,35 @@ class _MatchCentreScreenState extends State<MatchCentreScreen> {
           ? const Center(
               child: CircularProgressIndicator(color: CrickColors.crimson),
             )
-          : RefreshIndicator(
+          : centre == null
+              ? Center(
+                  child: Padding(
+                    padding: const EdgeInsets.all(CrickSpacing.xl),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Icon(LucideIcons.triangleAlert, size: 36, color: CrickColors.crimson),
+                        const SizedBox(height: CrickSpacing.md),
+                        Text(
+                          loaded.errorMessage ?? 'Unable to load match details.',
+                          textAlign: TextAlign.center,
+                        ),
+                        const SizedBox(height: CrickSpacing.md),
+                        ElevatedButton.icon(
+                          onPressed: () => _load(refresh: true),
+                          icon: const Icon(LucideIcons.refreshCw, size: 16),
+                          label: const Text('Retry'),
+                        ),
+                      ],
+                    ),
+                  ),
+                )
+              : _buildMatchBody(loaded, centre),
+    );
+  }
+
+  Widget _buildMatchBody(MatchCentreLoadResult loaded, MatchCentreModel centre) {
+    return RefreshIndicator(
               color: CrickColors.crimson,
               onRefresh: () => _load(refresh: true),
               child: ListView(
@@ -208,20 +245,22 @@ class _MatchCentreScreenState extends State<MatchCentreScreen> {
                     ),
                   ],
                   _MatchScoreHeroCard(
-                    centre: loaded.centre,
+                    centre: centre,
                     onOpenTeam: widget.onOpenTeam,
                   ),
                   const SizedBox(height: CrickSpacing.md),
-                  _PartnershipAndBattersCard(
-                    centre: loaded.centre,
-                    insight: _activeInsight ?? loaded.ballInsight,
-                    onOpenPlayer: widget.onOpenPlayer,
-                  ),
-                  const SizedBox(height: CrickSpacing.md),
-                  WhyThisBallMattersCard(
-                    insight: _activeInsight ?? loaded.ballInsight,
-                    loading: _updatingBall,
-                  ),
+                  if ((_activeInsight ?? loaded.ballInsight) != null) ...[
+                    _PartnershipAndBattersCard(
+                      centre: centre,
+                      insight: (_activeInsight ?? loaded.ballInsight)!,
+                      onOpenPlayer: widget.onOpenPlayer,
+                    ),
+                    const SizedBox(height: CrickSpacing.md),
+                    WhyThisBallMattersCard(
+                      insight: (_activeInsight ?? loaded.ballInsight)!,
+                      loading: _updatingBall,
+                    ),
+                  ],
                   const SizedBox(height: CrickSpacing.lg),
                   SegmentedTabs(
                     tabs: const ['Overview', 'Scorecard', 'Commentary', 'Insights'],
@@ -229,20 +268,20 @@ class _MatchCentreScreenState extends State<MatchCentreScreen> {
                     onChanged: (idx) => setState(() => _tabIndex = idx),
                   ),
                   const SizedBox(height: CrickSpacing.lg),
-                  if (_tabIndex == 0)
+                  if (_tabIndex == 0 && (_activeInsight ?? loaded.ballInsight) != null)
                     OverviewTab(
-                      centre: loaded.centre,
+                      centre: centre,
                       intelligence: loaded.intelligence,
-                      insight: _activeInsight ?? loaded.ballInsight,
+                      insight: (_activeInsight ?? loaded.ballInsight)!,
                       deliveries: loaded.allDeliveries,
                       selectedBall: _selectedBall,
                       onSelectBall: _onSelectDelivery,
                       onOpenPlayer: widget.onOpenPlayer,
                     )
-                  else if (_tabIndex == 1)
+                  else if (_tabIndex == 1 && (_activeInsight ?? loaded.ballInsight) != null)
                     ScorecardTab(
-                      centre: loaded.centre,
-                      insight: _activeInsight ?? loaded.ballInsight,
+                      centre: centre,
+                      insight: (_activeInsight ?? loaded.ballInsight)!,
                       onOpenPlayer: widget.onOpenPlayer,
                     )
                   else if (_tabIndex == 2)
@@ -250,18 +289,17 @@ class _MatchCentreScreenState extends State<MatchCentreScreen> {
                       deliveries: loaded.allDeliveries,
                       selectedBall: _selectedBall,
                       onSelectBall: _onSelectDelivery,
-                      ballByBallAvailable: loaded.centre.ballByBallAvailable,
+                      ballByBallAvailable: centre.ballByBallAvailable,
                     )
-                  else
+                  else if ((_activeInsight ?? loaded.ballInsight) != null)
                     InsightsTab(
-                      centre: loaded.centre,
-                      insight: _activeInsight ?? loaded.ballInsight,
+                      centre: centre,
+                      insight: (_activeInsight ?? loaded.ballInsight)!,
                       deliveries: loaded.allDeliveries,
                     ),
                 ],
               ),
-            ),
-    );
+            );
   }
 }
 

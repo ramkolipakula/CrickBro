@@ -154,11 +154,16 @@ class _ReelStageCardState extends State<ReelStageCard> {
     if (reason == null || !mounted) return;
     try {
       await context.read<AppState>().api.reportReel(widget.reel.id, reason);
-    } catch (_) {}
-    if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('Report recorded for moderation review.')),
-    );
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Report recorded for moderation review.')),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Could not submit report: $e')),
+      );
+    }
   }
 
   @override

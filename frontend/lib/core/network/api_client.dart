@@ -20,20 +20,83 @@ class ApiException implements Exception {
   String toString() => message;
 }
 
+class PagedResult<T> {
+  final List<T> items;
+  final int page;
+  final int size;
+  final int totalElements;
+  final int totalPages;
+
+  const PagedResult({
+    required this.items,
+    required this.page,
+    required this.size,
+    required this.totalElements,
+    required this.totalPages,
+  });
+
+  bool get hasMore => page + 1 < totalPages;
+}
+
+class JsonWithHeaders {
+  final dynamic data;
+  final Map<String, String> headers;
+
+  const JsonWithHeaders(this.data, this.headers);
+}
+
 class ApiClient {
   final ApiConfig config;
   final http.Client _http;
+  String? Function()? accessTokenProvider;
+  void Function()? onUnauthorized;
 
   ApiClient({
     required this.config,
     http.Client? httpClient,
+    this.accessTokenProvider,
+    this.onUnauthorized,
   }) : _http = httpClient ?? http.Client();
+
+  Map<String, String> _authHeaders([Map<String, String>? extra]) {
+    final token = accessTokenProvider?.call();
+    return {
+      'Accept': 'application/json',
+      if (token != null && token.isNotEmpty) 'Authorization': 'Bearer $token',
+      ...?extra,
+    };
+  }
 
   Future<dynamic> getJson(String path, {Map<String, String>? query}) async {
     return _send(() => _http.get(
           config.uri(path, query),
-          headers: const {'Accept': 'application/json'},
+          headers: _authHeaders(),
         ));
+  }
+
+  Future<JsonWithHeaders> getJsonWithHeaders(String path, {Map<String, String>? query}) async {
+    try {
+      final response = await _http
+          .get(
+            config.uri(path, query),
+            headers: _authHeaders(),
+          )
+          .timeout(config.requestTimeout);
+      if (response.statusCode >= 200 && response.statusCode < 300) {
+        final decoded = response.body.trim().isEmpty ? null : jsonDecode(response.body);
+        return JsonWithHeaders(decoded, response.headers);
+      }
+      if (response.statusCode == 401) {
+        onUnauthorized?.call();
+      }
+      throw ApiException(statusCode: response.statusCode, message: 'HTTP ${response.statusCode}');
+    } on TimeoutException {
+      throw const ApiException(message: 'Request timed out', isNetworkError: true);
+    } on SocketException catch (e) {
+      throw ApiException(message: 'Network error: ${e.message}', isNetworkError: true);
+    } on http.ClientException catch (e) {
+      throw ApiException(message: 'Network error: ${e.message}', isNetworkError: true);
+    }
   }
 
   Future<dynamic> postJson(
@@ -44,11 +107,10 @@ class ApiClient {
   }) async {
     return _send(() => _http.post(
           config.uri(path, query),
-          headers: {
+          headers: _authHeaders({
             'Content-Type': 'application/json',
-            'Accept': 'application/json',
             ...?headers,
-          },
+          }),
           body: body != null ? jsonEncode(body) : null,
         ));
   }
@@ -60,10 +122,7 @@ class ApiClient {
   }) async {
     return _send(() => _http.put(
           config.uri(path, query),
-          headers: const {
-            'Content-Type': 'application/json',
-            'Accept': 'application/json',
-          },
+          headers: _authHeaders({'Content-Type': 'application/json'}),
           body: body != null ? jsonEncode(body) : null,
         ));
   }
@@ -83,6 +142,9 @@ class ApiClient {
           msg = parsed['message'] as String;
         }
       } catch (_) {}
+      if (response.statusCode == 401) {
+        onUnauthorized?.call();
+      }
       throw ApiException(statusCode: response.statusCode, message: msg);
     } on TimeoutException {
       throw const ApiException(

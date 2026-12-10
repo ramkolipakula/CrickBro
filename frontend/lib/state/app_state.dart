@@ -1,9 +1,9 @@
-import 'package:crickbro/core/utils/cricket_math.dart';
 import 'package:crickbro/data/mock/sample_data_repository.dart';
 import 'package:crickbro/data/models/intelligence_models.dart';
 import 'package:crickbro/data/models/match_models.dart';
 import 'package:crickbro/data/models/social_ai_models.dart';
 import 'package:crickbro/data/services/crickbro_api_service.dart';
+import 'package:crickbro/data/services/supabase_auth_service.dart';
 import 'package:flutter/foundation.dart';
 
 enum DataFeedStatus {
@@ -16,12 +16,52 @@ enum DataFeedStatus {
 
 class AppState extends ChangeNotifier {
   final CrickbroApiService api;
-  final String clientId;
+  final SupabaseAuthService? authService;
+
+  AuthSession? _authSession;
+  bool authRequiredPrompt = false;
 
   AppState({
     required this.api,
-    this.clientId = 'crickbro-flutter-client',
+    this.authService,
   });
+
+  bool get isAuthenticated => _authSession != null && _authSession!.accessToken.isNotEmpty;
+  String? get accessToken => _authSession?.accessToken;
+  String get clientId => _authSession?.userId ?? '';
+  String? get currentUserEmail => _authSession?.email;
+
+  void setAuthSession(AuthSession? session) {
+    _authSession = session;
+    if (session != null) {
+      authRequiredPrompt = false;
+    }
+    notifyListeners();
+  }
+
+  Future<void> handleUnauthorized() async {
+    _authSession = null;
+    authRequiredPrompt = true;
+    await authService?.signOut();
+    notifyListeners();
+  }
+
+  Future<void> signOut() async {
+    _authSession = null;
+    authRequiredPrompt = false;
+    await authService?.signOut();
+    preferences = const UserPreferenceModel(
+      clientId: '',
+      displayName: 'Guest',
+      email: '',
+      favoriteTeams: [],
+      favoritePlayers: [],
+      notificationsEnabled: true,
+      streamingQuality: 'Auto HD',
+      dataSaver: false,
+    );
+    notifyListeners();
+  }
 
   DataFeedStatus feedStatus = DataFeedStatus.loading;
   String? statusNotice;
@@ -36,6 +76,8 @@ class AppState extends ChangeNotifier {
 
   List<ReelModel> reels = [];
   bool reelsLoading = false;
+  String? reelsError;
+  String? lastActionError;
   String reelsTab = 'for_you';
   String reelsCategory = 'ALL';
   String reelsQuery = '';
@@ -53,12 +95,14 @@ class AppState extends ChangeNotifier {
   bool fanCameraOn = true;
 
   List<NotificationItemModel> notifications = [];
+  String? notificationsError;
+  String? streamingError;
   UserPreferenceModel preferences = const UserPreferenceModel(
-    clientId: 'crickbro-flutter-client',
-    displayName: 'Arjun Kapoor',
-    email: 'arjun.k@email.com',
-    favoriteTeams: ['India'],
-    favoritePlayers: ['Virat Kohli'],
+    clientId: '',
+    displayName: 'Guest',
+    email: '',
+    favoriteTeams: [],
+    favoritePlayers: [],
     notificationsEnabled: true,
     streamingQuality: 'Auto HD',
     dataSaver: false,
@@ -110,17 +154,26 @@ class AppState extends ChangeNotifier {
           ? DataFeedStatus.liveBackend
           : DataFeedStatus.unconfiguredBackend;
     } catch (e) {
-      // Backend unreachable -> fall back cleanly to explicitly labeled sample dataset
-      final samples = SampleDataRepository.sampleMatches();
-      liveMatches = samples.where((m) => m.category == 'LIVE').toList();
-      upcomingMatches = samples.where((m) => m.category == 'UPCOMING').toList();
-      completedMatches = samples.where((m) => m.category == 'COMPLETED').toList();
+      liveMatches = [];
+      upcomingMatches = [];
+      completedMatches = [];
       localArchiveMatches = [];
-      freshnessStatus = 'OFFLINE_SAMPLE';
-      statusNotice =
-          'Backend unreachable; showing explicitly labeled sample matches ($e).';
-      feedStatus = DataFeedStatus.offlineSample;
+      freshnessStatus = 'ERROR';
+      statusNotice = 'Unable to reach CrickBro backend: $e';
+      feedStatus = DataFeedStatus.error;
     }
+    notifyListeners();
+  }
+
+  void enterDemoPreviewMode() {
+    final samples = SampleDataRepository.sampleMatches();
+    liveMatches = samples.where((m) => m.category == 'LIVE').toList();
+    upcomingMatches = samples.where((m) => m.category == 'UPCOMING').toList();
+    completedMatches = samples.where((m) => m.category == 'COMPLETED').toList();
+    localArchiveMatches = [];
+    freshnessStatus = 'OFFLINE_SAMPLE';
+    statusNotice = 'Demo Preview mode · Showing labeled sample matches.';
+    feedStatus = DataFeedStatus.offlineSample;
     notifyListeners();
   }
 
@@ -165,62 +218,19 @@ class AppState extends ChangeNotifier {
         centre: centre,
         allDeliveries: deliveries,
         intelligence: intel,
-        ballInsight: insight ?? _fallbackBallInsight(centre),
+        ballInsight: insight,
         isSample: false,
       );
     } catch (e) {
-      final sampleCentre = SampleDataRepository.sampleMatchCentre(matchId);
       return MatchCentreLoadResult(
-        centre: sampleCentre,
-        allDeliveries: sampleCentre.recentDeliveries,
-        intelligence: SampleDataRepository.sampleIntelligence(),
-        ballInsight: SampleDataRepository.sampleBallInsight(),
-        isSample: true,
-        notice: 'Could not reach backend for match $matchId ($e). Showing sample preview.',
+        centre: null,
+        allDeliveries: const [],
+        intelligence: null,
+        ballInsight: null,
+        isSample: false,
+        errorMessage: 'Unable to load match $matchId: $e',
       );
     }
-  }
-
-  BallInsightReportModel _fallbackBallInsight(MatchCentreModel centre) {
-    final striker = centre.currentBatters.isNotEmpty
-        ? centre.currentBatters.first.name
-        : 'Striker';
-    final bowler = centre.currentBowler?.name ?? 'Current bowler';
-    return BallInsightReportModel(
-      matchId: centre.summary.matchId,
-      inningsNumber: centre.currentInningsNumber,
-      overNumber: centre.legalBalls ~/ 6,
-      ballNumber: centre.legalBalls % 6,
-      overLabel: centre.overs,
-      runs: centre.runs,
-      wickets: centre.wickets,
-      target: centre.target,
-      runsRequired: centre.runsRequired,
-      ballsRemaining: centre.ballsRemaining,
-      currentRunRate: centre.currentRunRate,
-      requiredRunRate: centre.requiredRunRate,
-      battingWinProbability: 50.0,
-      bowlingWinProbability: 50.0,
-      boundaryWinProbDelta: 1.8,
-      dotWinProbDelta: -0.9,
-      wicketWinProbDelta: -7.5,
-      headline: '${centre.battingTeam} ${centre.runs}/${centre.wickets}',
-      whyThisBallMatters: CricketMath.buildBallImportanceSummary(
-        battingTeam: centre.battingTeam,
-        bowlingTeam: centre.bowlingTeam,
-        runs: centre.runs,
-        wickets: centre.wickets,
-        legalBalls: centre.legalBalls,
-        maxOvers: centre.maxOvers,
-        target: centre.target,
-        striker: striker,
-        bowler: bowler,
-      ),
-      mostProbableMoves: const [],
-      partnerships: const [],
-      fallOfWickets: const [],
-      modelDisclaimer: 'Calculated from live scoreboard totals.',
-    );
   }
 
   Future<void> loadReels({String? tab, String? category, String? query}) async {
@@ -228,6 +238,7 @@ class AppState extends ChangeNotifier {
     if (category != null) reelsCategory = category;
     if (query != null) reelsQuery = query;
     reelsLoading = true;
+    reelsError = null;
     notifyListeners();
     try {
       reels = await api.fetchReels(
@@ -236,18 +247,22 @@ class AppState extends ChangeNotifier {
         query: reelsQuery,
         clientId: clientId,
       );
-    } catch (_) {
-      final base = SampleDataRepository.sampleReels();
-      reels = base.where((r) {
-        if (reelsTab == 'following' && !r.followingCreator) return false;
-        if (reelsCategory != 'ALL' && r.category != reelsCategory) return false;
-        if (reelsQuery.isNotEmpty &&
-            !r.title.toLowerCase().contains(reelsQuery.toLowerCase()) &&
-            !r.creatorName.toLowerCase().contains(reelsQuery.toLowerCase())) {
-          return false;
-        }
-        return true;
-      }).toList();
+    } catch (e) {
+      if (feedStatus == DataFeedStatus.offlineSample) {
+        final base = SampleDataRepository.sampleReels();
+        reels = base.where((r) {
+          if (reelsTab == 'following' && !r.followingCreator) return false;
+          if (reelsCategory != 'ALL' && r.category != reelsCategory) return false;
+          if (reelsQuery.isNotEmpty &&
+              !r.title.toLowerCase().contains(reelsQuery.toLowerCase()) &&
+              !r.creatorName.toLowerCase().contains(reelsQuery.toLowerCase())) {
+            return false;
+          }
+          return true;
+        }).toList();
+      } else {
+        reelsError = 'Unable to load reels: $e';
+      }
     }
     reelsLoading = false;
     notifyListeners();
@@ -256,43 +271,57 @@ class AppState extends ChangeNotifier {
   Future<void> toggleLikeReel(ReelModel reel) async {
     final idx = reels.indexWhere((r) => r.id == reel.id);
     if (idx < 0) return;
-    final optimistic = reel.copyWith(
+    final previous = reels[idx];
+    reels[idx] = reel.copyWith(
       liked: !reel.liked,
       likesCount: (reel.likesCount + (!reel.liked ? 1 : -1)).clamp(0, 99999999),
     );
-    reels[idx] = optimistic;
     notifyListeners();
     if (!reel.id.startsWith('sample-')) {
       try {
         reels[idx] = await api.toggleLikeReel(reel.id, clientId);
-        notifyListeners();
-      } catch (_) {}
+        lastActionError = null;
+      } catch (e) {
+        reels[idx] = previous;
+        lastActionError = 'Could not update like: $e';
+      }
+      notifyListeners();
     }
   }
 
   Future<void> toggleSaveReel(ReelModel reel) async {
     final idx = reels.indexWhere((r) => r.id == reel.id);
     if (idx < 0) return;
+    final previous = reels[idx];
     reels[idx] = reel.copyWith(saved: !reel.saved);
     notifyListeners();
     if (!reel.id.startsWith('sample-')) {
       try {
         reels[idx] = await api.toggleSaveReel(reel.id, clientId);
-        notifyListeners();
-      } catch (_) {}
+        lastActionError = null;
+      } catch (e) {
+        reels[idx] = previous;
+        lastActionError = 'Could not update save: $e';
+      }
+      notifyListeners();
     }
   }
 
   Future<void> shareReel(ReelModel reel) async {
     final idx = reels.indexWhere((r) => r.id == reel.id);
     if (idx < 0) return;
+    final previous = reels[idx];
     reels[idx] = reel.copyWith(sharesCount: reel.sharesCount + 1);
     notifyListeners();
     if (!reel.id.startsWith('sample-')) {
       try {
         reels[idx] = await api.shareReel(reel.id, clientId);
-        notifyListeners();
-      } catch (_) {}
+        lastActionError = null;
+      } catch (e) {
+        reels[idx] = previous;
+        lastActionError = 'Could not share reel: $e';
+      }
+      notifyListeners();
     }
   }
 
@@ -696,34 +725,11 @@ class AppState extends ChangeNotifier {
   }
 
   Future<void> loadNotifications() async {
+    notificationsError = null;
     try {
       notifications = await api.fetchNotifications();
-    } catch (_) {
-      notifications = const [
-        NotificationItemModel(
-          id: 'n1',
-          title: 'India vs Australia',
-          subtitle: 'Kohli brings up his fifty',
-          timeLabel: '2 min ago',
-          type: 'LIVE',
-          matchId: SampleDataRepository.sampleMatchId,
-        ),
-        NotificationItemModel(
-          id: 'n2',
-          title: 'Pakistan vs England',
-          subtitle: 'Starts in 1 hour',
-          timeLabel: '1 hour',
-          type: 'FIXTURE',
-        ),
-        NotificationItemModel(
-          id: 'n3',
-          title: 'Match intelligence',
-          subtitle: 'India win probability is now 68%',
-          timeLabel: 'Today',
-          type: 'INSIGHT',
-          matchId: SampleDataRepository.sampleMatchId,
-        ),
-      ];
+    } catch (e) {
+      notificationsError = 'Unable to load notifications: $e';
     }
     notifyListeners();
   }
@@ -735,19 +741,21 @@ class AppState extends ChangeNotifier {
 }
 
 class MatchCentreLoadResult {
-  final MatchCentreModel centre;
+  final MatchCentreModel? centre;
   final List<BallEntryModel> allDeliveries;
   final TacticalIntelligenceReportModel? intelligence;
-  final BallInsightReportModel ballInsight;
+  final BallInsightReportModel? ballInsight;
   final bool isSample;
   final String? notice;
+  final String? errorMessage;
 
   const MatchCentreLoadResult({
     required this.centre,
     this.allDeliveries = const [],
     this.intelligence,
-    required this.ballInsight,
+    this.ballInsight,
     required this.isSample,
     this.notice,
+    this.errorMessage,
   });
 }

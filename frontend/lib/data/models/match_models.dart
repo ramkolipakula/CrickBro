@@ -133,6 +133,8 @@ class MatchSummaryModel {
   factory MatchSummaryModel.fromLocalJson(Map<String, dynamic> json) {
     final teamA = (json['teamA'] ?? 'Team A').toString();
     final teamB = (json['teamB'] ?? 'Team B').toString();
+    final battingFirst = (json['battingFirstTeam'] ?? teamA).toString();
+    final bowlingFirst = battingFirst == teamA ? teamB : teamA;
     final status = (json['status'] ?? 'CREATED').toString();
     final outcome = (json['outcomeType'] ?? 'IN_PROGRESS').toString();
     final category = status == 'COMPLETED' || outcome != 'IN_PROGRESS'
@@ -146,7 +148,7 @@ class MatchSummaryModel {
         scores.add(InningsSummaryModel(
           inningLabel: 'Innings $i',
           inningsNumber: i,
-          battingTeam: i.isOdd ? teamA : teamB,
+          battingTeam: i.isOdd ? battingFirst : bowlingFirst,
           runs: match != null ? int.tryParse(match.group(1)!) ?? 0 : 0,
           wickets: match != null ? int.tryParse(match.group(2)!) ?? 0 : 0,
           overs: match != null ? match.group(3)! : '0.0',
@@ -567,12 +569,15 @@ class MatchCentreModel {
 
   factory MatchCentreModel.fromLocalDetailJson(Map<String, dynamic> json) {
     final summary = MatchSummaryModel.fromLocalJson(json);
-    final inningsList = (json['innings'] as List<dynamic>? ?? const [])
+    final rawInningsList = (json['innings'] as List<dynamic>? ?? const []);
+    final inningsList = rawInningsList
         .map((e) => ScorecardInningsModel.fromJson(e as Map<String, dynamic>))
         .toList();
     final curIdx = ((json['currentInningsNumber'] as num?)?.toInt() ?? 1) - 1;
-    final currentInn = inningsList.isNotEmpty
-        ? inningsList[curIdx.clamp(0, inningsList.length - 1)]
+    final clampedIdx = inningsList.isNotEmpty ? curIdx.clamp(0, inningsList.length - 1) : 0;
+    final currentInn = inningsList.isNotEmpty ? inningsList[clampedIdx] : null;
+    final currentRawInn = rawInningsList.isNotEmpty
+        ? rawInningsList[clampedIdx] as Map<String, dynamic>
         : null;
     final maxOvers = (json['oversPerInnings'] as num?)?.toInt();
     final legalBalls = currentInn?.legalBalls ?? 0;
@@ -587,10 +592,45 @@ class MatchCentreModel {
         ? ((runsReq * 600.0) / ballsRem).round() / 100.0
         : null;
 
-    final currentBatters = currentInn?.batting.where((b) => !b.out).take(2).toList() ?? [];
-    final currentBowler = (currentInn != null && currentInn.bowling.isNotEmpty)
-        ? currentInn.bowling.last
-        : null;
+    final strikerName = currentRawInn?['striker']?.toString();
+    final nonStrikerName = currentRawInn?['nonStriker']?.toString();
+    final currentBowlerName = currentRawInn?['currentBowler']?.toString();
+
+    final List<BatterLineModel> currentBatters = [];
+    if (currentInn != null) {
+      for (final targetName in [strikerName, nonStrikerName]) {
+        if (targetName != null && targetName.isNotEmpty) {
+          final match = currentInn.batting.where((b) => b.name == targetName);
+          if (match.isNotEmpty) {
+            currentBatters.add(match.first);
+          } else {
+            currentBatters.add(BatterLineModel(
+              name: targetName,
+              runs: 0,
+              balls: 0,
+              fours: 0,
+              sixes: 0,
+              strikeRate: 0.0,
+              out: false,
+              dismissalText: 'not out',
+            ));
+          }
+        }
+      }
+      if (currentBatters.isEmpty) {
+        currentBatters.addAll(currentInn.batting.where((b) => !b.out).take(2));
+      }
+    }
+
+    BowlerLineModel? currentBowler;
+    if (currentInn != null && currentInn.bowling.isNotEmpty) {
+      if (currentBowlerName != null && currentBowlerName.isNotEmpty) {
+        final match = currentInn.bowling.where((b) => b.name == currentBowlerName);
+        currentBowler = match.isNotEmpty ? match.first : currentInn.bowling.last;
+      } else {
+        currentBowler = currentInn.bowling.last;
+      }
+    }
 
     return MatchCentreModel(
       summary: summary,

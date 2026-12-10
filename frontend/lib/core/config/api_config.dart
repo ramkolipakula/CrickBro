@@ -9,24 +9,42 @@ class ApiConfig {
     'CRICKBRO_API_BASE_URL',
     defaultValue: '',
   );
+  static const String _envSupabaseUrl = String.fromEnvironment(
+    'SUPABASE_URL',
+    defaultValue: '',
+  );
+  static const String _envSupabaseAnonKey = String.fromEnvironment(
+    'SUPABASE_ANON_KEY',
+    defaultValue: '',
+  );
 
   final String baseUrl;
+  final String supabaseUrl;
+  final String supabaseAnonKey;
   final Duration requestTimeout;
 
   const ApiConfig({
     required this.baseUrl,
+    this.supabaseUrl = '',
+    this.supabaseAnonKey = '',
     this.requestTimeout = const Duration(seconds: 12),
   });
 
   factory ApiConfig.fromEnvironment() {
-    if (_envBaseUrl.trim().isNotEmpty) {
-      return ApiConfig(baseUrl: _envBaseUrl.trim());
-    }
-    if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
-      return const ApiConfig(baseUrl: 'http://10.0.2.2:8080');
-    }
-    return const ApiConfig(baseUrl: 'http://localhost:8080');
+    final resolvedBase = _envBaseUrl.trim().isNotEmpty
+        ? _envBaseUrl.trim()
+        : (!kIsWeb && defaultTargetPlatform == TargetPlatform.android
+            ? 'http://10.0.2.2:8080'
+            : 'http://localhost:8080');
+    return ApiConfig(
+      baseUrl: resolvedBase,
+      supabaseUrl: _envSupabaseUrl.trim(),
+      supabaseAnonKey: _envSupabaseAnonKey.trim(),
+    );
   }
+
+  bool get isSupabaseAuthConfigured =>
+      supabaseUrl.isNotEmpty && supabaseAnonKey.isNotEmpty;
 
   String get normalizedBaseUrl {
     var clean = baseUrl.trim();

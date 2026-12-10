@@ -135,6 +135,28 @@ class CrickbroApiService {
         .toList();
   }
 
+  Future<PagedResult<MatchSummaryModel>> fetchLocalMatchesPaged({
+    int page = 0,
+    int size = 20,
+  }) async {
+    final res = await _client.getJsonWithHeaders(
+      '/api/matches',
+      query: {'page': '$page', 'size': '$size'},
+    );
+    final list = res.data as List<dynamic>? ?? const [];
+    final items = list
+        .map((e) => MatchSummaryModel.fromLocalJson(e as Map<String, dynamic>))
+        .toList();
+    final h = res.headers;
+    return PagedResult<MatchSummaryModel>(
+      items: items,
+      page: int.tryParse(h['x-page'] ?? '') ?? page,
+      size: int.tryParse(h['x-size'] ?? '') ?? size,
+      totalElements: int.tryParse(h['x-total-elements'] ?? '') ?? items.length,
+      totalPages: int.tryParse(h['x-total-pages'] ?? '') ?? 1,
+    );
+  }
+
   Future<MatchCentreModel> fetchLiveMatchCentre(
     String matchId, {
     bool refresh = false,

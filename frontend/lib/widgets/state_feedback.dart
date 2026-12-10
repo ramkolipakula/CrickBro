@@ -11,6 +11,7 @@ class FeedStatusBanner extends StatelessWidget {
   final int? hitsToday;
   final int? hitsLimit;
   final VoidCallback onRefresh;
+  final VoidCallback? onEnterDemoPreview;
 
   const FeedStatusBanner({
     super.key,
@@ -20,6 +21,7 @@ class FeedStatusBanner extends StatelessWidget {
     this.hitsToday,
     this.hitsLimit,
     required this.onRefresh,
+    this.onEnterDemoPreview,
   });
 
   @override
@@ -86,6 +88,19 @@ class FeedStatusBanner extends StatelessWidget {
               style: TextStyle(fontSize: 12, fontWeight: FontWeight.w500, color: fg),
             ),
           ),
+          if (status == DataFeedStatus.error && onEnterDemoPreview != null) ...[
+            TextButton(
+              onPressed: onEnterDemoPreview,
+              style: TextButton.styleFrom(
+                foregroundColor: fg,
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                minimumSize: Size.zero,
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              ),
+              child: const Text('Demo Preview', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
+            ),
+            const SizedBox(width: 4),
+          ],
           InkWell(
             onTap: onRefresh,
             borderRadius: BorderRadius.circular(6),

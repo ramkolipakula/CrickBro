@@ -25,8 +25,22 @@ class NotificationsScreen extends StatelessWidget {
           ),
         ],
       ),
-      body: items.isEmpty
-          ? const Center(child: Text('No notifications yet'))
+      body: state.notificationsError != null && items.isEmpty
+          ? Center(
+              child: Padding(
+                padding: const EdgeInsets.all(CrickSpacing.xl),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(state.notificationsError!, textAlign: TextAlign.center),
+                    const SizedBox(height: CrickSpacing.md),
+                    ElevatedButton(onPressed: state.loadNotifications, child: const Text('Retry')),
+                  ],
+                ),
+              ),
+            )
+          : items.isEmpty
+              ? const Center(child: Text('No notifications yet'))
           : ListView.separated(
               padding: const EdgeInsets.all(CrickSpacing.lg),
               itemCount: items.length,

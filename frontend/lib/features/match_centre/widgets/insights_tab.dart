@@ -29,88 +29,78 @@ class _InsightsTabState extends State<InsightsTab> {
   PlayerMatchupReportModel? _matchup;
   HistoricalScenarioSearchResponseModel? _similar;
   bool _loadingAnalytics = false;
+  String? _analyticsError;
 
   @override
   void initState() {
     super.initState();
     _selectedBatter = widget.centre.currentBatters.isNotEmpty
         ? widget.centre.currentBatters.first.name
-        : 'Virat Kohli';
+        : '';
     _selectedBowler = widget.centre.currentBowler?.name ??
         (widget.centre.bowlingQuota.isNotEmpty
             ? widget.centre.bowlingQuota.first.name
-            : 'Adam Zampa');
+            : '');
     _loadAnalyticalPanels();
   }
 
   Future<void> _loadAnalyticalPanels() async {
-    setState(() => _loadingAnalytics = true);
+    setState(() {
+      _loadingAnalytics = true;
+      _analyticsError = null;
+    });
     final api = context.read<AppState>().api;
+    final isSample = widget.centre.summary.matchId.startsWith('sample-');
     PlayerMatchupReportModel? h2h;
     HistoricalScenarioSearchResponseModel? sim;
 
-    if (!widget.centre.summary.matchId.startsWith('sample-')) {
+    if (!isSample) {
       try {
-        h2h = await api.fetchMatchup(
-          batter: _selectedBatter,
-          bowler: _selectedBowler,
-        );
-      } catch (_) {}
-      try {
+        if (_selectedBatter.isNotEmpty && _selectedBowler.isNotEmpty) {
+          h2h = await api.fetchMatchup(
+            batter: _selectedBatter,
+            bowler: _selectedBowler,
+          );
+        }
         sim = await api.fetchSimilarMatches(
           matchId: widget.centre.summary.matchId,
           isLocal: widget.centre.summary.isLocal,
         );
-      } catch (_) {}
+      } catch (e) {
+        if (mounted) {
+          setState(() {
+            _analyticsError = 'Unable to load match analytics: $e';
+            _loadingAnalytics = false;
+          });
+        }
+        return;
+      }
+    } else {
+      h2h = PlayerMatchupReportModel(
+        resolvedBatterName: _selectedBatter.isEmpty ? 'Sample Batter' : _selectedBatter,
+        resolvedBowlerName: _selectedBowler.isEmpty ? 'Sample Bowler' : _selectedBowler,
+        hasHistoricalData: false,
+        zeroDismissalsInObservedData: false,
+        statusMessage: 'Sample demonstration matchup — import Cricsheet archives on backend for verified historical H2H.',
+        runs: 18,
+        ballsFaced: 14,
+        legalBalls: 14,
+        dotBalls: 4,
+        strikeRate: 128.57,
+        dotBallPercentage: 28.57,
+        fours: 2,
+        sixes: 0,
+        dismissals: 1,
+        matchesCount: 3,
+        filterDescription: 'Sample demonstration',
+      );
+      sim = const HistoricalScenarioSearchResponseModel(
+        archivedMatchesCount: 0,
+        evaluatedSnapshotsCount: 0,
+        message: 'Sample demonstration chase situations.',
+        matches: [],
+      );
     }
-
-    h2h ??= PlayerMatchupReportModel(
-      resolvedBatterName: _selectedBatter,
-      resolvedBowlerName: _selectedBowler,
-      hasHistoricalData: !widget.centre.summary.matchId.startsWith('sample-'),
-      zeroDismissalsInObservedData: false,
-      statusMessage: widget.centre.summary.matchId.startsWith('sample-')
-          ? 'Sample demonstration matchup — import Cricsheet archives on backend for verified historical H2H.'
-          : 'No archived Cricsheet deliveries found for this pair yet.',
-      runs: 18,
-      ballsFaced: 14,
-      legalBalls: 14,
-      dotBalls: 4,
-      strikeRate: 128.57,
-      dotBallPercentage: 28.57,
-      fours: 2,
-      sixes: 0,
-      dismissals: 1,
-      matchesCount: 3,
-      filterDescription: widget.centre.summary.matchId.startsWith('sample-')
-          ? 'Sample demonstration'
-          : 'Cricsheet archive',
-    );
-
-    sim ??= const HistoricalScenarioSearchResponseModel(
-      archivedMatchesCount: 0,
-      evaluatedSnapshotsCount: 0,
-      message:
-          'Showing illustrative comparable chase situations. Import Cricsheet matches on backend to search your canonical archive.',
-      matches: [
-        HistoricalScenarioMatchModel(
-          matchId: 'demo-sim-1',
-          teams: 'India vs Australia (2023)',
-          venue: 'Mohali',
-          matchDate: '2023-09-22',
-          format: 'ODI',
-          inningsNumber: 2,
-          similarSituation: '208/3 after 33 overs chasing 277',
-          runsScoredInRemainingOvers: 70,
-          wicketsLostInRemainingOvers: 2,
-          chasingTeamWon: true,
-          finalResult: 'Chasing side won by 5 wickets',
-          similarityScore: 86.0,
-          confidence: 'MEDIUM',
-          dataSource: 'SAMPLE_DEMO',
-        ),
-      ],
-    );
 
     if (mounted) {
       setState(() {
@@ -125,17 +115,31 @@ class _InsightsTabState extends State<InsightsTab> {
   Widget build(BuildContext context) {
     final batters = widget.centre.innings.isNotEmpty
         ? widget.centre.innings.last.batting.map((b) => b.name).toList()
-        : <String>[_selectedBatter];
+        : (_selectedBatter.isNotEmpty ? <String>[_selectedBatter] : <String>[]);
     final bowlers = widget.centre.bowlingQuota.isNotEmpty
         ? widget.centre.bowlingQuota.map((b) => b.name).toList()
-        : <String>[_selectedBowler];
+        : (_selectedBowler.isNotEmpty ? <String>[_selectedBowler] : <String>[]);
 
-    if (!batters.contains(_selectedBatter)) batters.insert(0, _selectedBatter);
-    if (!bowlers.contains(_selectedBowler)) bowlers.insert(0, _selectedBowler);
+    if (_selectedBatter.isNotEmpty && !batters.contains(_selectedBatter)) batters.insert(0, _selectedBatter);
+    if (_selectedBowler.isNotEmpty && !bowlers.contains(_selectedBowler)) bowlers.insert(0, _selectedBowler);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
+        if (_analyticsError != null) ...[
+          CrickCard(
+            padding: const EdgeInsets.all(CrickSpacing.lg),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(_analyticsError!, style: const TextStyle(color: CrickColors.crimson)),
+                const SizedBox(height: CrickSpacing.sm),
+                TextButton(onPressed: _loadAnalyticalPanels, child: const Text('Retry')),
+              ],
+            ),
+          ),
+          const SizedBox(height: CrickSpacing.md),
+        ],
         CrickCard(
           padding: const EdgeInsets.all(CrickSpacing.lg),
           child: Column(

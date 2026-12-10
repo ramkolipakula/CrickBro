@@ -139,6 +139,7 @@ class _HomeScreenState extends State<HomeScreen> {
               hitsToday: state.hitsToday,
               hitsLimit: state.hitsLimit,
               onRefresh: () => state.refreshHomeDashboard(forceRefresh: true),
+              onEnterDemoPreview: state.enterDemoPreviewMode,
             ),
             const SizedBox(height: CrickSpacing.lg),
             TextField(

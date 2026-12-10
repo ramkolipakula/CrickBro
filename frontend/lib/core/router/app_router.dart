@@ -1,5 +1,6 @@
 import 'package:crickbro/data/models/match_models.dart';
 import 'package:crickbro/data/models/social_ai_models.dart';
+import 'package:crickbro/features/auth/auth_screen.dart';
 import 'package:crickbro/features/ai_chat/ai_chat_screen.dart';
 import 'package:crickbro/features/discovery/archive_explorer_screen.dart';
 import 'package:crickbro/features/discovery/notifications_screen.dart';
@@ -100,6 +101,11 @@ GoRouter createCrickBroRouter({String initialLocation = '/opening'}) {
             ],
           ),
         ],
+      ),
+      GoRoute(
+        parentNavigatorKey: rootNavigatorKey,
+        path: '/auth',
+        builder: (context, _) => const AuthScreen(),
       ),
       GoRoute(
         parentNavigatorKey: rootNavigatorKey,

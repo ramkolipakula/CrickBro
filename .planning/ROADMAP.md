@@ -11,7 +11,7 @@ Stage 1.5 stabilizes CrickBro after the Stage 1 architecture audit (`docs/STAGE_
 - [x] **Phase 1: GSD Baseline & Packaging Hygiene (`Stage 1.5.0`)** - Classify and checkpoint existing Git working-tree changes with user approval, isolate `embedded-postgres` from runtime packaging, and align repository docs.
 - [x] **Phase 2: Backend Correctness, Bounded Queries & DTO Hardening (`Stage 1.5.1`)** - Fix silent tactical prior enum mismatch, eliminate remaining full-archive Java scans & N+1 queries, fix dismissal/average/Test validation bugs, and close DTO `@Size` & observability gaps.
 - [x] **Phase 3: Security Foundation & Supabase Auth / RLS (`Stage 1.5.2`)** - Implement Spring Security Supabase JWT Resource Server, separate shared canonical cricket data from user-owned records in additive Flyway `V5`, enforce `NOBYPASSRLS` runtime role + transaction-local `set_config` RLS, and restrict PostgREST schema access.
-- [ ] **Phase 4: Flutter Integration, Auth & Release Hardening (`Stage 1.5.3`)** - Remove silent demo error fallbacks, fix local scorecard parsing & controls, add Supabase Auth Bearer session flow & graceful `401` handling, preserve full scope with honest preview badges, and fix Android `INTERNET`/signing hygiene without unnecessary Material mass refactoring.
+- [x] **Phase 4: Flutter Integration, Auth & Release Hardening (`Stage 1.5.3`)** - Remove silent demo error fallbacks, fix local scorecard parsing & controls, add Supabase Auth Bearer session flow & graceful `401` handling, preserve full scope with honest preview badges, and fix Android `INTERNET`/signing hygiene without unnecessary Material mass refactoring.
 - [ ] **Phase 5: Cross-Stack Testing & Stage 1.5 Exit Gate (`Stage 1.5.4`)** - Add HTTP `200`/`401`/`503` Flutter tests, contract tests, `NOBYPASSRLS` database verification, JaCoCo/LCOV coverage reporting, and CI verification before Stage 2 kickoff.
 
 ## Phase Details
@@ -69,9 +69,9 @@ Plans:
 **Plans**: 3 small independently verifiable plans
 
 Plans:
-- [ ] 04-01: Remove silent demo fallbacks on real API failures (`AppState`, `InsightsTab`, `TeamProfileScreen`, `ReelStageCard`) and enforce honest Demo Preview vs Error UI distinction.
-- [ ] 04-02: Fix `fromLocalJson`/`fromLocalDetailJson`, pagination header support in `CrickbroApiService`, `FixturesScreen`/`SettingsScreen` controls, Android main `INTERNET` permission, and release signing hygiene.
-- [ ] 04-03: Integrate Supabase Auth session UI/token storage + `Bearer` attachment + graceful `401` handling + honest HTTP `200`/`401`/`503` widget test suites.
+- [x] 04-01: Remove silent demo fallbacks on real API failures (`AppState`, `InsightsTab`, `TeamProfileScreen`, `ReelStageCard`) and enforce honest Demo Preview vs Error UI distinction.
+- [x] 04-02: Fix `fromLocalJson`/`fromLocalDetailJson`, pagination header support in `CrickbroApiService`, `FixturesScreen`/`SettingsScreen` controls, Android main `INTERNET` permission, and release signing hygiene.
+- [x] 04-03: Integrate Supabase Auth session UI/token storage + `Bearer` attachment + graceful `401` handling + honest HTTP `200`/`401`/`503` widget test suites.
 
 ### Phase 5: Cross-Stack Testing & Stage 1.5 Exit Gate (`Stage 1.5.4`)
 **Goal**: Verify full-stack stabilization, database RLS behavior, coverage metrics, and CI reproducibility as a hard exit gate before any Stage 2 data expansion or Python ML implementation begins.
@@ -93,5 +93,5 @@ Plans:
 | 1. GSD Baseline & Packaging Hygiene (`Stage 1.5.0`) | 1/1 | Complete | 2026-12-10 |
 | 2. Backend Correctness, Bounded Queries & DTO Hardening (`Stage 1.5.1`) | 2/2 | Complete | 2026-12-10 |
 | 3. Security Foundation & Supabase Auth / RLS (`Stage 1.5.2`) | 2/2 | Complete | 2026-12-10 |
-| 4. Flutter Integration, Auth & Release Hardening (`Stage 1.5.3`) | 0/3 | In Progress | - |
-| 5. Cross-Stack Testing & Stage 1.5 Exit Gate (`Stage 1.5.4`) | 0/1 | Pending Approval | - |
+| 4. Flutter Integration, Auth & Release Hardening (`Stage 1.5.3`) | 3/3 | Complete | 2026-12-10 |
+| 5. Cross-Stack Testing & Stage 1.5 Exit Gate (`Stage 1.5.4`) | 0/1 | In Progress | - |

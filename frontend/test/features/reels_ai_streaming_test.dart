@@ -32,6 +32,7 @@ void main() {
     addTearDown(tester.view.resetPhysicalSize);
 
     final state = buildTestState();
+    state.enterDemoPreviewMode();
     await state.loadReels();
 
     await tester.pumpWidget(
