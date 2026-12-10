@@ -16,6 +16,13 @@ public final class IntelligenceModels {
         LOW
     }
 
+    public enum ModelSource {
+        PYTHON_ML,
+        HEURISTIC_FALLBACK,
+        INSUFFICIENT_DATA,
+        SERVICE_UNAVAILABLE
+    }
+
     public record BowlerQuotaState(
             String name,
             int legalBallsBowled,
@@ -125,8 +132,38 @@ public final class IntelligenceModels {
             List<WinProbabilityTrendPoint> trend,
             List<TurningPoint> turningPoints,
             String modelNote,
-            String dataLimitations
+            String dataLimitations,
+            ModelSource modelSource,
+            String modelVersion,
+            boolean fallbackUsed,
+            Double calibrationEce
     ) {
+        public WinProbabilityReport(
+                double battingWinProbability,
+                double bowlingWinProbability,
+                Double drawProbability,
+                double pressureIndex,
+                List<WinProbabilityTrendPoint> trend,
+                List<TurningPoint> turningPoints,
+                String modelNote,
+                String dataLimitations
+        ) {
+            this(
+                    battingWinProbability,
+                    bowlingWinProbability,
+                    drawProbability,
+                    pressureIndex,
+                    trend,
+                    turningPoints,
+                    modelNote,
+                    dataLimitations,
+                    ModelSource.HEURISTIC_FALLBACK,
+                    null,
+                    false,
+                    null
+            );
+        }
+
         public WinProbabilityReport(
                 double battingWinProbability,
                 double bowlingWinProbability,
@@ -143,7 +180,11 @@ public final class IntelligenceModels {
                     trend,
                     turningPoints,
                     modelNote,
-                    "Baseline resource model; inspect Backtest Calibration panel for empirical Brier score and log loss."
+                    "Baseline resource model; inspect Backtest Calibration panel for empirical Brier score and log loss.",
+                    ModelSource.HEURISTIC_FALLBACK,
+                    null,
+                    false,
+                    null
             );
         }
     }
@@ -160,7 +201,44 @@ public final class IntelligenceModels {
             KeyOverProjection keyOver,
             List<KeyOverProjection> remainingOverProjections,
             String tacticalExplanation,
-            Instant generatedAt
+            Instant generatedAt,
+            ModelSource modelSource,
+            String modelVersion,
+            boolean fallbackUsed
     ) {
+        public TacticalIntelligenceReport(
+                String matchId,
+                String matchTitle,
+                String dataSource,
+                ConfidenceLevel confidence,
+                String confidenceReason,
+                WinProbabilityReport winProbability,
+                List<BowlerQuotaState> bowlingQuotas,
+                List<BowlingAllocationOption> predictedAllocations,
+                KeyOverProjection keyOver,
+                List<KeyOverProjection> remainingOverProjections,
+                String tacticalExplanation,
+                Instant generatedAt
+        ) {
+            this(
+                    matchId,
+                    matchTitle,
+                    dataSource,
+                    confidence,
+                    confidenceReason,
+                    winProbability,
+                    bowlingQuotas,
+                    predictedAllocations,
+                    keyOver,
+                    remainingOverProjections,
+                    tacticalExplanation,
+                    generatedAt,
+                    winProbability != null && winProbability.modelSource() != null
+                            ? winProbability.modelSource()
+                            : ModelSource.HEURISTIC_FALLBACK,
+                    winProbability != null ? winProbability.modelVersion() : null,
+                    winProbability != null && winProbability.fallbackUsed()
+            );
+        }
     }
 }

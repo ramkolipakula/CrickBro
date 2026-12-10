@@ -13,6 +13,8 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
+import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 @RestController
@@ -23,16 +25,27 @@ public class IntelligenceController {
     private final MatchIntelligenceService intelligenceService;
     private final WinProbabilityEvaluator winProbabilityEvaluator;
     private final BallInsightService ballInsightService;
+    private final MlPredictionPersistenceService mlPredictionPersistenceService;
 
-    @Autowired
     public IntelligenceController(
             MatchIntelligenceService intelligenceService,
             WinProbabilityEvaluator winProbabilityEvaluator,
             BallInsightService ballInsightService
     ) {
+        this(intelligenceService, winProbabilityEvaluator, ballInsightService, null);
+    }
+
+    @Autowired
+    public IntelligenceController(
+            MatchIntelligenceService intelligenceService,
+            WinProbabilityEvaluator winProbabilityEvaluator,
+            BallInsightService ballInsightService,
+            @Autowired(required = false) MlPredictionPersistenceService mlPredictionPersistenceService
+    ) {
         this.intelligenceService = intelligenceService;
         this.winProbabilityEvaluator = winProbabilityEvaluator;
         this.ballInsightService = ballInsightService;
+        this.mlPredictionPersistenceService = mlPredictionPersistenceService;
     }
 
     @GetMapping("/live-matches/{matchId}/intelligence")
@@ -82,5 +95,11 @@ public class IntelligenceController {
             @RequestParam(required = false) String format
     ) {
         return winProbabilityEvaluator.evaluateArchive(format);
+    }
+
+    @GetMapping("/intelligence/ml/evaluations")
+    @Operation(summary = "List persisted Stage 2 Python ML model versions and out-of-sample evaluation benchmarks")
+    public List<Map<String, Object>> getMlEvaluations() {
+        return mlPredictionPersistenceService != null ? mlPredictionPersistenceService.listModelEvaluations() : List.of();
     }
 }

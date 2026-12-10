@@ -98,7 +98,7 @@ Stage 2 expands the canonical cricket archive (`V6` schema, Super Overs, teams/v
 
 - [x] **Phase 6: Canonical Cricket Data Expansion (`Stage 2.0`)** - Extend PostgreSQL (`V6`) for teams, venues, competitions, seasons, Super Over innings identity, and dataset/ingestion versioning; update `CricsheetParser` and ingestion jobs with migration & multi-Super-Over tests.
 - [x] **Phase 7: Python ML Infrastructure & Training (`Stage 2.1`)** - Build read-only PostgreSQL feature extraction, match-grouped chronological splits, automated leakage tests, Win Probability training & Stage 1 heuristic benchmarking (Brier, log loss, ECE by format), versioned artifact storage, and FastAPI inference with `INSUFFICIENT_DATA` guardrails. (Bowling Allocation gated on Win Probability evaluation.)
-- [ ] **Phase 8: Spring Boot ↔ Python ML Integration (`Stage 2.2`)** - Integrate `MlInferenceClient` with strict timeouts, circuit breaker, and heuristic fallback (for genuine service failures only, never converting `INSUFFICIENT_DATA`), preserving `modelSource`, `modelVersion`, and `fallbackUsed` metadata.
+- [x] **Phase 8: Spring Boot ↔ Python ML Integration (`Stage 2.2`)** - Integrate `MlInferenceClient` with strict timeouts, circuit breaker, and heuristic fallback (for genuine service failures only, never converting `INSUFFICIENT_DATA`), preserving `modelSource`, `modelVersion`, and `fallbackUsed` metadata.
 - [ ] **Phase 9: Flutter Product Integration & Cross-Stack Verification (`Stage 2.3`)** - Wire Flutter intelligence views to honest ML/fallback/`INSUFFICIENT_DATA` states and execute a dedicated cross-stack verification gate (Java + Python + Flutter + RLS).
 
 ## Stage 2 Phase Details
@@ -135,8 +135,8 @@ Stage 2 expands the canonical cricket archive (`V6` schema, Super Overs, teams/v
   2. `IntelligenceController` responses preserve `modelSource`, `modelVersion`, and `fallbackUsed` metadata, and `MatchEngine` deterministic calculations remain untouched.
   3. Timeout, circuit-breaker, and contract tests pass.
 **Plans**: 2 plans
-- [ ] 08-01: `MlInferenceClient`, timeout/circuit-breaker configuration, and honest fallback wiring in `MatchIntelligenceService`.
-- [ ] 08-02: Prediction persistence (`ml_predictions`), `modelSource`/`modelVersion`/`fallbackUsed` API contracts, and integration/contract tests.
+- [x] 08-01: `MlInferenceClient`, timeout/circuit-breaker configuration, and honest fallback wiring in `MatchIntelligenceService`.
+- [x] 08-02: Prediction persistence (`ml_predictions`), `modelSource`/`modelVersion`/`fallbackUsed` API contracts, and integration/contract tests.
 
 ### Phase 9: Flutter Product Integration & Cross-Stack Verification (`Stage 2.3`)
 **Goal**: Surface real ML predictions in Flutter with honest source/calibration indicators, and run a dedicated cross-stack verification gate.

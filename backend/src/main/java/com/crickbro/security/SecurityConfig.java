@@ -81,7 +81,7 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.POST,
                                 "/api/historical/scenarios/search",
                                 "/api/historical/tactical-decisions/search").permitAll()
-                        .requestMatchers(HttpMethod.GET, "/api/intelligence/win-probability/evaluation").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/api/intelligence/win-probability/evaluation", "/api/intelligence/ml/evaluations").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/discovery/**").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/reels", "/api/reels/*/comments", "/api/creators/*").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/streaming/hub").permitAll()
