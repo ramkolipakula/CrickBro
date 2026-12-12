@@ -121,4 +121,55 @@ public interface MatchRepository extends JpaRepository<MatchEntity, UUID> {
             @Param("format") MatchFormat format,
             Pageable pageable
     );
+
+    @Query("""
+            SELECT m FROM MatchEntity m
+            WHERE (m.canonicalArchive = true OR m.visibility = 'PUBLIC')
+              AND (:hasExclude = false OR m.id <> :excludeMatchId)
+              AND (LOWER(TRIM(m.teamA)) = :teamLower OR LOWER(TRIM(m.teamB)) = :teamLower)
+              AND m.outcomeType <> com.crickbro.domain.MatchOutcomeType.IN_PROGRESS
+            ORDER BY m.matchDate DESC NULLS LAST, m.createdAt DESC
+            """)
+    List<MatchEntity> findRecentPublicCompletedByTeam(
+            @Param("teamLower") String teamLower,
+            @Param("hasExclude") boolean hasExclude,
+            @Param("excludeMatchId") UUID excludeMatchId,
+            Pageable pageable
+    );
+
+    @Query("""
+            SELECT m FROM MatchEntity m
+            WHERE (m.canonicalArchive = true OR m.visibility = 'PUBLIC')
+              AND (:hasExclude = false OR m.id <> :excludeMatchId)
+              AND ((LOWER(TRIM(m.teamA)) = :teamALower AND LOWER(TRIM(m.teamB)) = :teamBLower)
+                OR (LOWER(TRIM(m.teamA)) = :teamBLower AND LOWER(TRIM(m.teamB)) = :teamALower))
+              AND m.outcomeType <> com.crickbro.domain.MatchOutcomeType.IN_PROGRESS
+            ORDER BY m.matchDate DESC NULLS LAST, m.createdAt DESC
+            """)
+    List<MatchEntity> findRecentPublicHeadToHead(
+            @Param("teamALower") String teamALower,
+            @Param("teamBLower") String teamBLower,
+            @Param("hasExclude") boolean hasExclude,
+            @Param("excludeMatchId") UUID excludeMatchId,
+            Pageable pageable
+    );
+
+    @Query("""
+            SELECT m FROM MatchEntity m
+            WHERE (m.canonicalArchive = true OR m.visibility = 'PUBLIC')
+              AND (:hasExclude = false OR m.id <> :excludeMatchId)
+              AND m.venue IS NOT NULL
+              AND (LOWER(TRIM(m.venue)) = :venueLower
+                OR LOWER(TRIM(m.venue)) = :venuePrimary
+                OR LOWER(TRIM(m.venue)) LIKE CONCAT(:venuePrimary, ',%'))
+              AND m.outcomeType <> com.crickbro.domain.MatchOutcomeType.IN_PROGRESS
+            ORDER BY m.matchDate DESC NULLS LAST, m.createdAt DESC
+            """)
+    List<MatchEntity> findRecentPublicByVenue(
+            @Param("venueLower") String venueLower,
+            @Param("venuePrimary") String venuePrimary,
+            @Param("hasExclude") boolean hasExclude,
+            @Param("excludeMatchId") UUID excludeMatchId,
+            Pageable pageable
+    );
 }

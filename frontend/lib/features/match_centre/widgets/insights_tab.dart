@@ -28,6 +28,7 @@ class _InsightsTabState extends State<InsightsTab> {
   String _selectedBowler = '';
   PlayerMatchupReportModel? _matchup;
   HistoricalScenarioSearchResponseModel? _similar;
+  TacticalPrecedentsResponseModel? _precedents;
   bool _loadingAnalytics = false;
   String? _analyticsError;
 
@@ -53,6 +54,7 @@ class _InsightsTabState extends State<InsightsTab> {
     final isSample = widget.centre.summary.matchId.startsWith('sample-');
     PlayerMatchupReportModel? h2h;
     HistoricalScenarioSearchResponseModel? sim;
+    TacticalPrecedentsResponseModel? precedents;
 
     if (!isSample) {
       try {
@@ -63,6 +65,10 @@ class _InsightsTabState extends State<InsightsTab> {
           );
         }
         sim = await api.fetchSimilarMatches(
+          matchId: widget.centre.summary.matchId,
+          isLocal: widget.centre.summary.isLocal,
+        );
+        precedents = await api.fetchTacticalPrecedents(
           matchId: widget.centre.summary.matchId,
           isLocal: widget.centre.summary.isLocal,
         );
@@ -100,12 +106,20 @@ class _InsightsTabState extends State<InsightsTab> {
         message: 'Sample demonstration chase situations.',
         matches: [],
       );
+      precedents = const TacticalPrecedentsResponseModel(
+        evaluatedEventsCount: 0,
+        aggregateObservation: 'Sample demonstration mode — connect backend archive for historical tactical precedents.',
+        decisionPatterns: [],
+        precedents: [],
+        attribution: 'SAMPLE_DEMO',
+      );
     }
 
     if (mounted) {
       setState(() {
         _matchup = h2h;
         _similar = sim;
+        _precedents = precedents;
         _loadingAnalytics = false;
       });
     }
@@ -342,6 +356,110 @@ class _InsightsTabState extends State<InsightsTab> {
         CrickCard(
           padding: const EdgeInsets.all(CrickSpacing.lg),
           child: WagonWheelAndShotMap(deliveries: widget.deliveries),
+        ),
+        const SizedBox(height: CrickSpacing.md),
+        CrickCard(
+          padding: const EdgeInsets.all(CrickSpacing.lg),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Expanded(
+                    child: Text('Tactical precedents', style: Theme.of(context).textTheme.titleMedium),
+                  ),
+                  if (_precedents != null) ...[
+                    const SizedBox(width: CrickSpacing.sm),
+                    StatusPill(
+                      label: _precedents!.evaluatedEventsCount > 0
+                          ? '${_precedents!.evaluatedEventsCount} events'
+                          : 'Insufficient data',
+                    ),
+                  ],
+                ],
+              ),
+              const SizedBox(height: 6),
+              if (_precedents == null)
+                Text(
+                  _loadingAnalytics
+                      ? 'Loading historical tactical precedents...'
+                      : 'Tactical precedents unavailable.',
+                  style: Theme.of(context).textTheme.bodySmall,
+                )
+              else if (_precedents!.evaluatedEventsCount == 0 && _precedents!.precedents.isEmpty)
+                Text(
+                  _precedents!.aggregateObservation.isNotEmpty
+                      ? _precedents!.aggregateObservation
+                      : 'Insufficient archived tactical events for this match situation.',
+                  style: Theme.of(context).textTheme.bodySmall,
+                )
+              else ...[
+                Text(
+                  _precedents!.aggregateObservation,
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
+                if (_precedents!.decisionPatterns.isNotEmpty) ...[
+                  const SizedBox(height: CrickSpacing.md),
+                  Wrap(
+                    spacing: CrickSpacing.sm,
+                    runSpacing: CrickSpacing.xs,
+                    children: _precedents!.decisionPatterns.take(4).map((p) {
+                      return StatusPill(
+                        label: '${p.label}: ${p.sharePercent.toStringAsFixed(0)}% (${p.avgOverRunsConceded.toStringAsFixed(1)} rpo)',
+                        crimsonSoft: true,
+                      );
+                    }).toList(),
+                  ),
+                ],
+                if (_precedents!.precedents.isNotEmpty) ...[
+                  const SizedBox(height: CrickSpacing.md),
+                  ..._precedents!.precedents.take(4).map(
+                        (item) => Padding(
+                          padding: const EdgeInsets.only(bottom: 10),
+                          child: Container(
+                            padding: const EdgeInsets.all(12),
+                            decoration: BoxDecoration(
+                              color: CrickColors.canvas,
+                              borderRadius: BorderRadius.circular(8),
+                              border: Border.all(color: CrickColors.border),
+                            ),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Row(
+                                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                  children: [
+                                    Expanded(
+                                      child: Text(
+                                        '${item.matchTitle} · Ov ${item.overNumber}',
+                                        style: const TextStyle(fontWeight: FontWeight.w600),
+                                      ),
+                                    ),
+                                    StatusPill(label: item.decisionCategory),
+                                  ],
+                                ),
+                                const SizedBox(height: 4),
+                                Text(
+                                  '${item.bowlerChosen} · ${item.overRunsConceded} runs, ${item.overWicketsTaken} wkts',
+                                  style: Theme.of(context).textTheme.bodySmall,
+                                ),
+                                if (item.evidenceSummary.isNotEmpty) ...[
+                                  const SizedBox(height: 4),
+                                  Text(
+                                    item.evidenceSummary,
+                                    style: Theme.of(context).textTheme.bodySmall,
+                                  ),
+                                ],
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                ],
+              ],
+            ],
+          ),
         ),
       ],
     );

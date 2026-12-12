@@ -93,7 +93,7 @@ public class MatchService {
                 format == MatchFormat.TEST ? (request.daysScheduled() != null ? request.daysScheduled() : 5) : null
         );
         MatchState state = reconstructState(entity);
-        return MatchDetailResponse.from(entity, state);
+        return MatchDetailResponse.from(entity, state, canModifyMatch(entity));
     }
 
     @Transactional
@@ -236,7 +236,7 @@ public class MatchService {
     @Transactional(readOnly = true)
     public MatchDetailResponse getMatchDetail(UUID matchId) {
         MatchEntity match = findMatchOrThrow(matchId);
-        return MatchDetailResponse.from(match, reconstructState(match));
+        return MatchDetailResponse.from(match, reconstructState(match), canModifyMatch(match));
     }
 
     @Transactional(readOnly = true)
@@ -480,7 +480,14 @@ public class MatchService {
         match.setVisibility("PUBLIC");
         match.setUpdatedAt(Instant.now());
         matchRepository.save(match);
-        return MatchDetailResponse.from(match, reconstructState(match));
+        return MatchDetailResponse.from(match, reconstructState(match), canModifyMatch(match));
+    }
+
+    public boolean canModifyMatch(MatchEntity match) {
+        Optional<UUID> currentUser = CurrentUserContext.currentUserId();
+        return currentUser.isPresent()
+                && match.getCreatedByUserId() != null
+                && currentUser.get().equals(match.getCreatedByUserId());
     }
 
     public MatchEntity findMatchOrThrow(UUID matchId) {

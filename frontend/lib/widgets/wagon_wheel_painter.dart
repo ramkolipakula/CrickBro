@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'package:crickbro/core/theme/crick_theme.dart';
 import 'package:crickbro/data/models/match_models.dart';
+import 'package:crickbro/widgets/crick_card.dart';
 import 'package:flutter/material.dart';
 
 class ShotZonePoint {
@@ -65,24 +66,49 @@ class WagonWheelAndShotMap extends StatelessWidget {
       ));
     }
 
-    if (points.isEmpty) {
-      return const [
-        ShotZonePoint(zone: 'Extra cover', angleRadians: -0.6, distanceFraction: 0.88, runs: 4),
-        ShotZonePoint(zone: 'Midwicket', angleRadians: 2.3, distanceFraction: 0.55, runs: 1),
-        ShotZonePoint(zone: 'Square leg', angleRadians: 2.8, distanceFraction: 0.62, runs: 2),
-        ShotZonePoint(zone: 'Long-on', angleRadians: 1.4, distanceFraction: 0.94, runs: 6),
-      ];
-    }
     return points;
   }
 
   @override
   Widget build(BuildContext context) {
     final shots = _deriveZonesFromCommentary();
-    final hasCommentaryShots = deliveries.any((d) => d.runs > 0);
+    if (shots.isEmpty) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: CrickSpacing.sm,
+            runSpacing: 4,
+            children: [
+              Text('Wagon wheel & shot map', style: Theme.of(context).textTheme.titleMedium),
+              const StatusPill(label: 'Spatial data unavailable'),
+            ],
+          ),
+          const SizedBox(height: CrickSpacing.sm),
+          Text(
+            'Spatial hawk-eye coordinates and scoring-zone deliveries are unavailable for this match.',
+            style: Theme.of(context).textTheme.bodySmall,
+          ),
+        ],
+      );
+    }
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
+        Wrap(
+          alignment: WrapAlignment.spaceBetween,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          spacing: CrickSpacing.sm,
+          runSpacing: 4,
+          children: [
+            Text('Wagon wheel & shot map', style: Theme.of(context).textTheme.titleMedium),
+            const StatusPill(label: 'Illustrative projection'),
+          ],
+        ),
+        const SizedBox(height: CrickSpacing.md),
         Row(
           children: [
             Expanded(
@@ -132,9 +158,7 @@ class WagonWheelAndShotMap extends StatelessWidget {
             borderRadius: BorderRadius.circular(CrickSpacing.radiusControl),
           ),
           child: Text(
-            hasCommentaryShots
-                ? 'Illustrative shot projection inferred from ball commentary; exact hawk-eye coordinates are unavailable from the live feed.'
-                : 'Illustrative shot model shown because spatial tracking data is unavailable for this match.',
+            'Illustrative shot projection inferred from ball commentary; exact hawk-eye coordinates are unavailable from the live feed.',
             style: Theme.of(context).textTheme.bodySmall,
           ),
         ),

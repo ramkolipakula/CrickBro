@@ -1,6 +1,7 @@
 import 'package:crickbro/core/theme/crick_theme.dart';
 import 'package:crickbro/core/utils/cricket_math.dart';
 import 'package:crickbro/data/models/match_models.dart';
+import 'package:crickbro/features/match_centre/create_match_sheet.dart';
 import 'package:crickbro/state/app_state.dart';
 import 'package:crickbro/widgets/crick_card.dart';
 import 'package:crickbro/widgets/state_feedback.dart';
@@ -51,6 +52,15 @@ class _HomeScreenState extends State<HomeScreen> {
   String _selectedFilter = 'All';
   String _inlineSearch = '';
   final TextEditingController _searchController = TextEditingController();
+
+  Future<void> _openCreateMatch() async {
+    final created = await showCreateMatchSheet(context);
+    if (created != null && mounted) {
+      await context.read<AppState>().refreshHomeDashboard();
+      if (!mounted) return;
+      widget.onOpenMatchCentre(created.summary);
+    }
+  }
 
   @override
   void dispose() {
@@ -127,6 +137,7 @@ class _HomeScreenState extends State<HomeScreen> {
             _HomeHeader(
               initials: _initials(state.preferences.displayName),
               unreadCount: unreadCount,
+              onCreateMatch: _openCreateMatch,
               onSearch: widget.onOpenSearch,
               onNotifications: widget.onOpenNotifications,
               onProfile: widget.onOpenSettings,
@@ -332,6 +343,7 @@ class _HomeScreenState extends State<HomeScreen> {
 class _HomeHeader extends StatelessWidget {
   final String initials;
   final int unreadCount;
+  final VoidCallback onCreateMatch;
   final VoidCallback onSearch;
   final VoidCallback onNotifications;
   final VoidCallback onProfile;
@@ -339,6 +351,7 @@ class _HomeHeader extends StatelessWidget {
   const _HomeHeader({
     required this.initials,
     required this.unreadCount,
+    required this.onCreateMatch,
     required this.onSearch,
     required this.onNotifications,
     required this.onProfile,
@@ -367,6 +380,12 @@ class _HomeHeader extends StatelessWidget {
           ),
         ),
         const Spacer(),
+        IconButton(
+          key: const Key('home_create_match_btn'),
+          tooltip: 'New local match',
+          onPressed: onCreateMatch,
+          icon: const Icon(LucideIcons.plus, size: 20),
+        ),
         IconButton(
           tooltip: 'Search cricket',
           onPressed: onSearch,

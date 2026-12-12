@@ -495,6 +495,11 @@ class MatchCentreModel {
   final String dataSource;
   final String freshnessStatus;
   final String? providerNotice;
+  final String status;
+  final String outcomeType;
+  final bool followOnEnforced;
+  final String visibility;
+  final bool canModify;
 
   const MatchCentreModel({
     required this.summary,
@@ -521,6 +526,11 @@ class MatchCentreModel {
     required this.dataSource,
     required this.freshnessStatus,
     this.providerNotice,
+    this.status = 'IN_PROGRESS',
+    this.outcomeType = 'IN_PROGRESS',
+    this.followOnEnforced = false,
+    this.visibility = 'PUBLIC',
+    this.canModify = false,
   });
 
   factory MatchCentreModel.fromLiveJson(Map<String, dynamic> json) {
@@ -659,6 +669,169 @@ class MatchCentreModel {
       dataSource: (json['source'] ?? 'LOCAL_ARCHIVE').toString(),
       freshnessStatus: 'FRESH',
       providerNotice: null,
+      status: (json['status'] ?? 'IN_PROGRESS').toString(),
+      outcomeType: (json['outcomeType'] ?? 'IN_PROGRESS').toString(),
+      followOnEnforced: json['followOnEnforced'] as bool? ?? false,
+      visibility: (json['visibility'] ?? 'PRIVATE').toString(),
+      canModify: json['canModify'] as bool? ?? false,
+    );
+  }
+}
+
+class TeamFormPreviewModel {
+  final String teamName;
+  final List<String> recentForm;
+  final int wins;
+  final int losses;
+  final int drawsOrNoResult;
+  final int matchesEvaluated;
+
+  const TeamFormPreviewModel({
+    required this.teamName,
+    required this.recentForm,
+    required this.wins,
+    required this.losses,
+    required this.drawsOrNoResult,
+    required this.matchesEvaluated,
+  });
+
+  factory TeamFormPreviewModel.fromJson(Map<String, dynamic> json) {
+    return TeamFormPreviewModel(
+      teamName: (json['teamName'] ?? '').toString(),
+      recentForm: (json['recentForm'] as List<dynamic>? ?? const [])
+          .map((e) => e.toString())
+          .toList(),
+      wins: (json['wins'] as num?)?.toInt() ?? 0,
+      losses: (json['losses'] as num?)?.toInt() ?? 0,
+      drawsOrNoResult: (json['drawsOrNoResult'] as num?)?.toInt() ?? 0,
+      matchesEvaluated: (json['matchesEvaluated'] as num?)?.toInt() ?? 0,
+    );
+  }
+}
+
+class HeadToHeadPreviewModel {
+  final int totalMatches;
+  final int teamAWins;
+  final int teamBWins;
+  final int drawsOrNoResult;
+  final String summary;
+
+  const HeadToHeadPreviewModel({
+    required this.totalMatches,
+    required this.teamAWins,
+    required this.teamBWins,
+    required this.drawsOrNoResult,
+    required this.summary,
+  });
+
+  factory HeadToHeadPreviewModel.fromJson(Map<String, dynamic> json) {
+    return HeadToHeadPreviewModel(
+      totalMatches: (json['totalMatches'] as num?)?.toInt() ?? 0,
+      teamAWins: (json['teamAWins'] as num?)?.toInt() ?? 0,
+      teamBWins: (json['teamBWins'] as num?)?.toInt() ?? 0,
+      drawsOrNoResult: (json['drawsOrNoResult'] as num?)?.toInt() ?? 0,
+      summary: (json['summary'] ?? '').toString(),
+    );
+  }
+}
+
+class VenuePreviewModel {
+  final String venueName;
+  final int archivedMatches;
+  final int battingFirstWins;
+  final int chasingWins;
+  final String summary;
+
+  const VenuePreviewModel({
+    required this.venueName,
+    required this.archivedMatches,
+    required this.battingFirstWins,
+    required this.chasingWins,
+    required this.summary,
+  });
+
+  factory VenuePreviewModel.fromJson(Map<String, dynamic> json) {
+    return VenuePreviewModel(
+      venueName: (json['venueName'] ?? '').toString(),
+      archivedMatches: (json['archivedMatches'] as num?)?.toInt() ?? 0,
+      battingFirstWins: (json['battingFirstWins'] as num?)?.toInt() ?? 0,
+      chasingWins: (json['chasingWins'] as num?)?.toInt() ?? 0,
+      summary: (json['summary'] ?? '').toString(),
+    );
+  }
+}
+
+class MatchPreviewModel {
+  final String matchId;
+  final String matchSource;
+  final String teamA;
+  final String teamB;
+  final String format;
+  final String? venue;
+  final bool hasArchiveData;
+  final String status;
+  final String statusMessage;
+  final TeamFormPreviewModel teamAForm;
+  final TeamFormPreviewModel teamBForm;
+  final HeadToHeadPreviewModel headToHead;
+  final VenuePreviewModel? venueSummary;
+  final double? teamAWinOutlookPercent;
+  final double? teamBWinOutlookPercent;
+  final String outlookBasis;
+  final String dataSource;
+
+  const MatchPreviewModel({
+    required this.matchId,
+    required this.matchSource,
+    required this.teamA,
+    required this.teamB,
+    required this.format,
+    this.venue,
+    required this.hasArchiveData,
+    required this.status,
+    required this.statusMessage,
+    required this.teamAForm,
+    required this.teamBForm,
+    required this.headToHead,
+    this.venueSummary,
+    this.teamAWinOutlookPercent,
+    this.teamBWinOutlookPercent,
+    required this.outlookBasis,
+    required this.dataSource,
+  });
+
+  bool get hasOutlook =>
+      status == 'READY' &&
+      teamAWinOutlookPercent != null &&
+      teamBWinOutlookPercent != null;
+
+  factory MatchPreviewModel.fromJson(Map<String, dynamic> json) {
+    return MatchPreviewModel(
+      matchId: (json['matchId'] ?? '').toString(),
+      matchSource: (json['matchSource'] ?? 'LOCAL').toString(),
+      teamA: (json['teamA'] ?? 'Team A').toString(),
+      teamB: (json['teamB'] ?? 'Team B').toString(),
+      format: (json['format'] ?? 'T20').toString(),
+      venue: json['venue'] as String?,
+      hasArchiveData: json['hasArchiveData'] as bool? ?? false,
+      status: (json['status'] ?? 'INSUFFICIENT_DATA').toString(),
+      statusMessage: (json['statusMessage'] ?? '').toString(),
+      teamAForm: TeamFormPreviewModel.fromJson(
+        (json['teamAForm'] as Map<String, dynamic>?) ?? const {},
+      ),
+      teamBForm: TeamFormPreviewModel.fromJson(
+        (json['teamBForm'] as Map<String, dynamic>?) ?? const {},
+      ),
+      headToHead: HeadToHeadPreviewModel.fromJson(
+        (json['headToHead'] as Map<String, dynamic>?) ?? const {},
+      ),
+      venueSummary: json['venueSummary'] != null
+          ? VenuePreviewModel.fromJson(json['venueSummary'] as Map<String, dynamic>)
+          : null,
+      teamAWinOutlookPercent: (json['teamAWinOutlookPercent'] as num?)?.toDouble(),
+      teamBWinOutlookPercent: (json['teamBWinOutlookPercent'] as num?)?.toDouble(),
+      outlookBasis: (json['outlookBasis'] ?? '').toString(),
+      dataSource: (json['dataSource'] ?? 'NO_ARCHIVE_DATA').toString(),
     );
   }
 }

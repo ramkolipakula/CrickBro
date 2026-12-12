@@ -113,3 +113,19 @@
 | Flutter Analyze & Tests | `cd frontend; flutter analyze --no-fatal-infos --no-fatal-warnings --no-pub; flutter test --coverage --no-pub` | **PASS** (29/29 tests) | Includes `intelligence_ml_widget_test.dart` covering `PYTHON_ML`, `HEURISTIC_FALLBACK`, `INSUFFICIENT_DATA`, and `SERVICE_UNAVAILABLE` states without fabricated probabilities or ECE. |
 
 - **Remaining Deployment Requirements:** `crickbro.ml.enabled` remains `false` by default; Stage 1 heuristic Win Probability remains authoritative until a real Cricsheet archive is ingested, a Win Probability model is trained and beats the Stage 1 baseline on Brier/log-loss/ECE, and the FastAPI service is deployed with `CRICKBRO_WP_ARTIFACT` + `CRICKBRO_WP_SHA256` configured. Bowling Allocation ML remains gated on Win Probability archive promotion.
+
+---
+
+## 6. Stage 3 Planning Baseline Update (2026-12-12, `daeae4b`)
+
+Following the Stage 2 **CONDITIONAL PASS** (`stage2_audit_report.md`), direct source inspection for Stage 3 Master Planning confirmed:
+
+| Area | Verified Current State | Stage 3 Target Phase |
+|---|---|---|
+| **Local Match Creation, Ball Scoring, Test Controls & Replay UI** | Backend APIs (`POST /api/matches`, `/events`, `/declare`, `/follow-on`, `/draw`, `/api/replays/**`, `/tactical-precedents`) complete; Flutter UI missing | **Phase 10 (P0)** |
+| **`MatchPreviewScreen`** | UI-only/mocked (`'W W L W W'`, `'58% / 42%'`, local `_reminderSet`) | **Phase 10 (P0)** |
+| **Historical Match Browser & Cricsheet Import UI** | Scenario-similarity search exists; general filtered match browser (`GET /api/historical/matches`) & Flutter import UI missing | **Phase 11 (P0/P1)** |
+| **`PlayerProfileScreen`, Matchup Explorer, `SeriesHubScreen`, `PointsTableScreen`** | `PlayerProfileScreen` still has offline sample fallback on `catch (_)`; `SeriesHubScreen` & `PointsTableScreen` 100% hardcoded; no Matchup Explorer or Comparison UI | **Phase 12 (P0/P1)** |
+| **Phase/Venue/Partnership/Calibration Analytics** | `TacticalConstants` & evaluation endpoints exist; phase/venue/partnership APIs & Calibration UI missing | **Phase 13 (P1)** |
+| **AI Assistant & Personalization** | `GROUNDED_ENGINE` limited to basic keyword routing; Flutter has mocked voice buttons; `Follow` & `Mark all read` local-only; `SettingsScreen` dead chevron | **Phase 14 (P1)** |
+| **Production Readiness & Stage 2 Ops Prerequisites** | Rate limiting, query timeouts, live Supabase preflight script, and deployment/backup runbook needed; `crickbro.ml.enabled` remains `false` | **Phase 15 (P0/P1)** |

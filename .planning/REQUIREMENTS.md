@@ -1,80 +1,106 @@
-# Requirements: CrickBro Stage 1.5 — Stabilization & Security Foundation
+# Requirements: CrickBro
 
-**Defined:** 2026-12-10
-**Core Value:** Every cricket match score, analytical statistic, tactical insight, and prediction surfaced to users must be backed by verified domain rules, honest error states, strict user-level security boundaries, and reproducible data.
-
-## Stage 1.5 Requirements
-
-Requirements for Stage 1.5 stabilization & security gate. Every requirement maps to an integer phase (`Phase 1`–`Phase 5`) in `.planning/ROADMAP.md`.
-
-### Git Baseline & Packaging (`BASE`)
-
-- [ ] **BASE-01**: Every modified tracked file (`32`) and untracked entry (`33` total: `12` non-`.planning/` + `21` `.planning/` docs) on `HEAD d85dfe7` undergoes exact file-by-file diff review (Task E) and is staged/committed ONLY via explicit file paths per approved commit group (never `git add .` / `-A` / `-u`), leaving `frontend design/` untouched, preserving `V1`–`V4`, and never claiming the working tree is clean while intentionally untouched entries remain.
-- [ ] **BASE-02**: Production Spring Boot packaging isolates `io.zonky.test:embedded-postgres` so release/runtime JARs exclude embedded database binaries while `embedded-pg` local dev & test harnesses keep working (`@Profile("embedded-pg")`).
-- [ ] **BASE-03**: Unused dependencies (`shared_preferences` in `frontend/pubspec.yaml` unless wired cleanly, or redundant stubs) are audited and stale project documentation (`README.md`, `docs/ARCHITECTURE.md`) aligns with Flutter + Spring Boot + Python Stage 2 direction without deleting user-owned archives.
-
-### Backend Correctness, Bounded Queries & Validation (`BFIX`)
-
-- [ ] **BFIX-01**: `TacticalEventExtractor`, `BowlingAllocationPredictor`, and `HistoricalTacticalService` share canonical `MatchPhase` & `DecisionCategory` constants/enums so historical tactical priors fire accurately instead of silently evaluating to `0.0`.
-- [ ] **BFIX-02**: Remaining full-archive scans and N+1 loops in `PlayerMatchupService`, `BowlingAllocationPredictor`, `HistoricalTacticalService`, `WinProbabilityEvaluator` (bounded queries per batch of matches `O(1)` per batch / `O(M / B)` total instead of `O(M)` per-match N+1), and `PlayerDirectoryService` are replaced by bounded SQL-filtered queries and batched repository lookups.
-- [ ] **BFIX-03**: `DiscoveryService.getPlayerProfile` uses `DismissalType.countsAsTeamWicket()` and `DismissalType.creditsBowler()`, handles `outs == 0` unbeaten average cleanly without returning total runs as batting average, and `HistoricalModels.ScenarioQueryRequest` supports 4-innings / >50-over Test match inputs cleanly.
-- [ ] **BFIX-04**: Unbounded request fields (`AiChatRequest`, `CreateReelRequest`, `CreateCommentRequest`, `SendFanMessageRequest`, `ImportCricsheetRequest.sourceName`, `ReplayControlRequest.sourceName`, `UserPreferenceDto` lists) have explicit `@Size` bounds; `CricketDataOrgProvider` handles non-standard over strings safely; `StreamingMatchmakingService.sessions` evicts expired sessions; MDC `correlationId` appears in console log patterns.
-
-### Security, Authentication & Supabase RLS (`SEC` / `RLS`)
-
-- [ ] **SEC-01**: Spring Security OAuth2 Resource Server validates Supabase-issued JWTs using the signing algorithm verified against target Supabase config (Task A — supporting `ES256`/`RS256` JWKS with rotation or verified configured algorithm, never assuming without evidence), enforcing `iss`, `aud = authenticated`, `exp`/`nbf`, and canonical UUID `sub`; `user_profiles.id` equals the verified `sub` UUID across all ownership columns without surrogate divergence or caller-supplied `clientId` trust.
-- [ ] **SEC-02**: Access policy enforces **public read** for genuinely public canonical cricket data (`GET /api/live-matches/**`, public `GET /api/matches/**`, `GET /api/intelligence/**`, `GET /api/historical/**` read queries, `GET /api/discovery/**`, `GET /api/reels/**`, `/actuator/health`) and requires verified JWT (`401` when absent/invalid) for all state-mutating endpoints, historical imports, local match creation/scoring/replays, match publishing, matchmaking, reporting, private matches, and private user resources (`403` on cross-user access), preventing indirect leakage via intelligence/discovery/match/replay endpoints. Swagger UI & OpenAPI docs are disabled by default in production/Supabase profiles while preserved in local/dev.
-- [ ] **RLS-01**: Additive Flyway migration (`V5`, keeping `V1`–`V4` untouched and existing V3 rows/PKs intact) creates `user_profiles` (`id = sub` UUID) and `creator_follows`, adds nullable `owner_user_id` (`REFERENCES user_profiles(id)`) to strictly user-owned tables (`user_preferences`, `ai_conversations`, `reel_user_states`, `fan_connect_reports`, creator `reels`), and adds `created_by_user_id` + `visibility` (`'PUBLIC'`/`'PRIVATE'`) on `matches` — defaulting new user-created matches and replay imports to `'PRIVATE'` with explicit authenticated publishing, leaving `canonical_archive = true` matches unowned and publicly readable while protecting `PRIVATE` matches AND their child tables (`innings`, `ball_events`, `replay_sessions`) against direct or indirect access, with legacy `owner_user_id IS NULL` handling explicitly documented (Task D).
-- [ ] **RLS-02**: Runtime DB role `crickbro_app` (`NOSUPERUSER`, `NOCREATEDB`, `NOCREATEROLE`, `NOBYPASSRLS`) is provisioned securely outside Flyway migrations (separate from `spring.flyway.user` migration credentials, verifying target Supabase role provisioning & pooling behavior in Task C before implementation), Flyway `V5` grants schema/table DML + sequence access to `crickbro_app` while revoking direct PostgREST `anon` / `authenticated` / `PUBLIC` access (after confirming Flutter uses Spring Boot exclusively in Task B), applies `ENABLE` + `FORCE ROW LEVEL SECURITY` across user-owned tables plus `matches`/`innings`/`ball_events`/`replay_sessions`, propagates identity via transaction-local `set_config('app.current_user_id', ..., true)` reset on commit/rollback, and is tested directly under `crickbro_app`.
-
-### Flutter Integration, Truthfulness & Release Hardening (`FLUT`)
-
-- [ ] **FLUT-01**: Silent catch-to-`SampleDataRepository` / fabricated fallbacks are removed across `AppState`, `InsightsTab`, `TeamProfileScreen`, and `ReelStageCard`; real backend HTTP/transport failures activate `DataFeedStatus.error` and actionable retry UI without misrepresenting mock data as live.
-- [ ] **FLUT-02**: Unbacked Stage 2 features (`MatchPreviewScreen`, `SeriesHubScreen`, `PointsTableScreen`, AI mic/speaker voice controls, simulated Fan Connect / static Reels) remain preserved cleanly and explicitly distinguish demo/planned preview states from real persisted actions — never emitting false `'Report recorded'` or persisted confirmations on error.
-- [ ] **FLUT-03**: `MatchSummaryModel.fromLocalJson` and `MatchCentreModel.fromLocalDetailJson` consume authoritative `battingFirstTeam`, `striker`, `nonStriker`, and `currentBowler` fields from backend JSON; `CrickbroApiService` parses pagination headers; `FixturesScreen` `_dayOffset` filtering and `SettingsScreen` profile interaction work accurately without breaking controls.
-- [ ] **FLUT-04**: Flutter authenticates via Supabase Auth session flow, stores session tokens securely (`flutter_secure_storage`), attaches `Authorization: Bearer <token>` on API calls, handles `401`/expired sessions gracefully, adds `<uses-permission android:name="android.permission.INTERNET"/>` to `android/app/src/main/AndroidManifest.xml`, hardens release build signing/HTTPS config, and retains verified `package:flutter/material.dart` imports without mass refactoring.
-
-### Cross-Stack Verification & Gates (`TEST`)
-
-- [ ] **TEST-01**: Backend & Flutter tests cover tactical prior regression, bounded SQL query counts, `401`/`403` auth boundaries, actual `NOBYPASSRLS` Postgres RLS enforcement across two users, HTTP `200` + `401`/`503` Flutter widget rendering paths, and `fromLocalDetailJson` Team-B-bats-first parsing.
-- [ ] **TEST-02**: JaCoCo (`backend`), `flutter test --coverage` (`frontend`), warning/error-gating analyzer verification (`flutter analyze --no-fatal-infos --no-pub`), and CI workflow run reproducibly from clean workspace as Stage 1.5 exit gate.
-
-## Stage 2 Requirements (`v2` — Deferred, Not Executed in Stage 1.5)
-
-Tracked to preserve full product architecture continuity while strictly outside Stage 1.5:
-
-- **DATA-01**: Canonical `V6` cricket schema (`teams`, `venues`, `competitions`, `seasons`, `match_squads`, Super Over innings model, relaxed `batter_runs` range, raw Cricsheet JSON archive storage, `ingestion_jobs`).
-- **DATA-02**: Async streaming/worker Cricsheet bulk ingestion pipeline supporting `balls_per_over`, multi-day dates, `powerplays`, `replacements`, and incremental dataset checkpoints.
-- **ML-01**: Python ML pipeline with causal point-in-time feature extraction, match-grouped chronological train/val/test split, leakage guardrails, Brier/log-loss calibration, `ml_model_versions` registry, and FastAPI/gRPC inference integrated with Spring Boot.
-- **MEDIA-01**: Real LLM companion integration, native STT/TTS, LiveKit/TURN Fan Connect transport, and object-storage video CDN for Reels.
-
-## Traceability
-
-| Requirement | Phase | Status |
-|---|---|---|
-| BASE-01 | Phase 1 (`Stage 1.5.0`) | Pending Approval |
-| BASE-02 | Phase 1 (`Stage 1.5.0`) | Pending Approval |
-| BASE-03 | Phase 1 (`Stage 1.5.0`) | Pending Approval |
-| BFIX-01 | Phase 2 (`Stage 1.5.1`) | Pending Approval |
-| BFIX-02 | Phase 2 (`Stage 1.5.1`) | Pending Approval |
-| BFIX-03 | Phase 2 (`Stage 1.5.1`) | Pending Approval |
-| BFIX-04 | Phase 2 (`Stage 1.5.1`) | Pending Approval |
-| SEC-01 | Phase 3 (`Stage 1.5.2`) | Pending Approval |
-| SEC-02 | Phase 3 (`Stage 1.5.2`) | Pending Approval |
-| RLS-01 | Phase 3 (`Stage 1.5.2`) | Pending Approval |
-| RLS-02 | Phase 3 (`Stage 1.5.2`) | Pending Approval |
-| FLUT-01 | Phase 4 (`Stage 1.5.3`) | Pending Approval |
-| FLUT-02 | Phase 4 (`Stage 1.5.3`) | Pending Approval |
-| FLUT-03 | Phase 4 (`Stage 1.5.3`) | Pending Approval |
-| FLUT-04 | Phase 4 (`Stage 1.5.3`) | Pending Approval |
-| TEST-01 | Phase 5 (`Stage 1.5.4`) | Pending Approval |
-| TEST-02 | Phase 5 (`Stage 1.5.4`) | Pending Approval |
-
-**Coverage:**
-- Stage 1.5 requirements: 17 total
-- Mapped to phases: 17
-- Unmapped: 0
+**Core Value:** Every cricket match score, analytical statistic, tactical insight, and prediction surfaced to users must be backed by verified domain rules, honest error states, strict user-level security boundaries, and reproducible empirical data.
 
 ---
-*Requirements defined: 2026-12-10*
-*Last updated: 2026-12-10 after Stage 1.5 plan definition*
+
+## Completed Baseline: Stage 1.5 (`BASE`, `BFIX`, `SEC`, `RLS`, `FLUT`, `TEST`) & Stage 2 (`DATA`, `ML`)
+
+- **Stage 1.5 (Phases 1–5):** Complete (`17/17` requirements implemented and verified).
+- **Stage 2 (Phases 6–9):** **CONDITIONAL PASS** (`stage2_audit_report.md`, `daeae4b`). Code, schema (`V6`–`V8`), RLS, Python ML leakage/contract tests (`10/10`), Spring Boot (`91/91`), and Flutter (`30/30` + web build) verified locally.
+- **Stage 2 External Operational Prerequisites (Remain Pending):**
+  - Live remote Supabase verification (`crickbro_app`, `crickbro_ml_ro`, JWKS `ES256`/`RS256`, pooling mode).
+  - Real Cricsheet archive bulk ingestion.
+  - Real Win Probability ML model training & promotion (`crickbro.ml.enabled` remains `false`).
+
+---
+
+## Stage 3 Requirements — Complete Cricket Analytics Product (`v3.0`)
+
+**Defined:** 2026-12-12
+**Priority Legend:**
+- **P0:** Essential for core Stage 3 product (MVP)
+- **P1:** Important Stage 3 product capabilities
+- **P2:** Advanced capabilities (gated on prerequisites / optional config)
+- **P3:** Future enhancements (deferred beyond Stage 3)
+
+### Match Centre & Interactive Scoring (`MC`)
+
+- [x] **MC-01 (P0):** Authenticated Flutter flow to create local matches (`POST /api/matches` for `T20`, `ODI`, `TEST`), score deliveries ball-by-ball with idempotency keys (`POST /api/matches/{id}/events`), and execute Test match controls (`declare`, `follow-on`, `draw`) with loading/validation/error states.
+- [x] **MC-02 (P0):** Authenticated Flutter replay control bar on local/imported matches wired to `/api/replays/**` (step ball, jump to over, reset/pause) without altering Stage 1 `MatchEngine` deterministic state.
+- [x] **MC-03 (P0):** `InsightsTab` in `MatchCentreScreen` wires `/api/live-matches/{id}/tactical-precedents` and `/api/matches/{id}/tactical-precedents`, displaying historical precedent outcomes alongside honest `INSUFFICIENT_DATA` / error states.
+- [x] **MC-04 (P0):** `MatchPreviewScreen` replaces hardcoded `'W W L W W'`, `'58% / 42%'`, and local-only `_reminderSet` with a real backend preview endpoint (`GET /api/matches/{id}/preview` / `GET /api/live-matches/{id}/preview`) returning recent team form, venue summary, H2H record, and honest `INSUFFICIENT_DATA` when archive matches are absent.
+- [x] **MC-05 (P1):** `WagonWheelPainter` and scoring-zone displays clearly label illustrative trajectories when spatial coordinates are absent and compute real run-distribution zones from `ball_events` where available.
+
+### Historical Cricket Explorer & Ingestion (`HIST`)
+
+- [ ] **HIST-01 (P0):** Backend paginated historical match search endpoint (`GET /api/historical/matches`) supporting filters for `format`, `team`, `venue`, `competition`, `season`, `fromDate`, `toDate`, `superOverOnly`, and `resultType` backed by indexed SQL queries on `V6` tables (`matches`, `teams`, `venues`, `competitions`, `seasons`) with `PUBLIC`/`canonical_archive` visibility enforcement.
+- [ ] **HIST-02 (P0):** Flutter `ArchiveExplorerScreen` evolves into a two-mode Historical Cricket Explorer: (1) Match Browser with filter chips and pagination opening directly into `MatchCentreScreen`, and (2) existing Scenario Similarity search.
+- [ ] **HIST-03 (P1):** Backend `GET /api/historical/datasets` exposes `dataset_versions` and `ingestion_jobs` coverage summaries (respecting `V8` authenticated `ingestion_jobs` RLS), and Flutter provides an authenticated Cricsheet `.json`/`.zip` batch import & dataset status view wired to `POST /api/historical/import/batch`.
+
+### Player, Team & Series Intelligence (`INTEL`)
+
+- [ ] **INTEL-01 (P0):** Fix `PlayerProfileScreen` to remove silent offline sample fallback on `catch (_)` and render honest loading/empty/error+retry states matching `TeamProfileScreen`.
+- [ ] **INTEL-02 (P0):** Backend & Flutter format-segmented (`T20`, `ODI`, `TEST`) and season-segmented batting & bowling statistics on `PlayerProfileDto` and `TeamProfileDto`, with explicit `dataSource` and `matchCount` provenance.
+- [ ] **INTEL-03 (P0):** Flutter **Batter vs Bowler Matchup Explorer** wired to existing `GET /api/historical/matchups` with format/competition/season/date filters and honest sample-size indicators.
+- [ ] **INTEL-04 (P1):** Backend & Flutter **Player Comparison** (2 batters or 2 bowlers side-by-side) and **Team Head-to-Head Comparison** (`GET /api/discovery/compare/players`, `GET /api/discovery/compare/teams`).
+- [ ] **INTEL-05 (P1):** Backend `GET /api/discovery/series` & `GET /api/discovery/series/{id}/standings` aggregating `V6` `competitions`, `seasons`, and `matches` (computed W/L/T/NR/NRR/Pts), replacing 100% hardcoded `SeriesHubScreen` and `PointsTableScreen` with real data + honest empty state when no series matches exist.
+
+### Advanced Cricket Analytics (`ADV`)
+
+- [ ] **ADV-01 (P1):** Backend & Flutter **Phase-Wise Analytics** (`POWERPLAY`, `MIDDLE`, `DEATH`) for matches, teams, and players (run rate, wicket rate, boundary %, dot-ball %, bowling economy) computed from canonical `ball_events`.
+- [ ] **ADV-02 (P1):** Backend & Flutter **Venue Intelligence** (`GET /api/historical/venues`, `GET /api/historical/venues/{id}/analytics`) using `V6` `venues` (average 1st-innings score, chase win %, format breakdown, pace vs spin wicket/economy splits where bowler style/archive data exists).
+- [ ] **ADV-03 (P1):** Backend & Flutter **Partnership & Scoring Pattern Breakdown** per innings (partnership runs/balls/run-rate contributions, boundary/dot/single distribution).
+- [ ] **ADV-04 (P1):** Flutter **Model Calibration & Evaluation Dashboard** wired to existing `GET /api/intelligence/win-probability/evaluation` and `GET /api/intelligence/ml/evaluations` displaying Brier score, log loss, ECE, sample/match counts, and `crickbro.ml.enabled` status honestly.
+
+### AI Cricket Assistant (`AI`)
+
+- [ ] **AI-01 (P1):** Expand `AiCompanionService` (`GROUNDED_ENGINE`) deterministic query routing to support player profiles, team profiles, venue analytics, and historical match lookups with structured source citations (`dataSource`, `sampleSize`) and explicit error/unavailable reporting (removing silent exception swallows).
+- [ ] **AI-02 (P1):** Remove or honestly gate non-functional mocked voice STT/TTS buttons (`_VoicePhase.listening`, `'Use sample voice'`, no-op `onToggleSpeak`) in Flutter `AiChatScreen` / `ChatConversationScreen`.
+
+### User Experience & Personalization (`UX`)
+
+- [ ] **UX-01 (P1):** Additive Flyway `V9` migration adding `saved_matches`, `saved_players`, and `user_notifications` tables with `owner_user_id = current_app_user_id()`, `NOBYPASSRLS` grants to `crickbro_app`, and `ENABLE` + `FORCE ROW LEVEL SECURITY`.
+- [ ] **UX-02 (P1):** Backend & Flutter persisted **Saved Matches**, **Follow/Save Players** (fixing local-only `_following` in `PlayerProfileScreen`), and **Persistent Notifications** (`Mark all read` persisted in DB).
+- [ ] **UX-03 (P1):** Personalized Home dashboard section driven by `UserPreferenceDto` (`favoriteTeams`, `favoritePlayers`, `preferredFormats`) and `SettingsScreen` overhaul (fix dead profile-card chevron, replace hardcoded 5–6 favorite chips with searchable canonical teams/players).
+
+### Production Readiness & Operational Hardening (`PROD`)
+
+- [ ] **PROD-01 (P0):** API rate limiting / abuse protection on public search, matchup, AI chat, and batch-import endpoints, plus SQL statement/query timeout guardrails.
+- [ ] **PROD-02 (P0):** Cross-stack health, readiness, and observability contract: Spring Boot Actuator + Python ML `/health` readiness probe, structured MDC `correlationId` propagation across Spring Boot ↔ Python ML calls, and deployment/backup-recovery runbooks (`docker-compose.yml` + cloud runbook).
+- [ ] **PROD-03 (P0):** Automated **Live Supabase Preflight Verification** script/checklist validating `crickbro_app` (`NOBYPASSRLS`), `crickbro_ml_ro` (read-only), JWKS `ES256`/`RS256`, and pooling mode (`5432` vs `6543` `prepareThreshold=0`) without weakening `V1`–`V9` RLS.
+- [ ] **PROD-04 (P0):** Stage 3 cross-stack exit gate (`mvnw clean verify`, `pytest`, `flutter analyze`, `flutter test --coverage`, `flutter build web`, `V1`–`V9` RLS isolation tests) with `crickbro.ml.enabled` remaining `false` until Stage 2 operational ML promotion is executed.
+
+---
+
+## Future / Deferred Requirements (`P2`–`P3` — Not in Stage 3 MVP)
+
+- **ML-02 (P2):** Bowling Allocation ML model training & promotion (explicitly gated on Stage 2 Win Probability model promotion against real Cricsheet archive).
+- **AI-03 (P2):** Optional external LLM synthesis layer strictly grounded in CrickBro backend tool outputs (never fabricated stats; disabled when no LLM key is configured).
+- **UX-04 (P3):** Push notifications (FCM/APNs) and multi-step user onboarding wizard.
+- **MEDIA-02 (P3):** Real Reels video object-storage CDN playback and LiveKit/WebRTC Fan Connect media transport.
+
+---
+
+## Stage 3 Traceability
+
+| Requirement | Priority | Phase | Status |
+|---|---|---|---|
+| MC-01, MC-02, MC-03, MC-04 | P0 | Phase 10 (`Stage 3.0`) | Complete |
+| MC-05 | P1 | Phase 10 (`Stage 3.0`) | Complete |
+| HIST-01, HIST-02 | P0 | Phase 11 (`Stage 3.1`) | Planned |
+| HIST-03 | P1 | Phase 11 (`Stage 3.1`) | Planned |
+| INTEL-01, INTEL-02, INTEL-03 | P0 | Phase 12 (`Stage 3.2`) | Planned |
+| INTEL-04, INTEL-05 | P1 | Phase 12 (`Stage 3.2`) | Planned |
+| ADV-01, ADV-02, ADV-03, ADV-04 | P1 | Phase 13 (`Stage 3.3`) | Planned |
+| AI-01, AI-02, UX-01, UX-02, UX-03 | P1 | Phase 14 (`Stage 3.4`) | Planned |
+| PROD-01, PROD-02, PROD-03, PROD-04 | P0 | Phase 15 (`Stage 3.5`) | Planned |
+
+**Coverage:**
+- Stage 3 requirements: 24 total (`P0`: 12, `P1`: 12)
+- Mapped to phases (10–15): 24
+- Unmapped: 0
+- Deferred (`P2`–`P3`): 4 (`ML-02`, `AI-03`, `UX-04`, `MEDIA-02`)
+
+---
+*Last updated: 2026-12-12 after Stage 3 Master Planning & Product Architecture*

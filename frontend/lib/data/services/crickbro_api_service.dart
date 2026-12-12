@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:crickbro/core/network/api_client.dart';
 import 'package:crickbro/data/models/intelligence_models.dart';
 import 'package:crickbro/data/models/match_models.dart';
@@ -537,5 +539,169 @@ class CrickbroApiService {
   Future<UserPreferenceModel> savePreferences(UserPreferenceModel prefs) async {
     final json = await _client.putJson('/api/preferences', body: prefs.toJson());
     return UserPreferenceModel.fromJson(json as Map<String, dynamic>);
+  }
+
+  Future<MatchCentreModel> createMatch({
+    required String teamA,
+    required String teamB,
+    required String battingFirstTeam,
+    required String format,
+    int? oversPerInnings,
+    int? daysScheduled,
+    String? venue,
+    String? matchDate,
+  }) async {
+    final json = await _client.postJson(
+      '/api/matches',
+      body: {
+        'teamA': teamA,
+        'teamB': teamB,
+        'battingFirstTeam': battingFirstTeam,
+        'format': format,
+        'oversPerInnings': ?oversPerInnings,
+        'daysScheduled': ?daysScheduled,
+        if (venue != null && venue.trim().isNotEmpty) 'venue': venue.trim(),
+        if (matchDate != null && matchDate.trim().isNotEmpty) 'matchDate': matchDate.trim(),
+      },
+    );
+    return MatchCentreModel.fromLocalDetailJson(json as Map<String, dynamic>);
+  }
+
+  Future<Map<String, dynamic>> submitBallEvent({
+    required String matchId,
+    required String batter,
+    required String nonStriker,
+    required String bowler,
+    required int batterRuns,
+    int extras = 0,
+    String extraType = 'NONE',
+    bool wicket = false,
+    String? dismissalType,
+    String? dismissedBatter,
+    String? nextBatter,
+    String? idempotencyKey,
+  }) async {
+    final key = (idempotencyKey != null && idempotencyKey.trim().isNotEmpty)
+        ? idempotencyKey.trim()
+        : newIdempotencyKey();
+    final json = await _client.postJson(
+      '/api/matches/$matchId/events',
+      headers: {'X-Idempotency-Key': key},
+      body: {
+        'idempotencyKey': key,
+        'batter': batter,
+        'nonStriker': nonStriker,
+        'bowler': bowler,
+        'batterRuns': batterRuns,
+        'extras': extras,
+        'extraType': extraType,
+        'wicket': wicket,
+        if (dismissalType != null && dismissalType.isNotEmpty) 'dismissalType': dismissalType,
+        if (dismissedBatter != null && dismissedBatter.isNotEmpty) 'dismissedBatter': dismissedBatter,
+        if (nextBatter != null && nextBatter.isNotEmpty) 'nextBatter': nextBatter,
+      },
+    );
+    return (json as Map<String, dynamic>?) ?? const {};
+  }
+
+  Future<Map<String, dynamic>> declareInnings(
+    String matchId, {
+    bool enforceFollowOn = false,
+  }) async {
+    final json = await _client.postJson(
+      '/api/matches/$matchId/declare',
+      query: {'enforceFollowOn': '$enforceFollowOn'},
+    );
+    return (json as Map<String, dynamic>?) ?? const {};
+  }
+
+  Future<Map<String, dynamic>> enforceFollowOn(String matchId) async {
+    final json = await _client.postJson('/api/matches/$matchId/follow-on');
+    return (json as Map<String, dynamic>?) ?? const {};
+  }
+
+  Future<Map<String, dynamic>> declareTestDraw(
+    String matchId, {
+    String? reason,
+  }) async {
+    final json = await _client.postJson(
+      '/api/matches/$matchId/draw',
+      query: reason != null && reason.trim().isNotEmpty ? {'reason': reason.trim()} : null,
+    );
+    return (json as Map<String, dynamic>?) ?? const {};
+  }
+
+  Future<MatchPreviewModel> fetchMatchPreview({
+    required String matchId,
+    required bool isLocal,
+    String? teamA,
+    String? teamB,
+    String? format,
+    String? venue,
+  }) async {
+    final path = isLocal
+        ? '/api/matches/$matchId/preview'
+        : '/api/live-matches/$matchId/preview';
+    final query = <String, String>{};
+    if (!isLocal) {
+      if (teamA != null && teamA.isNotEmpty) query['teamA'] = teamA;
+      if (teamB != null && teamB.isNotEmpty) query['teamB'] = teamB;
+      if (format != null && format.isNotEmpty) query['format'] = format;
+      if (venue != null && venue.isNotEmpty) query['venue'] = venue;
+    }
+    final json = await _client.getJson(path, query: query.isEmpty ? null : query);
+    return MatchPreviewModel.fromJson(json as Map<String, dynamic>);
+  }
+
+  Future<ReplayStatusModel?> fetchReplayStatus(String matchId) async {
+    try {
+      final json = await _client.getJson('/api/matches/$matchId/replay/status');
+      return ReplayStatusModel.fromJson(json as Map<String, dynamic>);
+    } on ApiException catch (e) {
+      if (e.statusCode == 404) {
+        return null;
+      }
+      rethrow;
+    }
+  }
+
+  Future<ReplayStatusModel> controlReplay(
+    String matchId, {
+    required String action,
+    String mode = 'STEP',
+    int steps = 1,
+    int speedMs = 0,
+  }) async {
+    final json = await _client.postJson(
+      '/api/matches/$matchId/replay',
+      body: {
+        'mode': mode,
+        'action': action,
+        'steps': steps,
+        'speedMs': speedMs,
+      },
+    );
+    return ReplayStatusModel.fromJson(json as Map<String, dynamic>);
+  }
+
+  Future<TacticalPrecedentsResponseModel> fetchTacticalPrecedents({
+    required String matchId,
+    required bool isLocal,
+  }) async {
+    final path = isLocal
+        ? '/api/matches/$matchId/tactical-precedents'
+        : '/api/live-matches/$matchId/tactical-precedents';
+    final json = await _client.getJson(path);
+    return TacticalPrecedentsResponseModel.fromJson(json as Map<String, dynamic>);
+  }
+
+  static String newIdempotencyKey() {
+    final rng = math.Random.secure();
+    final bytes = List<int>.generate(16, (_) => rng.nextInt(256));
+    bytes[6] = (bytes[6] & 0x0f) | 0x40;
+    bytes[8] = (bytes[8] & 0x3f) | 0x80;
+    String hex(int b) => b.toRadixString(16).padLeft(2, '0');
+    final h = bytes.map(hex).join();
+    return '${h.substring(0, 8)}-${h.substring(8, 12)}-${h.substring(12, 16)}-${h.substring(16, 20)}-${h.substring(20)}';
   }
 }

@@ -597,3 +597,168 @@ class HistoricalScenarioSearchResponseModel {
     );
   }
 }
+
+class ReplayStatusModel {
+  final String sessionId;
+  final String matchId;
+  final String status;
+  final String mode;
+  final int speedMs;
+  final int currentPosition;
+  final int totalEvents;
+  final double progressPercent;
+  final String? sourceName;
+  final String? errorMessage;
+
+  const ReplayStatusModel({
+    required this.sessionId,
+    required this.matchId,
+    required this.status,
+    required this.mode,
+    required this.speedMs,
+    required this.currentPosition,
+    required this.totalEvents,
+    required this.progressPercent,
+    this.sourceName,
+    this.errorMessage,
+  });
+
+  factory ReplayStatusModel.fromJson(Map<String, dynamic> json) {
+    return ReplayStatusModel(
+      sessionId: (json['sessionId'] ?? '').toString(),
+      matchId: (json['matchId'] ?? '').toString(),
+      status: (json['status'] ?? 'READY').toString(),
+      mode: (json['mode'] ?? 'STEP').toString(),
+      speedMs: (json['speedMs'] as num?)?.toInt() ?? 0,
+      currentPosition: (json['currentPosition'] as num?)?.toInt() ?? 0,
+      totalEvents: (json['totalEvents'] as num?)?.toInt() ?? 0,
+      progressPercent: (json['progressPercent'] as num?)?.toDouble() ?? 0.0,
+      sourceName: json['sourceName'] as String?,
+      errorMessage: json['errorMessage'] as String?,
+    );
+  }
+}
+
+class DecisionPatternSummaryModel {
+  final String category;
+  final String label;
+  final int count;
+  final double sharePercent;
+  final double avgOverRunsConceded;
+  final double avgOverWicketsTaken;
+  final double? chasingWinPercent;
+
+  const DecisionPatternSummaryModel({
+    required this.category,
+    required this.label,
+    required this.count,
+    required this.sharePercent,
+    required this.avgOverRunsConceded,
+    required this.avgOverWicketsTaken,
+    this.chasingWinPercent,
+  });
+
+  factory DecisionPatternSummaryModel.fromJson(Map<String, dynamic> json) {
+    return DecisionPatternSummaryModel(
+      category: (json['category'] ?? '').toString(),
+      label: (json['label'] ?? '').toString(),
+      count: (json['count'] as num?)?.toInt() ?? 0,
+      sharePercent: (json['sharePercent'] as num?)?.toDouble() ?? 0.0,
+      avgOverRunsConceded: (json['avgOverRunsConceded'] as num?)?.toDouble() ?? 0.0,
+      avgOverWicketsTaken: (json['avgOverWicketsTaken'] as num?)?.toDouble() ?? 0.0,
+      chasingWinPercent: (json['chasingWinPercent'] as num?)?.toDouble(),
+    );
+  }
+}
+
+class TacticalPrecedentItemModel {
+  final String eventId;
+  final String matchId;
+  final String matchTitle;
+  final String? matchDate;
+  final String format;
+  final int inningsNumber;
+  final int overNumber;
+  final String situationSummary;
+  final String matchPhase;
+  final String decisionCategory;
+  final String bowlerChosen;
+  final int overRunsConceded;
+  final int overWicketsTaken;
+  final String finalResult;
+  final String evidenceSummary;
+  final String confidence;
+  final double similarityScore;
+
+  const TacticalPrecedentItemModel({
+    required this.eventId,
+    required this.matchId,
+    required this.matchTitle,
+    this.matchDate,
+    required this.format,
+    required this.inningsNumber,
+    required this.overNumber,
+    required this.situationSummary,
+    required this.matchPhase,
+    required this.decisionCategory,
+    required this.bowlerChosen,
+    required this.overRunsConceded,
+    required this.overWicketsTaken,
+    required this.finalResult,
+    required this.evidenceSummary,
+    required this.confidence,
+    required this.similarityScore,
+  });
+
+  factory TacticalPrecedentItemModel.fromJson(Map<String, dynamic> json) {
+    return TacticalPrecedentItemModel(
+      eventId: (json['eventId'] ?? '').toString(),
+      matchId: (json['matchId'] ?? '').toString(),
+      matchTitle: (json['matchTitle'] ?? '').toString(),
+      matchDate: json['matchDate']?.toString(),
+      format: (json['format'] ?? 'T20').toString(),
+      inningsNumber: (json['inningsNumber'] as num?)?.toInt() ?? 1,
+      overNumber: (json['overNumber'] as num?)?.toInt() ?? 1,
+      situationSummary: (json['situationSummary'] ?? '').toString(),
+      matchPhase: (json['matchPhase'] ?? '').toString(),
+      decisionCategory: (json['decisionCategory'] ?? '').toString(),
+      bowlerChosen: (json['bowlerChosen'] ?? '').toString(),
+      overRunsConceded: (json['overRunsConceded'] as num?)?.toInt() ?? 0,
+      overWicketsTaken: (json['overWicketsTaken'] as num?)?.toInt() ?? 0,
+      finalResult: (json['finalResult'] ?? '').toString(),
+      evidenceSummary: (json['evidenceSummary'] ?? '').toString(),
+      confidence: (json['confidence'] ?? 'MEDIUM').toString(),
+      similarityScore: (json['similarityScore'] as num?)?.toDouble() ?? 0.0,
+    );
+  }
+}
+
+class TacticalPrecedentsResponseModel {
+  final int evaluatedEventsCount;
+  final String aggregateObservation;
+  final List<DecisionPatternSummaryModel> decisionPatterns;
+  final List<TacticalPrecedentItemModel> precedents;
+  final String attribution;
+
+  const TacticalPrecedentsResponseModel({
+    required this.evaluatedEventsCount,
+    required this.aggregateObservation,
+    required this.decisionPatterns,
+    required this.precedents,
+    required this.attribution,
+  });
+
+  factory TacticalPrecedentsResponseModel.fromJson(Map<String, dynamic> json) {
+    return TacticalPrecedentsResponseModel(
+      evaluatedEventsCount: (json['evaluatedEventsCount'] as num?)?.toInt() ?? 0,
+      aggregateObservation: (json['aggregateObservation'] ?? '').toString(),
+      decisionPatterns: (json['decisionPatterns'] as List<dynamic>? ?? const [])
+          .map((e) => DecisionPatternSummaryModel.fromJson(e as Map<String, dynamic>))
+          .toList(),
+      precedents: (json['precedents'] as List<dynamic>? ?? const [])
+          .map((e) => TacticalPrecedentItemModel.fromJson(e as Map<String, dynamic>))
+          .toList(),
+      attribution: (json['attribution'] ?? '').toString(),
+    );
+  }
+}
