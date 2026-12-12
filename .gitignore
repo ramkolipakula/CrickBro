@@ -136,3 +136,24 @@ pnpm-debug.log*
 /datasets/
 /backend/datasets/
 *.json.zip
+
+# Python ML (ml/)
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+*.egg-info/
+.venv/
+venv/
+ml/.venv/
+ml/build/
+ml/artifacts/
+*.joblib
+*.pkl
+ml/.env
+ml/.env.*
+!ml/.env.example
