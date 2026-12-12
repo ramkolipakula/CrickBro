@@ -207,12 +207,22 @@ public class MatchIntelligenceService {
         }
         int innNum = state.currentInningsNumber();
         if (innNum == 2) {
-            return state.innings(1).totalRuns();
+            return -state.innings(1).totalRuns();
         }
-        if (innNum == 3) {
+        if (innNum >= 3) {
             String batTeam = state.currentInnings().battingTeam();
-            int batTotal = state.innings(1).battingTeam().equals(batTeam) ? state.innings(1).totalRuns() : state.innings(2).totalRuns();
-            int bowlTotal = state.innings(1).battingTeam().equals(batTeam) ? state.innings(2).totalRuns() : state.innings(1).totalRuns();
+            int batTotal = 0;
+            int bowlTotal = 0;
+            for (int prev = 1; prev < innNum; prev++) {
+                var prevInn = state.innings(prev);
+                if (prevInn != null) {
+                    if (prevInn.battingTeam().equals(batTeam)) {
+                        batTotal += prevInn.totalRuns();
+                    } else {
+                        bowlTotal += prevInn.totalRuns();
+                    }
+                }
+            }
             return batTotal - bowlTotal;
         }
         return 0;

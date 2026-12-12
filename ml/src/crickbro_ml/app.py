@@ -21,10 +21,14 @@ class ModelStore:
         self.bundle: dict[str, Any] | None = None
         self.expected_sha256: str | None = None
 
-    def load_artifact(self, artifact_path: Path, expected_sha256: str | None = None) -> None:
+    def load_artifact(self, artifact_path: Path, expected_sha256: str | None = None, require_checksum: bool = True) -> None:
+        if not artifact_path.exists():
+            raise FileNotFoundError(f"ML artifact not found: {artifact_path}")
+        if require_checksum and (not expected_sha256 or not expected_sha256.strip()):
+            raise ValueError("CRICKBRO_WP_SHA256 is required for fail-closed artifact integrity verification.")
         if expected_sha256 is not None:
             actual = compute_file_sha256(artifact_path)
-            if actual != expected_sha256:
+            if actual != expected_sha256.strip().lower():
                 raise ValueError(f"Artifact checksum mismatch: expected {expected_sha256}, got {actual}")
         bundle = joblib.load(artifact_path)
         if bundle.get("feature_schema_version") != FEATURE_SCHEMA_VERSION:
@@ -40,8 +44,8 @@ class ModelStore:
 model_store = ModelStore()
 
 _startup_artifact = os.getenv("CRICKBRO_WP_ARTIFACT")
-if _startup_artifact and Path(_startup_artifact).exists():
-    model_store.load_artifact(Path(_startup_artifact), os.getenv("CRICKBRO_WP_SHA256"))
+if _startup_artifact:
+    model_store.load_artifact(Path(_startup_artifact), os.getenv("CRICKBRO_WP_SHA256"), require_checksum=True)
 
 
 @app.get("/health")
@@ -76,6 +80,13 @@ def predict_win_probability(req: WinProbabilityRequest) -> WinProbabilityRespons
             model_version=model_store.bundle.get("version"),
         )
 
+    if req.format == "TEST":
+        return WinProbabilityResponse(
+            status="INSUFFICIENT_DATA",
+            reason="Three-outcome Test cricket (win/draw/loss) probabilities are not supported by the current binary model.",
+            model_version=model_store.bundle.get("version"),
+        )
+
     state = PointInTimeState(
         format=req.format,
         innings_number=req.innings_number,
@@ -88,7 +99,7 @@ def predict_win_probability(req: WinProbabilityRequest) -> WinProbabilityRespons
     )
     vec = state.to_feature_vector().reshape(1, -1)
     prob_bat = float(model_store.bundle["pipeline"].predict_proba(vec)[0, 1])
-    prob_bat = max(0.01, min(0.99, prob_bat))
+    prob_bat = round(max(0.01, min(0.99, prob_bat)), 6)
     prob_bowl = round(1.0 - prob_bat, 6)
 
     evals = model_store.bundle.get("evaluations") or []
@@ -102,9 +113,9 @@ def predict_win_probability(req: WinProbabilityRequest) -> WinProbabilityRespons
 
     return WinProbabilityResponse(
         status="OK",
-        batting_win_prob=round(prob_bat, 6),
+        batting_win_prob=prob_bat,
         bowling_win_prob=prob_bowl,
-        draw_prob=0.0 if req.format == "TEST" else None,
+        draw_prob=None,
         model_version=model_store.bundle.get("version"),
         calibration_ece=float(fmt_eval["model_ece"]),
     )

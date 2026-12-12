@@ -34,11 +34,21 @@ public class WinProbabilityService {
         int innNum = state.currentInningsNumber();
         int priorLead = 0;
         if (innNum == 2) {
-            priorLead = state.innings(1).totalRuns(); // battingTeam needs to pass inn1
-        } else if (innNum == 3) {
+            priorLead = state.innings(1).totalRuns();
+        } else if (innNum >= 3) {
             String batTeam = state.currentInnings().battingTeam();
-            int batTotal = (state.innings(1).battingTeam().equals(batTeam) ? state.innings(1).totalRuns() : state.innings(2).totalRuns());
-            int bowlTotal = (state.innings(1).battingTeam().equals(batTeam) ? state.innings(2).totalRuns() : state.innings(1).totalRuns());
+            int batTotal = 0;
+            int bowlTotal = 0;
+            for (int prev = 1; prev < innNum; prev++) {
+                var prevInn = state.innings(prev);
+                if (prevInn != null) {
+                    if (prevInn.battingTeam().equals(batTeam)) {
+                        batTotal += prevInn.totalRuns();
+                    } else {
+                        bowlTotal += prevInn.totalRuns();
+                    }
+                }
+            }
             priorLead = batTotal - bowlTotal;
         }
         return evaluateWithOptionalLead(situation, priorLead, state.status() == MatchStatus.COMPLETED);

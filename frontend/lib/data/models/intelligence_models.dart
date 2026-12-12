@@ -189,6 +189,7 @@ class WinProbabilityReportModel {
   final String? modelVersion;
   final bool fallbackUsed;
   final double? calibrationEce;
+  final bool hasValidProbabilities;
 
   const WinProbabilityReportModel({
     required this.battingWinProbability,
@@ -203,20 +204,31 @@ class WinProbabilityReportModel {
     this.modelVersion,
     this.fallbackUsed = false,
     this.calibrationEce,
+    this.hasValidProbabilities = true,
   });
 
   bool get hasPrediction =>
-      modelSource == 'PYTHON_ML' || modelSource == 'HEURISTIC_FALLBACK';
+      hasValidProbabilities &&
+      (modelSource == 'PYTHON_ML' || modelSource == 'HEURISTIC_FALLBACK');
 
   factory WinProbabilityReportModel.fromJson(Map<String, dynamic> json) {
     final source = (json['modelSource'] ?? 'HEURISTIC_FALLBACK').toString();
-    final hasPred = source == 'PYTHON_ML' || source == 'HEURISTIC_FALLBACK';
+    final rawBat = (json['battingWinProbability'] as num?)?.toDouble();
+    final rawBowl = (json['bowlingWinProbability'] as num?)?.toDouble();
+    final rawDraw = (json['drawProbability'] as num?)?.toDouble();
+    final validRange = rawBat != null &&
+        rawBowl != null &&
+        rawBat.isFinite &&
+        rawBowl.isFinite &&
+        rawBat >= 0.0 &&
+        rawBat <= 100.0 &&
+        rawBowl >= 0.0 &&
+        rawBowl <= 100.0 &&
+        (rawDraw == null || (rawDraw.isFinite && rawDraw >= 0.0 && rawDraw <= 100.0));
     return WinProbabilityReportModel(
-      battingWinProbability:
-          (json['battingWinProbability'] as num?)?.toDouble() ?? (hasPred ? 50.0 : 0.0),
-      bowlingWinProbability:
-          (json['bowlingWinProbability'] as num?)?.toDouble() ?? (hasPred ? 50.0 : 0.0),
-      drawProbability: (json['drawProbability'] as num?)?.toDouble(),
+      battingWinProbability: validRange ? rawBat : 0.0,
+      bowlingWinProbability: validRange ? rawBowl : 0.0,
+      drawProbability: validRange ? rawDraw : null,
       pressureIndex: (json['pressureIndex'] as num?)?.toDouble() ?? 0.0,
       trend: (json['trend'] as List<dynamic>? ?? const [])
           .map((e) => WinProbabilityTrendPointModel.fromJson(e as Map<String, dynamic>))
@@ -230,6 +242,7 @@ class WinProbabilityReportModel {
       modelVersion: json['modelVersion']?.toString(),
       fallbackUsed: json['fallbackUsed'] as bool? ?? false,
       calibrationEce: (json['calibrationEce'] as num?)?.toDouble(),
+      hasValidProbabilities: validRange,
     );
   }
 }

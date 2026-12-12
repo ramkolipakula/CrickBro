@@ -157,22 +157,24 @@ public class HistoricalIngestionService {
         String manifestSha = CricsheetParser.computeSha256(manifestInput.toString());
         String versionTag = "cricsheet-" + manifestSha.substring(0, 12);
         int totalEvents = response.importedMatches().stream().mapToInt(ImportedMatchSummary::deliveriesCount).sum();
+        int totalSuperOverInnings = response.importedMatches().stream().mapToInt(ImportedMatchSummary::superOverInningsCount).sum();
         String coverageJson = String.format(
-                "{\"imported\":%d,\"skippedDuplicates\":%d,\"failed\":%d,\"events\":%d}",
-                response.importedCount(), response.skippedDuplicateCount(), response.failedCount(), totalEvents
+                "{\"imported\":%d,\"skippedDuplicates\":%d,\"failed\":%d,\"events\":%d,\"superOverInnings\":%d}",
+                response.importedCount(), response.skippedDuplicateCount(), response.failedCount(), totalEvents, totalSuperOverInnings
         );
         java.time.OffsetDateTime now = java.time.OffsetDateTime.now();
         UUID datasetId = UUID.randomUUID();
         jdbcTemplate.update(
                 """
                 INSERT INTO dataset_versions (id, version_tag, source_name, manifest_sha256, matches_count, ball_events_count, super_over_innings_count, coverage_json, created_at)
-                VALUES (?, ?, 'CRICSHEET', ?, ?, ?, 0, ?, ?)
+                VALUES (?, ?, 'CRICSHEET', ?, ?, ?, ?, ?, ?)
                 ON CONFLICT (version_tag) DO UPDATE SET
                     matches_count = dataset_versions.matches_count + EXCLUDED.matches_count,
                     ball_events_count = dataset_versions.ball_events_count + EXCLUDED.ball_events_count,
+                    super_over_innings_count = dataset_versions.super_over_innings_count + EXCLUDED.super_over_innings_count,
                     coverage_json = EXCLUDED.coverage_json
                 """,
-                datasetId, versionTag, manifestSha, response.importedCount(), totalEvents, coverageJson, now
+                datasetId, versionTag, manifestSha, response.importedCount(), totalEvents, totalSuperOverInnings, coverageJson, now
         );
         UUID resolvedDatasetId = jdbcTemplate.queryForObject(
                 "SELECT id FROM dataset_versions WHERE version_tag = ?",
@@ -303,6 +305,8 @@ public class HistoricalIngestionService {
         ballEventRepository.saveAll(entities);
         ballEventRepository.flush();
 
+        persistSuperOverInningsAndEvents(match.getId(), bound, playerIds, now);
+
         if (working.status() == MatchStatus.COMPLETED) {
             match.setOutcomeType(working.outcomeType());
             match.setWinnerTeam(working.winnerTeam());
@@ -321,8 +325,9 @@ public class HistoricalIngestionService {
                 match.getId(),
                 match.getTeamA() + " vs " + match.getTeamB(),
                 match.getFormat(),
-                entities.size(),
-                match.getResultSummary()
+                entities.size() + bound.superOverDeliveries().size(),
+                match.getResultSummary(),
+                bound.superOverInningsMetadata().size()
         ));
     }
 
@@ -365,8 +370,92 @@ public class HistoricalIngestionService {
             String teams,
             MatchFormat format,
             int deliveriesCount,
-            String resultSummary
+            String resultSummary,
+            int superOverInningsCount
     ) {
+        public ImportedMatchSummary(UUID matchId, String teams, MatchFormat format, int deliveriesCount, String resultSummary) {
+            this(matchId, teams, format, deliveriesCount, resultSummary, 0);
+        }
+    }
+
+    private void persistSuperOverInningsAndEvents(
+            UUID matchId,
+            ParsedCricsheetMatch bound,
+            Map<String, UUID> playerIds,
+            Instant now
+    ) {
+        if (jdbcTemplate == null || bound.superOverInningsMetadata().isEmpty()) {
+            return;
+        }
+        java.time.OffsetDateTime ts = java.time.OffsetDateTime.ofInstant(now, java.time.ZoneOffset.UTC);
+        for (ParsedInningsMeta meta : bound.superOverInningsMetadata()) {
+            jdbcTemplate.update(
+                    """
+                    INSERT INTO innings (
+                        id, match_id, innings_number, batting_team, bowling_team,
+                        declared, forfeited, follow_on, target_runs, is_super_over, super_over_round, created_at
+                    ) VALUES (?, ?, ?, ?, ?, false, false, false, ?, true, ?, ?)
+                    """,
+                    UUID.randomUUID(),
+                    matchId,
+                    meta.inningsNumber(),
+                    meta.battingTeam(),
+                    meta.bowlingTeam(),
+                    meta.targetRuns(),
+                    meta.superOverRound(),
+                    ts
+            );
+        }
+
+        for (CricsheetParser.ParsedSuperOverEvent so : bound.superOverDeliveries()) {
+            BallEvent ev = so.event();
+            jdbcTemplate.update(
+                    """
+                    INSERT INTO ball_events (
+                        id, idempotency_key, match_id, innings_number, event_sequence,
+                        over_number, ball_number, batter, non_striker, bowler,
+                        batter_player_id, non_striker_player_id, bowler_player_id, dismissed_player_id,
+                        batter_runs, extras, extra_type,
+                        wides_runs, noballs_runs, byes_runs, legbyes_runs, penalty_runs,
+                        total_runs, legal_delivery, wicket, dismissal_type, dismissed_batter,
+                        next_batter, fielder_names, event_timestamp, created_at,
+                        is_super_over, super_over_round
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, true, ?)
+                    """,
+                    ev.eventId(),
+                    ev.idempotencyKey(),
+                    matchId,
+                    ev.inningsNumber(),
+                    ev.eventSequence(),
+                    ev.overNumber(),
+                    ev.ballNumber(),
+                    ev.batter(),
+                    ev.nonStriker(),
+                    ev.bowler(),
+                    playerIds.get(ev.batter()),
+                    playerIds.get(ev.nonStriker()),
+                    playerIds.get(ev.bowler()),
+                    ev.dismissedBatter() != null ? playerIds.get(ev.dismissedBatter()) : null,
+                    ev.batterRuns(),
+                    ev.extras(),
+                    ev.extraType().name(),
+                    ev.widesRuns(),
+                    ev.noballsRuns(),
+                    ev.byesRuns(),
+                    ev.legbyesRuns(),
+                    ev.penaltyRuns(),
+                    ev.totalRuns(),
+                    ev.legalDelivery(),
+                    ev.wicket(),
+                    ev.dismissalType() != null ? ev.dismissalType().name() : null,
+                    ev.dismissedBatter(),
+                    ev.nextBatter(),
+                    ev.fielderNames(),
+                    java.time.OffsetDateTime.ofInstant(ev.eventTimestamp(), java.time.ZoneOffset.UTC),
+                    ts,
+                    so.superOverRound()
+            );
+        }
     }
 
     private void linkCanonicalMetadata(UUID matchId, ParsedCricsheetMatch parsed) {

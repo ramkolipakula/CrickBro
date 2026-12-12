@@ -131,4 +131,91 @@ class V6RlsAndIngestionIntegrationTest extends PostgresIntegrationTestSupport {
         assertThat(second.importedCount()).isEqualTo(0);
         assertThat(second.skippedDuplicateCount()).isEqualTo(1);
     }
+
+    @Test
+    void historicalIngestionPersistsMultipleSuperOverRoundsAndRejectsInvalidSuperOver() {
+        jdbcTemplate.execute("SET LOCAL search_path TO crickbro, public");
+        String uniqueSuffix = UUID.randomUUID().toString().substring(0, 8);
+        String soJson = """
+                {
+                  "meta": { "data_version": "1.1.0" },
+                  "info": {
+                    "match_type": "T20",
+                    "overs": 20,
+                    "teams": ["SO Team A %s", "SO Team B %s"],
+                    "dates": ["2024-06-01"],
+                    "venue": "SO Stadium %s",
+                    "event": { "name": "SO Cup %s", "match_number": 7 },
+                    "season": "2024-%s",
+                    "outcome": { "winner": "SO Team B %s", "eliminator": "SO Team B %s" }
+                  },
+                  "innings": [
+                    {
+                      "team": "SO Team A %s",
+                      "overs": [{ "over": 0, "deliveries": [{ "batter": "A1", "non_striker": "A2", "bowler": "B1", "runs": { "batter": 1, "extras": 0, "total": 1 } }] }]
+                    },
+                    {
+                      "team": "SO Team B %s",
+                      "overs": [{ "over": 0, "deliveries": [{ "batter": "B2", "non_striker": "B3", "bowler": "A3", "runs": { "batter": 1, "extras": 0, "total": 1 } }] }]
+                    },
+                    {
+                      "team": "SO Team B %s",
+                      "super_over": true,
+                      "overs": [{ "over": 0, "deliveries": [{ "batter": "B2", "non_striker": "B3", "bowler": "A3", "runs": { "batter": 0, "extras": 1, "total": 1 }, "extras": { "wides": 1 } }] }]
+                    },
+                    {
+                      "team": "SO Team A %s",
+                      "super_over": true,
+                      "target": { "runs": 2 },
+                      "overs": [{ "over": 0, "deliveries": [{ "batter": "A1", "non_striker": "A2", "bowler": "B1", "runs": { "batter": 1, "extras": 0, "total": 1 } }] }]
+                    },
+                    {
+                      "team": "SO Team A %s",
+                      "super_over": true,
+                      "overs": [{ "over": 0, "deliveries": [{ "batter": "A1", "non_striker": "A2", "bowler": "B1", "runs": { "batter": 4, "extras": 0, "total": 4 } }] }]
+                    },
+                    {
+                      "team": "SO Team B %s",
+                      "super_over": true,
+                      "target": { "runs": 5 },
+                      "overs": [{ "over": 0, "deliveries": [{ "batter": "B2", "non_striker": "B3", "bowler": "A3", "runs": { "batter": 6, "extras": 0, "total": 6 } }] }]
+                    }
+                  ]
+                }
+                """.formatted(
+                uniqueSuffix, uniqueSuffix, uniqueSuffix, uniqueSuffix, uniqueSuffix,
+                uniqueSuffix, uniqueSuffix, uniqueSuffix, uniqueSuffix, uniqueSuffix,
+                uniqueSuffix, uniqueSuffix, uniqueSuffix
+        );
+
+        BatchImportResponse res = ingestionService.importRawPayloads(List.of(new ImportEntry("so-multi-" + uniqueSuffix + ".json", soJson)));
+        assertThat(res.errors()).isEmpty();
+        assertThat(res.importedCount()).isEqualTo(1);
+        assertThat(res.failedCount()).isEqualTo(0);
+
+        UUID matchId = res.importedMatches().get(0).matchId();
+        Integer regInnings = jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM innings WHERE match_id = ? AND is_super_over = FALSE AND super_over_round = 0",
+                Integer.class, matchId);
+        Integer soInnings = jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM innings WHERE match_id = ? AND is_super_over = TRUE AND super_over_round IN (1, 2)",
+                Integer.class, matchId);
+        Integer soEvents = jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM ball_events WHERE match_id = ? AND is_super_over = TRUE",
+                Integer.class, matchId);
+        Integer soWideEvents = jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM ball_events WHERE match_id = ? AND is_super_over = TRUE AND super_over_round = 1 AND extra_type = 'WIDE' AND legal_delivery = FALSE",
+                Integer.class, matchId);
+
+        assertThat(regInnings).isEqualTo(2);
+        assertThat(soInnings).isEqualTo(4);
+        assertThat(soEvents).isEqualTo(4);
+        assertThat(soWideEvents).isEqualTo(1);
+
+        // Invalid Super Over (unknown team) must fail cleanly without leaving partial match or COMPLETED job
+        String badSoJson = soJson.replace("\"SO Team B " + uniqueSuffix + "\",\n      \"super_over\": true", "\"Unknown Team\",\n      \"super_over\": true");
+        BatchImportResponse badRes = ingestionService.importRawPayloads(List.of(new ImportEntry("so-bad-" + uniqueSuffix + ".json", badSoJson)));
+        assertThat(badRes.importedCount()).isEqualTo(0);
+        assertThat(badRes.failedCount()).isEqualTo(1);
+    }
 }

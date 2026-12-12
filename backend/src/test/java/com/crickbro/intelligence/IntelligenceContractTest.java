@@ -95,4 +95,84 @@ class IntelligenceContractTest extends PostgresIntegrationTestSupport {
         );
         assertThat(count).isEqualTo(1);
     }
+
+    @Test
+    void mlPredictionsIsolatesPrivateMatchesUnderRls() {
+        TransactionTemplate requiresNew = new TransactionTemplate(transactionManager);
+        requiresNew.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+
+        UUID ownerId = UUID.randomUUID();
+        UUID otherUserId = UUID.randomUUID();
+        UUID privateMatchId = UUID.randomUUID();
+        OffsetDateTime now = OffsetDateTime.now();
+
+        requiresNew.execute(status -> {
+            jdbcTemplate.execute("SET LOCAL search_path TO crickbro, public");
+            jdbcTemplate.update(
+                    "INSERT INTO user_profiles (id, display_name, created_at, updated_at) VALUES (?, 'Owner', ?, ?) ON CONFLICT (id) DO NOTHING",
+                    ownerId, now, now
+            );
+            jdbcTemplate.update(
+                    "INSERT INTO user_profiles (id, display_name, created_at, updated_at) VALUES (?, 'Other', ?, ?) ON CONFLICT (id) DO NOTHING",
+                    otherUserId, now, now
+            );
+            jdbcTemplate.update(
+                    """
+                    INSERT INTO matches (id, team_a, team_b, batting_first_team, overs_per_innings, source, created_at, updated_at, canonical_archive, visibility, created_by_user_id)
+                    VALUES (?, 'India', 'Australia', 'India', 20, 'MANUAL', ?, ?, FALSE, 'PRIVATE', ?)
+                    """,
+                    privateMatchId, now, now, ownerId
+            );
+            jdbcTemplate.update(
+                    """
+                    INSERT INTO ml_predictions (
+                        id, match_id, innings_number, model_name, model_version, model_source, fallback_used, status, batting_win_prob, bowling_win_prob, created_at
+                    ) VALUES (?, ?, 1, 'win_probability', 'wp-priv-v1', 'PYTHON_ML', false, 'PYTHON_ML', 60.0, 40.0, ?)
+                    """,
+                    UUID.randomUUID(), privateMatchId, now
+            );
+            return null;
+        });
+
+        try {
+            // Owner can read private match prediction
+            Integer ownerVisible = requiresNew.execute(status -> {
+                jdbcTemplate.execute("SET LOCAL search_path TO crickbro, public");
+                jdbcTemplate.execute("SET LOCAL ROLE crickbro_app");
+                jdbcTemplate.execute("SELECT set_config('app.current_user_id', '" + ownerId + "', true)");
+                return jdbcTemplate.queryForObject(
+                        "SELECT COUNT(*) FROM ml_predictions WHERE match_id = ?",
+                        Integer.class, privateMatchId);
+            });
+            assertThat(ownerVisible).isEqualTo(1);
+
+            // Other user CANNOT read private match prediction
+            Integer otherVisible = requiresNew.execute(status -> {
+                jdbcTemplate.execute("SET LOCAL search_path TO crickbro, public");
+                jdbcTemplate.execute("SET LOCAL ROLE crickbro_app");
+                jdbcTemplate.execute("SELECT set_config('app.current_user_id', '" + otherUserId + "', true)");
+                return jdbcTemplate.queryForObject(
+                        "SELECT COUNT(*) FROM ml_predictions WHERE match_id = ?",
+                        Integer.class, privateMatchId);
+            });
+            assertThat(otherVisible).isEqualTo(0);
+
+            // Anonymous caller CANNOT read private match prediction or ingestion_jobs
+            Integer anonVisible = requiresNew.execute(status -> {
+                jdbcTemplate.execute("SET LOCAL search_path TO crickbro, public");
+                jdbcTemplate.execute("SET LOCAL ROLE crickbro_app");
+                jdbcTemplate.execute("SELECT set_config('app.current_user_id', '', true)");
+                return jdbcTemplate.queryForObject(
+                        "SELECT COUNT(*) FROM ml_predictions WHERE match_id = ?",
+                        Integer.class, privateMatchId);
+            });
+            assertThat(anonVisible).isEqualTo(0);
+        } finally {
+            requiresNew.execute(status -> {
+                jdbcTemplate.execute("SET LOCAL search_path TO crickbro, public");
+                jdbcTemplate.update("DELETE FROM matches WHERE id = ?", privateMatchId);
+                return null;
+            });
+        }
+    }
 }

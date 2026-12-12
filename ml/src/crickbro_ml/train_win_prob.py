@@ -15,7 +15,7 @@ from sklearn.linear_model import LogisticRegression
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import StandardScaler
 
-from crickbro_ml.evaluate import FormatEvaluation, evaluate_by_format
+from crickbro_ml.evaluate import FormatEvaluation, compute_log_loss, evaluate_by_format
 from crickbro_ml.features import FEATURE_NAMES, FEATURE_SCHEMA_VERSION
 from crickbro_ml.splits import chronological_match_split
 
@@ -74,10 +74,30 @@ def train_and_evaluate(
 
     X_test = np.vstack([s["features"] for s in split.test])
 
+    # Select regularization C on chronological validation split (never touching held-out test)
+    best_c = 1.0
+    if split.validation:
+        X_val = np.vstack([s["features"] for s in split.validation])
+        y_val = np.array([s["label"] for s in split.validation], dtype=np.int64)
+        if len(np.unique(y_val)) >= 2:
+            best_val_loss = float("inf")
+            for candidate_c in (0.1, 1.0, 10.0):
+                cand = Pipeline(
+                    [
+                        ("scaler", StandardScaler()),
+                        ("clf", LogisticRegression(C=candidate_c, max_iter=1000, random_state=42)),
+                    ]
+                )
+                cand.fit(X_train, y_train)
+                val_loss = compute_log_loss(y_val, cand.predict_proba(X_val)[:, 1])
+                if val_loss < best_val_loss:
+                    best_val_loss = val_loss
+                    best_c = candidate_c
+
     pipeline = Pipeline(
         [
             ("scaler", StandardScaler()),
-            ("clf", LogisticRegression(C=1.0, max_iter=1000, random_state=42)),
+            ("clf", LogisticRegression(C=best_c, max_iter=1000, random_state=42)),
         ]
     )
     pipeline.fit(X_train, y_train)

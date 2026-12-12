@@ -17,6 +17,7 @@ import java.time.Clock;
 import java.time.Duration;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 
@@ -38,6 +39,7 @@ public class MlInferenceClient {
 
     private final AtomicInteger consecutiveFailures = new AtomicInteger(0);
     private final AtomicLong circuitOpenedAtMs = new AtomicLong(0L);
+    private final AtomicBoolean halfOpenProbeInFlight = new AtomicBoolean(false);
 
     @Autowired
     public MlInferenceClient(
@@ -84,18 +86,27 @@ public class MlInferenceClient {
             return false;
         }
         if (clock.millis() - openedAt >= openCooldownMs) {
-            circuitOpenedAtMs.compareAndSet(openedAt, 0L);
-            consecutiveFailures.set(0);
             return false;
         }
         return true;
+    }
+
+    private boolean tryAcquireInferenceSlot() {
+        long openedAt = circuitOpenedAtMs.get();
+        if (openedAt == 0L) {
+            return true;
+        }
+        if (clock.millis() - openedAt < openCooldownMs) {
+            return false;
+        }
+        return halfOpenProbeInFlight.compareAndSet(false, true);
     }
 
     public MlInferenceOutcome predictWinProbability(MatchSituation situation, int priorLead) {
         if (!isEnabled()) {
             return MlInferenceOutcome.serviceUnavailable("Python ML integration is disabled.");
         }
-        if (isCircuitOpen()) {
+        if (!tryAcquireInferenceSlot()) {
             return MlInferenceOutcome.serviceUnavailable("Python ML circuit breaker is OPEN.");
         }
 
@@ -126,7 +137,7 @@ public class MlInferenceClient {
 
             JsonNode root = objectMapper.readTree(response.body());
             String status = root.path("status").asText("");
-            String version = root.hasNonNull("model_version") ? root.get("model_version").asText() : null;
+            String version = root.hasNonNull("model_version") ? root.get("model_version").asText().trim() : null;
 
             if ("INSUFFICIENT_DATA".equalsIgnoreCase(status)) {
                 resetCircuit();
@@ -136,27 +147,60 @@ public class MlInferenceClient {
                 return MlInferenceOutcome.insufficientData(version, reason);
             }
 
-            if ("OK".equalsIgnoreCase(status) && root.hasNonNull("batting_win_prob") && root.hasNonNull("bowling_win_prob")) {
-                resetCircuit();
+            if ("OK".equalsIgnoreCase(status)
+                    && root.path("batting_win_prob").isNumber()
+                    && root.path("bowling_win_prob").isNumber()
+                    && version != null && !version.isBlank()) {
                 double batProb = root.get("batting_win_prob").asDouble();
                 double bowlProb = root.get("bowling_win_prob").asDouble();
-                Double drawProb = root.hasNonNull("draw_prob") ? root.get("draw_prob").asDouble() : null;
-                Double calEce = root.hasNonNull("calibration_ece") ? root.get("calibration_ece").asDouble() : null;
+                Double drawProb = null;
+                if (root.hasNonNull("draw_prob")) {
+                    if (!root.path("draw_prob").isNumber()) {
+                        recordFailure();
+                        return MlInferenceOutcome.serviceUnavailable("Invalid non-numeric draw_prob in Python ML response.");
+                    }
+                    drawProb = root.get("draw_prob").asDouble();
+                }
+                Double calEce = null;
+                if (root.hasNonNull("calibration_ece")) {
+                    if (!root.path("calibration_ece").isNumber()) {
+                        recordFailure();
+                        return MlInferenceOutcome.serviceUnavailable("Invalid non-numeric calibration_ece in Python ML response.");
+                    }
+                    calEce = root.get("calibration_ece").asDouble();
+                }
+
+                if (!isValidProb(batProb) || !isValidProb(bowlProb) || (drawProb != null && !isValidProb(drawProb))) {
+                    recordFailure();
+                    return MlInferenceOutcome.serviceUnavailable("Out-of-range probability in Python ML response.");
+                }
+                double sum = batProb + bowlProb + (drawProb != null ? drawProb : 0.0);
+                if (Math.abs(sum - 1.0) > 0.02) {
+                    recordFailure();
+                    return MlInferenceOutcome.serviceUnavailable("Probability sum invariant violated: " + sum);
+                }
+                resetCircuit();
                 return MlInferenceOutcome.success(batProb, bowlProb, drawProb, version, calEce);
             }
 
             recordFailure();
-            return MlInferenceOutcome.serviceUnavailable("Unexpected Python ML response status: " + status);
+            return MlInferenceOutcome.serviceUnavailable("Unexpected or incomplete Python ML response status: " + status);
         } catch (Exception ex) {
             recordFailure();
             return MlInferenceOutcome.serviceUnavailable("Python ML request failed: " + ex.getClass().getSimpleName());
+        } finally {
+            halfOpenProbeInFlight.set(false);
         }
+    }
+
+    private static boolean isValidProb(double p) {
+        return Double.isFinite(p) && p >= 0.0 && p <= 1.0;
     }
 
     private void recordFailure() {
         int count = consecutiveFailures.incrementAndGet();
         if (count >= failureThreshold) {
-            circuitOpenedAtMs.compareAndSet(0L, clock.millis());
+            circuitOpenedAtMs.set(clock.millis());
         }
     }
 

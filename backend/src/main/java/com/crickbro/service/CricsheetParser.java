@@ -271,6 +271,10 @@ public class CricsheetParser {
             }
         }
 
+        List<ParsedInningsMeta> superOverMeta = parseSuperOverMetadata(superOverInnings, teamA, teamB);
+        List<ParsedSuperOverEvent> superOverDeliveries = parseSuperOverEvents(superOverInnings, matchId, baseTimestamp);
+        List<BallEvent> superOverEvents = superOverDeliveries.stream().map(ParsedSuperOverEvent::event).toList();
+
         return new ParsedCricsheetMatch(
                 teamA,
                 teamB,
@@ -291,8 +295,9 @@ public class CricsheetParser {
                 List.copyOf(inningsMetadata),
                 computeSha256(jsonContent),
                 List.copyOf(events),
-                parseSuperOverMetadata(superOverInnings, teamA, teamB),
-                parseSuperOverEvents(superOverInnings, matchId, baseTimestamp)
+                superOverMeta,
+                superOverEvents,
+                superOverDeliveries
         );
     }
 
@@ -525,6 +530,9 @@ public class CricsheetParser {
         }
     }
 
+    public record ParsedSuperOverEvent(int superOverRound, BallEvent event) {
+    }
+
     public record ParsedCricsheetMatch(
             String teamA,
             String teamB,
@@ -546,7 +554,8 @@ public class CricsheetParser {
             String payloadSha256,
             List<BallEvent> events,
             List<ParsedInningsMeta> superOverInningsMetadata,
-            List<BallEvent> superOverEvents
+            List<BallEvent> superOverEvents,
+            List<ParsedSuperOverEvent> superOverDeliveries
     ) {
         public ParsedCricsheetMatch(
                 String teamA,
@@ -571,7 +580,7 @@ public class CricsheetParser {
         ) {
             this(teamA, teamB, battingFirstTeam, venue, matchDate, oversPerInnings, format, competition, season,
                     matchNumber, daysScheduled, outcomeType, winnerTeam, resultSummary, playersByTeam,
-                    registryPeople, inningsMetadata, payloadSha256, events, List.of(), List.of());
+                    registryPeople, inningsMetadata, payloadSha256, events, List.of(), List.of(), List.of());
         }
     }
 
@@ -581,66 +590,129 @@ public class CricsheetParser {
             JsonNode innNode = superOverInnings.get(idx);
             int round = (idx / 2) + 1;
             int inningsNum = (idx % 2) + 1;
-            String batTeam = innNode.path("team").asText().trim();
+            String batTeam = innNode.path("team").asText("").trim();
+            if (!batTeam.equals(teamA) && !batTeam.equals(teamB)) {
+                throw new IllegalArgumentException("Super Over innings team '" + batTeam + "' not in info.teams");
+            }
             String bowlTeam = batTeam.equals(teamA) ? teamB : teamA;
             Integer target = innNode.path("target").hasNonNull("runs")
                     ? innNode.path("target").path("runs").asInt()
                     : null;
             meta.add(new ParsedInningsMeta(inningsNum, batTeam, bowlTeam, false, false, false, target, true, round));
         }
-        return meta;
+        return List.copyOf(meta);
     }
 
-    private List<BallEvent> parseSuperOverEvents(List<JsonNode> superOverInnings, UUID matchId, Instant baseTimestamp) {
-        List<BallEvent> soEvents = new ArrayList<>();
+    private List<ParsedSuperOverEvent> parseSuperOverEvents(List<JsonNode> superOverInnings, UUID matchId, Instant baseTimestamp) {
+        List<ParsedSuperOverEvent> soEvents = new ArrayList<>();
         int globalOrder = 0;
         for (int idx = 0; idx < superOverInnings.size(); idx++) {
             JsonNode innNode = superOverInnings.get(idx);
+            int round = (idx / 2) + 1;
             int inningsNum = (idx % 2) + 1;
-            int seq = 0;
             JsonNode oversNode = innNode.path("overs");
             if (!oversNode.isArray()) {
                 continue;
             }
+            List<RawDelivery> rawDeliveries = new ArrayList<>();
             for (JsonNode overNode : oversNode) {
-                int overNum = overNode.path("over").asInt(0);
+                if (!overNode.has("over") || !overNode.get("over").isInt()) {
+                    throw new IllegalArgumentException("Super Over entry missing integer 'over' field");
+                }
+                int overNum = overNode.get("over").asInt();
+                if (overNum < 0) {
+                    throw new IllegalArgumentException("Super Over number cannot be negative: " + overNum);
+                }
                 JsonNode deliveries = overNode.path("deliveries");
                 if (!deliveries.isArray()) {
-                    continue;
+                    throw new IllegalArgumentException("Super Over " + overNum + " missing 'deliveries' array");
                 }
-                for (int ballIdx = 0; ballIdx < deliveries.size(); ballIdx++) {
-                    JsonNode d = deliveries.get(ballIdx);
-                    seq++;
-                    globalOrder++;
-                    JsonNode runsNode = d.path("runs");
-                    int batterRuns = runsNode.path("batter").asInt(0);
-                    int extras = runsNode.path("extras").asInt(0);
-                    int totalRuns = runsNode.path("total").asInt(batterRuns + extras);
-                    soEvents.add(new BallEvent(
-                            UUID.randomUUID(),
-                            "so-" + matchId + "-" + idx + "-" + seq,
-                            matchId,
-                            inningsNum,
-                            seq,
-                            overNum,
-                            ballIdx + 1,
-                            d.path("batter").asText("Unknown"),
-                            d.path("non_striker").asText("Unknown"),
-                            d.path("bowler").asText("Unknown"),
-                            batterRuns,
-                            extras,
-                            ExtraType.NONE,
-                            totalRuns,
-                            true,
-                            d.path("wickets").isArray() && !d.path("wickets").isEmpty(),
-                            null,
-                            null,
-                            null,
-                            baseTimestamp.plusSeconds(globalOrder)
-                    ));
+                for (JsonNode del : deliveries) {
+                    rawDeliveries.add(new RawDelivery(overNum, del));
                 }
             }
+
+            int legalBallsSoFar = 0;
+            for (int i = 0; i < rawDeliveries.size(); i++) {
+                RawDelivery current = rawDeliveries.get(i);
+                JsonNode d = current.node();
+                int seq = i + 1;
+                globalOrder++;
+
+                String batter = requiredText(d, "batter");
+                String nonStriker = requiredText(d, "non_striker");
+                String bowler = requiredText(d, "bowler");
+
+                JsonNode runsNode = d.path("runs");
+                if (!runsNode.isObject()) {
+                    throw new IllegalArgumentException("Super Over delivery missing 'runs' object");
+                }
+                int batterRuns = runsNode.path("batter").asInt(-1);
+                int extrasTotal = runsNode.path("extras").asInt(-1);
+                if (batterRuns < 0 || extrasTotal < 0) {
+                    throw new IllegalArgumentException("Super Over delivery has invalid negative or missing batter/extras runs");
+                }
+                if (runsNode.has("total") && runsNode.get("total").asInt(-1) != batterRuns + extrasTotal) {
+                    throw new IllegalArgumentException("Super Over delivery runs.total does not equal batter + extras");
+                }
+
+                ExtrasBreakdown extras = resolveExtrasBreakdown(d.path("extras"), extrasTotal);
+                boolean legalDelivery = extras.primaryType().isLegalDelivery();
+                int ballNumber = (legalBallsSoFar % 6) + 1;
+                if (legalDelivery) {
+                    legalBallsSoFar++;
+                }
+
+                boolean wicket = false;
+                DismissalType dismissalType = null;
+                String dismissedBatter = null;
+                String nextBatter = null;
+                String fielderNames = null;
+                JsonNode wicketsNode = d.path("wickets");
+                if (wicketsNode.isArray() && !wicketsNode.isEmpty()) {
+                    if (wicketsNode.size() > 1) {
+                        throw new UnsupportedCricketRuleException("Multiple dismissals on a single Super Over delivery are not supported");
+                    }
+                    wicket = true;
+                    JsonNode wNode = wicketsNode.get(0);
+                    dismissalType = DismissalType.fromCricsheetKind(wNode.path("kind").asText(""));
+                    dismissedBatter = requiredText(wNode, "player_out");
+                    nextBatter = inferNextBatter(rawDeliveries, i, batter, nonStriker, dismissedBatter);
+                    fielderNames = extractFielderNames(wNode.path("fielders"));
+                }
+
+                BallEvent event = new BallEvent(
+                        UUID.randomUUID(),
+                        "so-" + matchId + "-r" + round + "-inn" + inningsNum + "-seq-" + seq,
+                        matchId,
+                        inningsNum,
+                        seq,
+                        current.overNumber(),
+                        ballNumber,
+                        batter,
+                        nonStriker,
+                        bowler,
+                        batterRuns,
+                        extrasTotal,
+                        extras.primaryType(),
+                        batterRuns + extrasTotal,
+                        legalDelivery,
+                        wicket,
+                        dismissalType,
+                        dismissedBatter,
+                        nextBatter,
+                        baseTimestamp.plusSeconds(globalOrder),
+                        extras.wides(),
+                        extras.noballs(),
+                        extras.byes(),
+                        extras.legbyes(),
+                        extras.penalty(),
+                        fielderNames,
+                        null, null, null, null
+                );
+                soEvents.add(new ParsedSuperOverEvent(round, event));
+            }
         }
-        return soEvents;
+        return List.copyOf(soEvents);
     }
 }

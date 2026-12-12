@@ -171,4 +171,76 @@ class MlInferenceClientTest {
         assertThat(third.source()).isEqualTo(ModelSource.SERVICE_UNAVAILABLE);
         assertThat(calls.get()).isEqualTo(2);
     }
+
+    @Test
+    void rejectsInvalidProbabilitiesAndMissingVersionAsServiceUnavailable() throws IOException {
+        AtomicInteger idx = new AtomicInteger(0);
+        List<String> badPayloads = List.of(
+                "{\"status\":\"OK\",\"batting_win_prob\":1.5,\"bowling_win_prob\":-0.5,\"model_version\":\"wp-1\"}",
+                "{\"status\":\"OK\",\"batting_win_prob\":0.7,\"bowling_win_prob\":0.7,\"model_version\":\"wp-1\"}",
+                "{\"status\":\"OK\",\"batting_win_prob\":\"NaN\",\"bowling_win_prob\":0.5,\"model_version\":\"wp-1\"}",
+                "{\"status\":\"OK\",\"batting_win_prob\":0.6,\"bowling_win_prob\":0.4}"
+        );
+        server = HttpServer.create(new InetSocketAddress(0), 0);
+        server.createContext("/predict/win-probability", exchange -> {
+            String payload = badPayloads.get(idx.getAndIncrement() % badPayloads.size());
+            byte[] body = payload.getBytes(StandardCharsets.UTF_8);
+            exchange.getResponseHeaders().add("Content-Type", "application/json");
+            exchange.sendResponseHeaders(200, body.length);
+            try (OutputStream os = exchange.getResponseBody()) {
+                os.write(body);
+            }
+        });
+        server.start();
+
+        String baseUrl = "http://localhost:" + server.getAddress().getPort();
+        MlInferenceClient client = new MlInferenceClient(new ObjectMapper(), true, baseUrl, 500, 500, 10, 30000, Clock.systemUTC());
+        for (int i = 0; i < badPayloads.size(); i++) {
+            var outcome = client.predictWinProbability(sampleT20Chase(160), 0);
+            assertThat(outcome.source()).isEqualTo(ModelSource.SERVICE_UNAVAILABLE);
+        }
+    }
+
+    @Test
+    void circuitBreakerRecoversAfterCooldownWhenProbeSucceeds() throws IOException {
+        AtomicInteger mode = new AtomicInteger(0); // 0 = fail, 1 = succeed
+        server = HttpServer.create(new InetSocketAddress(0), 0);
+        server.createContext("/predict/win-probability", exchange -> {
+            if (mode.get() == 0) {
+                exchange.sendResponseHeaders(503, -1);
+                exchange.close();
+            } else {
+                byte[] body = "{\"status\":\"OK\",\"batting_win_prob\":0.6,\"bowling_win_prob\":0.4,\"model_version\":\"wp-rec-1\",\"calibration_ece\":0.02}"
+                        .getBytes(StandardCharsets.UTF_8);
+                exchange.getResponseHeaders().add("Content-Type", "application/json");
+                exchange.sendResponseHeaders(200, body.length);
+                try (OutputStream os = exchange.getResponseBody()) {
+                    os.write(body);
+                }
+            }
+        });
+        server.start();
+
+        long[] nowMs = {1_000_000L};
+        Clock mutableClock = new Clock() {
+            @Override public java.time.ZoneId getZone() { return java.time.ZoneOffset.UTC; }
+            @Override public Clock withZone(java.time.ZoneId zone) { return this; }
+            @Override public java.time.Instant instant() { return java.time.Instant.ofEpochMilli(nowMs[0]); }
+        };
+
+        String baseUrl = "http://localhost:" + server.getAddress().getPort();
+        MlInferenceClient client = new MlInferenceClient(new ObjectMapper(), true, baseUrl, 500, 500, 2, 5000, mutableClock);
+
+        client.predictWinProbability(sampleT20Chase(160), 0);
+        client.predictWinProbability(sampleT20Chase(160), 0);
+        assertThat(client.isCircuitOpen()).isTrue();
+
+        // Advance past cooldown and recover
+        mode.set(1);
+        nowMs[0] += 6000L;
+        assertThat(client.isCircuitOpen()).isFalse();
+        var recovered = client.predictWinProbability(sampleT20Chase(160), 0);
+        assertThat(recovered.source()).isEqualTo(ModelSource.PYTHON_ML);
+        assertThat(client.isCircuitOpen()).isFalse();
+    }
 }

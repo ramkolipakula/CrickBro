@@ -174,7 +174,7 @@ class OverviewTab extends StatelessWidget {
           ),
         ),
         const SizedBox(height: CrickSpacing.md),
-        if (winProb != null && winProb.trend.isNotEmpty) ...[
+        if (winProb != null && winProb.hasPrediction && winProb.trend.isNotEmpty) ...[
           CrickCard(
             padding: const EdgeInsets.all(CrickSpacing.lg),
             child: Column(

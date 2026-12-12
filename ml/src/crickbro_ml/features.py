@@ -144,20 +144,23 @@ def build_point_in_time_snapshots(rows: Sequence[dict[str, Any]]) -> list[dict[s
                 target = innings_totals[1] + 1
 
             prior_lead = 0
-            if fmt == "TEST" and inn == 2 and 1 in innings_totals:
-                prior_lead = -innings_totals[1]
-            elif fmt == "TEST" and inn >= 3 and 1 in innings_totals and 2 in innings_totals:
-                bat_team = str(r["batting_team"])
-                bat_prev = innings_totals[1] if innings_teams.get(1) == bat_team else innings_totals[2]
-                bowl_prev = innings_totals[2] if innings_teams.get(1) == bat_team else innings_totals[1]
+            if fmt == "TEST" and inn >= 2:
+                bat_team_now = str(r["batting_team"])
+                bat_prev = sum(
+                    tot for prev_inn, tot in innings_totals.items()
+                    if prev_inn < inn and innings_teams.get(prev_inn) == bat_team_now
+                )
+                bowl_prev = sum(
+                    tot for prev_inn, tot in innings_totals.items()
+                    if prev_inn < inn and innings_teams.get(prev_inn) != bat_team_now
+                )
                 prior_lead = bat_prev - bowl_prev
 
             bat_team = str(r["batting_team"])
-            if outcome_type in ("WIN_BY_RUNS", "WIN_BY_WICKETS") and winner_team:
+            if outcome_type in ("WIN_BY_RUNS", "WIN_BY_WICKETS", "SUPER_OVER") and winner_team:
                 label = 1 if winner_team == bat_team else 0
-            elif outcome_type in ("DRAW", "TIE"):
-                label = 0
             else:
+                # Exclude DRAW / TIE / IN_PROGRESS from binary win/loss training so draws are never labeled as bowling-team wins
                 continue
 
             state = PointInTimeState(

@@ -1,6 +1,7 @@
 """FastAPI inference contract and INSUFFICIENT_DATA guardrail tests."""
 
 from pathlib import Path
+import pytest
 
 from fastapi.testclient import TestClient
 
@@ -71,4 +72,48 @@ def test_predict_returns_ok_with_promoted_model_and_rejects_unbacked_format(tmp_
     )
     assert odi_resp.status_code == 200
     assert odi_resp.json()["status"] == "INSUFFICIENT_DATA"
+
+    # TEST format must return INSUFFICIENT_DATA rather than inventing draw_prob=0.0
+    test_resp = client.post(
+        "/predict/win-probability",
+        json={
+            "format": "TEST",
+            "innings_number": 2,
+            "runs": 120,
+            "wickets": 3,
+            "legal_balls": 180,
+            "prior_lead": -300,
+        },
+    )
+    assert test_resp.status_code == 200
+    assert test_resp.json()["status"] == "INSUFFICIENT_DATA"
+
+    # Missing second-innings target must return INSUFFICIENT_DATA
+    no_target = client.post(
+        "/predict/win-probability",
+        json={
+            "format": "T20",
+            "innings_number": 2,
+            "runs": 40,
+            "wickets": 1,
+            "legal_balls": 30,
+            "max_overs": 20,
+        },
+    )
+    assert no_target.status_code == 200
+    assert no_target.json()["status"] == "INSUFFICIENT_DATA"
     model_store.clear()
+
+
+def test_model_store_fails_closed_on_missing_or_bad_checksum(tmp_path: Path):
+    snaps = build_point_in_time_snapshots(_synthetic_matches(32))
+    result = train_and_evaluate(snaps, tmp_path, version="wp-sec-v1", min_matches=30, min_snapshots=300)
+
+    with pytest.raises(ValueError, match="CRICKBRO_WP_SHA256"):
+        model_store.load_artifact(result.artifact_path, None)
+
+    with pytest.raises(ValueError, match="checksum mismatch"):
+        model_store.load_artifact(result.artifact_path, "0" * 64)
+
+    with pytest.raises(FileNotFoundError):
+        model_store.load_artifact(tmp_path / "nonexistent.joblib", "0" * 64)

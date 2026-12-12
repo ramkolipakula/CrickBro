@@ -25,31 +25,81 @@ class FormatEvaluation:
     beats_baseline: bool
 
 
+def _resource_fraction(balls_remaining: int, wickets_remaining: int, max_balls: int) -> float:
+    if balls_remaining <= 0 or wickets_remaining <= 0:
+        return 0.0
+    b_frac = min(1.0, max(0.0, balls_remaining / float(max_balls)))
+    w_factor = (1.0 - math.exp(-0.26 * wickets_remaining)) / (1.0 - math.exp(-0.26 * 10.0))
+    return (b_frac ** 0.85) * w_factor
+
+
 def stage1_heuristic_win_prob(state: PointInTimeState) -> float:
-    """Reproduces Stage 1 WinProbabilityService transparent heuristic baseline in [0.01, 0.99]."""
+    """Exact Python port of Stage 1 Java WinProbabilityService heuristic baseline in [0.01, 0.99]."""
     fmt = state.format.upper()
+    wickets_rem = max(0, 10 - state.wickets)
+
     if fmt == "TEST":
-        effective_lead = state.prior_lead + state.runs
-        z = (effective_lead / 140.0) - (state.wickets * 0.16)
-        p = 1.0 / (1.0 + math.exp(-max(-10.0, min(10.0, z))))
+        if state.innings_number == 4 and state.target is not None:
+            runs_required = state.target - state.runs
+            if runs_required <= 0:
+                return 0.99
+            if wickets_rem == 0:
+                return 0.50 if runs_required == 1 else 0.01
+            expected_rem = 260.0 * ((1.0 - math.exp(-0.24 * wickets_rem)) / (1.0 - math.exp(-2.4)))
+            overs_elapsed = state.legal_balls / 6.0
+            draw_signal = max(0.0, (wickets_rem / 10.0) * min(1.0, runs_required / 180.0)) * (0.45 if overs_elapsed > 50 else 0.25)
+            draw_prob = min(48.0, max(4.0, round(draw_signal * 100.0, 1)))
+            decisive_pool = (100.0 - draw_prob) / 100.0
+            win_share = 1.0 / (1.0 + math.exp(-(expected_rem - runs_required) / 55.0))
+            return float(max(0.01, min(0.99, decisive_pool * win_share)))
+
+        expected_team_rem = 320.0 * ((1.0 - math.exp(-0.23 * wickets_rem)) / (1.0 - math.exp(-2.3)))
+        projected_innings = state.runs + expected_team_rem
+        if state.innings_number == 1:
+            advantage = projected_innings - 340.0
+        elif state.innings_number == 2:
+            advantage = projected_innings - max(200.0, abs(state.prior_lead))
+        else:
+            advantage = state.prior_lead + projected_innings - 220.0
+        overs_factor = min(1.0, (state.legal_balls / 6.0) / 140.0)
+        draw_prob = min(42.0, max(16.0, round(26.0 + overs_factor * 12.0 - min(12.0, abs(advantage) / 25.0), 1)))
+        decisive_pool = (100.0 - draw_prob) / 100.0
+        bat_share = 1.0 / (1.0 + math.exp(-advantage / 110.0))
+        return float(max(0.01, min(0.99, decisive_pool * bat_share)))
+
+    resolved_max_overs = state.max_overs if state.max_overs is not None else (50 if fmt == "ODI" else 20)
+    max_balls = max(6, resolved_max_overs * 6)
+    balls_remaining = max(0, max_balls - state.legal_balls)
+
+    if state.innings_number == 2 and state.target is not None:
+        runs_required = state.target - state.runs
+        if runs_required <= 0:
+            return 0.99
+        if balls_remaining == 0 or wickets_rem == 0:
+            return 0.50 if runs_required == 1 else 0.01
+        resources = _resource_fraction(balls_remaining, wickets_rem, max_balls)
+        par_total = 275.0 if fmt == "ODI" else 170.0
+        effective_par_base = max(par_total, state.target * 0.90)
+        expected_remaining_runs = effective_par_base * resources
+        delta = expected_remaining_runs - runs_required
+        scale = max(6.0, math.sqrt(balls_remaining) * 3.0)
+        p = 1.0 / (1.0 + math.exp(-max(-20.0, min(20.0, delta / scale))))
         return float(max(0.01, min(0.99, p)))
 
-    max_overs = state.max_overs or (50 if fmt == "ODI" else 20)
-    max_balls = max(1, max_overs * 6)
-    rem_balls = max(0, max_balls - state.legal_balls)
-    wickets_rem = max(0, 10 - state.wickets)
-    resource_rem = 0.55 * (rem_balls / max_balls) + 0.45 * (wickets_rem / 10.0)
+    par_total = 275.0 if fmt == "ODI" else 168.0
+    if balls_remaining == 0 or wickets_rem == 0:
+        diff = state.runs - par_total
+        p = 1.0 / (1.0 + math.exp(-max(-20.0, min(20.0, diff / 22.0))))
+        return float(max(0.01, min(0.99, p)))
 
-    if state.target is not None and state.target > 0:
-        runs_needed = max(0, state.target - state.runs)
-        par_expected = state.target * resource_rem
-        margin = (par_expected - runs_needed) / max(15.0, state.target * 0.25)
-    else:
-        crr = (state.runs * 6.0 / state.legal_balls) if state.legal_balls > 0 else (7.5 if fmt == "T20" else 5.2)
-        par_rr = 8.0 if fmt == "T20" else 5.4
-        margin = ((crr - par_rr) * 0.35) + ((wickets_rem - 5) * 0.12)
-
-    p = 1.0 / (1.0 + math.exp(-max(-10.0, min(10.0, margin))))
+    resources = _resource_fraction(balls_remaining, wickets_rem, max_balls)
+    crr = (state.runs * 6.0 / state.legal_balls) if state.legal_balls > 0 else (par_total / resolved_max_overs)
+    remaining_par = par_total * resources
+    rate_factor = min(1.25, max(0.75, crr / (par_total / resolved_max_overs)))
+    projected_score = state.runs + remaining_par * (0.7 + 0.3 * rate_factor)
+    diff = projected_score - par_total
+    scale = 34.0 if fmt == "ODI" else 22.0
+    p = 1.0 / (1.0 + math.exp(-max(-20.0, min(20.0, diff / scale))))
     return float(max(0.01, min(0.99, p)))
 
 

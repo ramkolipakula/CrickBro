@@ -118,4 +118,37 @@ void main() {
     expect(find.text('Python ML HTTP 503'), findsOneWidget);
     expect(find.textContaining('%'), findsNothing);
   });
+
+  testWidgets('never converts null probabilities into 50% even when modelSource is PYTHON_ML', (tester) async {
+    final intel = TacticalIntelligenceReportModel.fromJson({
+      'matchId': 'sample-1',
+      'matchTitle': 'India vs Australia',
+      'dataSource': 'LOCAL',
+      'confidence': 'LOW',
+      'confidenceReason': 'Malformed response',
+      'modelSource': 'PYTHON_ML',
+      'modelVersion': 'wp-broken',
+      'fallbackUsed': false,
+      'winProbability': {
+        'battingWinProbability': null,
+        'bowlingWinProbability': null,
+        'pressureIndex': 0.0,
+        'trend': const [],
+        'turningPoints': const [],
+        'modelNote': 'Prediction unavailable',
+        'dataLimitations': 'Missing probability values',
+        'modelSource': 'PYTHON_ML',
+        'modelVersion': 'wp-broken',
+        'fallbackUsed': false,
+      },
+      'bowlingQuotas': const [],
+      'predictedAllocations': const [],
+      'remainingOverProjections': const [],
+      'tacticalExplanation': 'Test',
+    });
+    expect(intel.winProbability.hasPrediction, isFalse);
+    await tester.pumpWidget(_wrap(intel));
+    expect(find.text('50%'), findsNothing);
+    expect(find.text('Missing probability values'), findsOneWidget);
+  });
 }

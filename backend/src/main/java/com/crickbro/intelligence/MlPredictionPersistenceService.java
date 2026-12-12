@@ -1,6 +1,9 @@
 package com.crickbro.intelligence;
 
+import com.crickbro.intelligence.IntelligenceModels.ModelSource;
 import com.crickbro.intelligence.IntelligenceModels.WinProbabilityReport;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
@@ -17,6 +20,7 @@ import java.util.UUID;
 @Service
 public class MlPredictionPersistenceService {
 
+    private static final Logger log = LoggerFactory.getLogger(MlPredictionPersistenceService.class);
     private final JdbcTemplate jdbcTemplate;
 
     @Autowired
@@ -45,6 +49,12 @@ public class MlPredictionPersistenceService {
             if (matchExists == null || matchExists == 0) {
                 return;
             }
+            boolean hasPrediction = report.modelSource() == ModelSource.PYTHON_ML
+                    || report.modelSource() == ModelSource.HEURISTIC_FALLBACK;
+            Double batProb = hasPrediction ? report.battingWinProbability() : null;
+            Double bowlProb = hasPrediction ? report.bowlingWinProbability() : null;
+            Double drawProb = hasPrediction ? report.drawProbability() : null;
+
             jdbcTemplate.update(
                     """
                     INSERT INTO ml_predictions (
@@ -60,13 +70,13 @@ public class MlPredictionPersistenceService {
                     report.modelSource().name(),
                     report.fallbackUsed(),
                     report.modelSource().name(),
-                    report.battingWinProbability(),
-                    report.bowlingWinProbability(),
-                    report.drawProbability(),
+                    batProb,
+                    bowlProb,
+                    drawProb,
                     OffsetDateTime.now()
             );
-        } catch (Exception ignored) {
-            // Never fail match intelligence response if anonymous RLS denies prediction logging
+        } catch (Exception ex) {
+            log.warn("Skipped ml_predictions persistence for match {}: {}", matchUuid, ex.getMessage());
         }
     }
 
