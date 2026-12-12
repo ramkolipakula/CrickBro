@@ -185,6 +185,10 @@ class WinProbabilityReportModel {
   final List<TurningPointModel> turningPoints;
   final String modelNote;
   final String dataLimitations;
+  final String modelSource;
+  final String? modelVersion;
+  final bool fallbackUsed;
+  final double? calibrationEce;
 
   const WinProbabilityReportModel({
     required this.battingWinProbability,
@@ -195,14 +199,25 @@ class WinProbabilityReportModel {
     required this.turningPoints,
     required this.modelNote,
     required this.dataLimitations,
+    this.modelSource = 'HEURISTIC_FALLBACK',
+    this.modelVersion,
+    this.fallbackUsed = false,
+    this.calibrationEce,
   });
 
+  bool get hasPrediction =>
+      modelSource == 'PYTHON_ML' || modelSource == 'HEURISTIC_FALLBACK';
+
   factory WinProbabilityReportModel.fromJson(Map<String, dynamic> json) {
+    final source = (json['modelSource'] ?? 'HEURISTIC_FALLBACK').toString();
+    final hasPred = source == 'PYTHON_ML' || source == 'HEURISTIC_FALLBACK';
     return WinProbabilityReportModel(
-      battingWinProbability: (json['battingWinProbability'] as num?)?.toDouble() ?? 50.0,
-      bowlingWinProbability: (json['bowlingWinProbability'] as num?)?.toDouble() ?? 50.0,
+      battingWinProbability:
+          (json['battingWinProbability'] as num?)?.toDouble() ?? (hasPred ? 50.0 : 0.0),
+      bowlingWinProbability:
+          (json['bowlingWinProbability'] as num?)?.toDouble() ?? (hasPred ? 50.0 : 0.0),
       drawProbability: (json['drawProbability'] as num?)?.toDouble(),
-      pressureIndex: (json['pressureIndex'] as num?)?.toDouble() ?? 50.0,
+      pressureIndex: (json['pressureIndex'] as num?)?.toDouble() ?? 0.0,
       trend: (json['trend'] as List<dynamic>? ?? const [])
           .map((e) => WinProbabilityTrendPointModel.fromJson(e as Map<String, dynamic>))
           .toList(),
@@ -211,6 +226,10 @@ class WinProbabilityReportModel {
           .toList(),
       modelNote: (json['modelNote'] ?? '').toString(),
       dataLimitations: (json['dataLimitations'] ?? '').toString(),
+      modelSource: source,
+      modelVersion: json['modelVersion']?.toString(),
+      fallbackUsed: json['fallbackUsed'] as bool? ?? false,
+      calibrationEce: (json['calibrationEce'] as num?)?.toDouble(),
     );
   }
 }
@@ -227,6 +246,9 @@ class TacticalIntelligenceReportModel {
   final KeyOverProjectionModel? keyOver;
   final List<KeyOverProjectionModel> remainingOverProjections;
   final String tacticalExplanation;
+  final String modelSource;
+  final String? modelVersion;
+  final bool fallbackUsed;
 
   const TacticalIntelligenceReportModel({
     required this.matchId,
@@ -240,18 +262,22 @@ class TacticalIntelligenceReportModel {
     this.keyOver,
     required this.remainingOverProjections,
     required this.tacticalExplanation,
+    this.modelSource = 'HEURISTIC_FALLBACK',
+    this.modelVersion,
+    this.fallbackUsed = false,
   });
 
   factory TacticalIntelligenceReportModel.fromJson(Map<String, dynamic> json) {
+    final wp = WinProbabilityReportModel.fromJson(
+      json['winProbability'] as Map<String, dynamic>,
+    );
     return TacticalIntelligenceReportModel(
       matchId: (json['matchId'] ?? '').toString(),
       matchTitle: (json['matchTitle'] ?? '').toString(),
       dataSource: (json['dataSource'] ?? '').toString(),
       confidence: (json['confidence'] ?? 'MEDIUM').toString(),
       confidenceReason: (json['confidenceReason'] ?? '').toString(),
-      winProbability: WinProbabilityReportModel.fromJson(
-        json['winProbability'] as Map<String, dynamic>,
-      ),
+      winProbability: wp,
       bowlingQuotas: (json['bowlingQuotas'] as List<dynamic>? ?? const [])
           .map((e) => BowlerQuotaStateModel.fromJson(e as Map<String, dynamic>))
           .toList(),
@@ -266,6 +292,9 @@ class TacticalIntelligenceReportModel {
               .map((e) => KeyOverProjectionModel.fromJson(e as Map<String, dynamic>))
               .toList(),
       tacticalExplanation: (json['tacticalExplanation'] ?? '').toString(),
+      modelSource: (json['modelSource'] ?? wp.modelSource).toString(),
+      modelVersion: json['modelVersion']?.toString() ?? wp.modelVersion,
+      fallbackUsed: json['fallbackUsed'] as bool? ?? wp.fallbackUsed,
     );
   }
 }

@@ -26,6 +26,22 @@ class OverviewTab extends StatelessWidget {
     required this.onOpenPlayer,
   });
 
+  String _sourceLabel(WinProbabilityReportModel wp) {
+    switch (wp.modelSource) {
+      case 'PYTHON_ML':
+        return wp.modelVersion != null && wp.modelVersion!.isNotEmpty
+            ? 'ML · ${wp.modelVersion}'
+            : 'ML Model';
+      case 'INSUFFICIENT_DATA':
+        return 'Insufficient data';
+      case 'SERVICE_UNAVAILABLE':
+        return 'ML unavailable';
+      case 'HEURISTIC_FALLBACK':
+      default:
+        return wp.fallbackUsed ? 'Heuristic fallback' : 'Heuristic baseline';
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final winProb = intelligence?.winProbability;
@@ -118,21 +134,36 @@ class OverviewTab extends StatelessWidget {
                       overflow: TextOverflow.ellipsis,
                     ),
                   ),
-                  if (intelligence != null) ...[
+                  if (winProb != null) ...[
                     const SizedBox(width: CrickSpacing.sm),
-                    StatusPill(label: '${intelligence!.confidence} conf.'),
+                    StatusPill(label: _sourceLabel(winProb)),
+                  ],
+                  if (winProb?.calibrationEce != null) ...[
+                    const SizedBox(width: CrickSpacing.xs),
+                    StatusPill(
+                      label: 'ECE ${winProb!.calibrationEce!.toStringAsFixed(3)}',
+                    ),
                   ],
                 ],
               ),
               const SizedBox(height: CrickSpacing.md),
-              _ProbBar(team: centre.battingTeam, pct: batProb, isCrimson: true),
-              const SizedBox(height: CrickSpacing.md),
-              _ProbBar(team: centre.bowlingTeam, pct: bowlProb, isCrimson: false),
-              if (drawProb != null) ...[
+              if (winProb == null || winProb.hasPrediction) ...[
+                _ProbBar(team: centre.battingTeam, pct: batProb, isCrimson: true),
                 const SizedBox(height: CrickSpacing.md),
-                _ProbBar(team: 'Draw', pct: drawProb, isCrimson: false),
+                _ProbBar(team: centre.bowlingTeam, pct: bowlProb, isCrimson: false),
+                if (drawProb != null) ...[
+                  const SizedBox(height: CrickSpacing.md),
+                  _ProbBar(team: 'Draw', pct: drawProb, isCrimson: false),
+                ],
+              ] else ...[
+                Text(
+                  winProb.dataLimitations.isNotEmpty
+                      ? winProb.dataLimitations
+                      : winProb.modelNote,
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
               ],
-              if (winProb != null && winProb.modelNote.isNotEmpty) ...[
+              if (winProb != null && winProb.hasPrediction && winProb.modelNote.isNotEmpty) ...[
                 const SizedBox(height: CrickSpacing.md),
                 Text(
                   winProb.modelNote,

@@ -99,7 +99,7 @@ Stage 2 expands the canonical cricket archive (`V6` schema, Super Overs, teams/v
 - [x] **Phase 6: Canonical Cricket Data Expansion (`Stage 2.0`)** - Extend PostgreSQL (`V6`) for teams, venues, competitions, seasons, Super Over innings identity, and dataset/ingestion versioning; update `CricsheetParser` and ingestion jobs with migration & multi-Super-Over tests.
 - [x] **Phase 7: Python ML Infrastructure & Training (`Stage 2.1`)** - Build read-only PostgreSQL feature extraction, match-grouped chronological splits, automated leakage tests, Win Probability training & Stage 1 heuristic benchmarking (Brier, log loss, ECE by format), versioned artifact storage, and FastAPI inference with `INSUFFICIENT_DATA` guardrails. (Bowling Allocation gated on Win Probability evaluation.)
 - [x] **Phase 8: Spring Boot ↔ Python ML Integration (`Stage 2.2`)** - Integrate `MlInferenceClient` with strict timeouts, circuit breaker, and heuristic fallback (for genuine service failures only, never converting `INSUFFICIENT_DATA`), preserving `modelSource`, `modelVersion`, and `fallbackUsed` metadata.
-- [ ] **Phase 9: Flutter Product Integration & Cross-Stack Verification (`Stage 2.3`)** - Wire Flutter intelligence views to honest ML/fallback/`INSUFFICIENT_DATA` states and execute a dedicated cross-stack verification gate (Java + Python + Flutter + RLS).
+- [x] **Phase 9: Flutter Product Integration & Cross-Stack Verification (`Stage 2.3`)** - Wire Flutter intelligence views to honest ML/fallback/`INSUFFICIENT_DATA` states and execute a dedicated cross-stack verification gate (Java + Python + Flutter + RLS).
 
 ## Stage 2 Phase Details
 
@@ -145,8 +145,8 @@ Stage 2 expands the canonical cricket archive (`V6` schema, Super Overs, teams/v
   1. Flutter intelligence views (`InsightsTab`, `WhyThisBallMattersCard`, `MomentumChart`, `MatchPreviewScreen`) display probability, `modelSource`, and calibration/confidence indicators only when backed by actual evaluation, preserving loading/empty/error/`INSUFFICIENT_DATA` states.
   2. Cross-stack verification gate passes: Spring Boot `mvnw clean verify`, Python `pytest` (including leakage & contract tests), Flutter `flutter analyze --no-fatal-infos` + `flutter test --coverage`, and RLS/read-only role checks.
 **Plans**: 2 plans
-- [ ] 09-01: Flutter ML prediction wiring, `modelSource`/calibration UI, and widget tests for `PYTHON_ML` / `HEURISTIC_FALLBACK` / `INSUFFICIENT_DATA`.
-- [ ] 09-02: Cross-stack Stage 2 verification gate (Java + Python + Flutter + RLS + CI).
+- [x] 09-01: Flutter ML prediction wiring, `modelSource`/calibration UI, and widget tests for `PYTHON_ML` / `HEURISTIC_FALLBACK` / `INSUFFICIENT_DATA`.
+- [x] 09-02: Cross-stack Stage 2 verification gate (Java + Python + Flutter + RLS + CI).
 
 ## Progress
 

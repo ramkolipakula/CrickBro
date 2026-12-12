@@ -101,3 +101,15 @@
 5. **Iteration 5 (P5 — FR-6 Ingestion Enhancements):** Parse Cricsheet super overs, add `data_ingestion_jobs` Flyway migration, record dataset coverage metadata, and expose full ingestion summary breakdowns.
 6. **Iteration 6 (P6 — FR-7/FR-8 Reproducible ML Pipeline):** Build chronological match-grouped train/val/test pipeline with leakage tests, baseline comparison, saved model artifact + `ml_model_versions` / `predictions` persistence, and inference timeout/fallback handling.
 7. **Iteration 7 (P7 — Auth, Pagination, Real Media/Voice & Docs):** Implement Supabase Auth JWT verification + user ownership checks, paginate list endpoints, wire real STT/TTS/LiveKit/TURN or clean gating, add correlation IDs, and verify end-to-end.
+
+---
+
+## 5. Stage 2 Verification Update (Phases 6–9)
+
+| Suite | Command | Result | Observed Evidence |
+|---|---|---|---|
+| Backend (`V1`–`V7`, RLS, ML Client/Contracts) | `cd backend; .\mvnw.cmd clean verify` | **PASS** (87/87 tests, 0 failures, 0 errors, 0 skipped) | Covers `MatchEngineTest` (9/9), `V6MigrationCompatibilityTest`, `V6RlsAndIngestionIntegrationTest`, `CricsheetParserSuperOverTest`, `MlInferenceClientTest`, `IntelligenceContractTest`, and JaCoCo report (210 classes). |
+| Python ML (`ml/`) | `cd ml; py -m pytest -v` | **PASS** (7/7 tests) | Covers `test_leakage.py` (3/3), `test_training_thresholds.py` (2/2), and `test_inference_api.py` (2/2). |
+| Flutter Analyze & Tests | `cd frontend; flutter analyze --no-fatal-infos --no-fatal-warnings --no-pub; flutter test --coverage --no-pub` | **PASS** (29/29 tests) | Includes `intelligence_ml_widget_test.dart` covering `PYTHON_ML`, `HEURISTIC_FALLBACK`, `INSUFFICIENT_DATA`, and `SERVICE_UNAVAILABLE` states without fabricated probabilities or ECE. |
+
+- **Remaining Deployment Requirements:** `crickbro.ml.enabled` remains `false` by default; Stage 1 heuristic Win Probability remains authoritative until a real Cricsheet archive is ingested, a Win Probability model is trained and beats the Stage 1 baseline on Brier/log-loss/ECE, and the FastAPI service is deployed with `CRICKBRO_WP_ARTIFACT` + `CRICKBRO_WP_SHA256` configured. Bowling Allocation ML remains gated on Win Probability archive promotion.
