@@ -2,13 +2,13 @@
 gsd_state_version: '1.0'
 milestone: v3.0
 milestone_name: Stage 3 — Complete Cricket Analytics Product
-status: phase_11_complete
+status: phase_12_complete
 progress:
   total_phases: 6
-  completed_phases: 2
-  total_plans: 5
-  completed_plans: 5
-  percent: 33
+  completed_phases: 3
+  total_plans: 9
+  completed_plans: 9
+  percent: 50
 ---
 # Project State
 
@@ -17,16 +17,16 @@ progress:
 See: .planning/PROJECT.md (updated 2026-12-12)
 
 **Core value:** Every cricket match score, analytical statistic, tactical insight, and prediction surfaced to users must be backed by verified domain rules, honest error states, strict user-level security boundaries, and reproducible empirical data.
-**Current focus:** Phase 11 (`11-01`, `11-02`, `11-03`) finalized & security-reviewed (`PASS`, zero blockers) — Ready for commit
+**Current focus:** Phase 12 (`12-01`..`12-04`) complete & verified — Stopped after Plan `12-04` awaiting review before commit or Phase 13
 
 ## Current Position
 
-Phase: 11 of 15 (Historical Cricket Explorer & In-App Cricsheet Ingestion)
-Plan: 3 of 3 complete & security-remediated (`V9` RLS, `M-04` PASS, `L-05` PASS)
-Status: Final security review PASS (zero blockers); Backend 109/109, Python ML 10/10, Flutter analyze 0 errors / test 50/50 + web build green — Phases 12–15 untouched
-Last activity: 2026-12-12 — Completed final `M-04` & `L-05` remediation, additive `V9__stage3_phase11_remediation.sql`, pre-commit security review (`PASS`, zero blockers), and `V10` roadmap update for Phase 14
+Phase: 12 of 15 (Player & Team Intelligence, Matchups & Series Hub)
+Plan: 4 of 4 complete (`12-01`, `12-02`, `12-03`, `12-04` verified; Phase 13–15 untouched)
+Status: Phase 12 cross-stack implementation & final remediation complete (`124/124` backend, `10/10` Python ML, `68/68` Flutter + web build); uncommitted awaiting review
+Last activity: 2026-12-12 — Completed Phase 12 final audit remediation (`M-1`, `L-1`, `L-2`, `L-3`) and cross-stack verification gate
 
-Progress: [███░░░░░░░] 33%
+Progress: [█████░░░░░] 50%
 
 ## Milestone History
 
@@ -35,8 +35,9 @@ Progress: [███░░░░░░░] 33%
 - **Stage 2 (Phases 6–9, `daeae4b`):** **CONDITIONAL PASS** — `V6`–`V8` canonical expansion & ML registry, Python `ml/` pipeline, Spring Boot `MlInferenceClient`, honest Flutter ML UI (`91/91` backend, `10/10` Python ML, `30/30` Flutter).
 - **Stage 3 (Phases 10–15):**
   - **Phase 10 (`a2f8ebe`):** Complete — Interactive Match Centre, Local Scoring & Truthful Preview.
-  - **Phase 11 (`Stage 3.1`):** **PASS** (zero blockers) — Hardened ingestion, historical match explorer, additive `V9` RLS & heartbeat remediation (`M-04` PASS, `L-05` PASS; Backend `109/109`, Python `10/10`, Flutter `50/50` + web build).
-  - **Phases 12–15:** Untouched.
+  - **Phase 11 (`2fd5824`):** Complete — Hardened ingestion, historical match explorer, additive `V9` RLS & heartbeat remediation (`M-04` PASS, `L-05` PASS; Backend `109/109`, Python `10/10`, Flutter `50/50` + web build).
+  - **Phase 12 (`Stage 3.2`):** Complete & Verified (`12-01`..`12-04` + final `M-1`/`L-1`/`L-2`/`L-3` remediation; uncommitted awaiting review — Backend `124/124`, Python ML `10/10`, Flutter `68/68` + web build; `V1`–`V9`, `MatchEngine`, and `crickbro.ml.enabled=false` untouched).
+  - **Phases 13–15:** Untouched.
 
 ## Accumulated Context
 
@@ -63,5 +64,5 @@ Progress: [███░░░░░░░] 33%
 ## Session Continuity
 
 Last session: 2026-12-12
-Stopped at: Stage 3 Phase 11 (`11-01`, `11-02`, `11-03`) finalized (`PASS`, zero blockers) and ready for Phase 11 commit.
-Resume file: .planning/phases/11-historical-cricket-explorer-and-ingestion/11-VERIFICATION.md
+Stopped at: Stage 3 Phase 12 (`12-01`–`12-04`) complete & verified — stopped after Plan `12-04` awaiting review before commit or Phase 13.
+Resume file: .planning/phases/12-player-team-intelligence-matchups-and-series-hub/12-VERIFICATION.md

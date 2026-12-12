@@ -1,6 +1,7 @@
 import 'dart:typed_data';
 
 import 'package:crickbro/data/models/match_models.dart';
+import 'package:crickbro/data/models/social_ai_models.dart';
 
 class BowlerQuotaStateModel {
   final String name;
@@ -455,9 +456,219 @@ class BallInsightReportModel {
   }
 }
 
+class PlayerCandidateModel {
+  final String playerId;
+  final String canonicalName;
+  final String displayName;
+  final String? cricsheetPersonId;
+
+  const PlayerCandidateModel({
+    required this.playerId,
+    required this.canonicalName,
+    required this.displayName,
+    this.cricsheetPersonId,
+  });
+
+  String get bestName => displayName.isNotEmpty ? displayName : canonicalName;
+
+  factory PlayerCandidateModel.fromJson(Map<String, dynamic> json) {
+    return PlayerCandidateModel(
+      playerId: (json['playerId'] ?? '').toString(),
+      canonicalName: (json['canonicalName'] ?? '').toString(),
+      displayName: (json['displayName'] ?? '').toString(),
+      cricsheetPersonId: json['cricsheetPersonId']?.toString(),
+    );
+  }
+}
+
+class FormatMatchupBreakdownModel {
+  final String format;
+  final int matchesCount;
+  final int runs;
+  final int ballsFaced;
+  final int legalBalls;
+  final double strikeRate;
+  final int fours;
+  final int sixes;
+  final int dismissals;
+  final int nonBowlerDismissals;
+  final int dotBalls;
+  final double dotBallPercentage;
+  final double? averageRunsPerDismissal;
+
+  const FormatMatchupBreakdownModel({
+    required this.format,
+    required this.matchesCount,
+    required this.runs,
+    required this.ballsFaced,
+    required this.legalBalls,
+    required this.strikeRate,
+    required this.fours,
+    required this.sixes,
+    required this.dismissals,
+    required this.nonBowlerDismissals,
+    required this.dotBalls,
+    required this.dotBallPercentage,
+    this.averageRunsPerDismissal,
+  });
+
+  factory FormatMatchupBreakdownModel.fromJson(Map<String, dynamic> json) {
+    return FormatMatchupBreakdownModel(
+      format: (json['format'] ?? 'T20').toString(),
+      matchesCount: (json['matchesCount'] as num?)?.toInt() ?? 0,
+      runs: (json['runs'] as num?)?.toInt() ?? 0,
+      ballsFaced: (json['ballsFaced'] as num?)?.toInt() ?? 0,
+      legalBalls: (json['legalBalls'] as num?)?.toInt() ?? 0,
+      strikeRate: (json['strikeRate'] as num?)?.toDouble() ?? 0.0,
+      fours: (json['fours'] as num?)?.toInt() ?? 0,
+      sixes: (json['sixes'] as num?)?.toInt() ?? 0,
+      dismissals: (json['dismissals'] as num?)?.toInt() ?? 0,
+      nonBowlerDismissals: (json['nonBowlerDismissals'] as num?)?.toInt() ?? 0,
+      dotBalls: (json['dotBalls'] as num?)?.toInt() ?? 0,
+      dotBallPercentage: (json['dotBallPercentage'] as num?)?.toDouble() ?? 0.0,
+      averageRunsPerDismissal: (json['averageRunsPerDismissal'] as num?)?.toDouble(),
+    );
+  }
+}
+
+class MatchupDatasetCoverageModel {
+  final int totalCanonicalMatches;
+  final int filteredMatchesEvaluated;
+  final int matchesWithPair;
+  final String? earliestMatchDate;
+  final String? latestMatchDate;
+  final String appliedFiltersDescription;
+  final String attribution;
+
+  const MatchupDatasetCoverageModel({
+    required this.totalCanonicalMatches,
+    required this.filteredMatchesEvaluated,
+    required this.matchesWithPair,
+    this.earliestMatchDate,
+    this.latestMatchDate,
+    required this.appliedFiltersDescription,
+    required this.attribution,
+  });
+
+  factory MatchupDatasetCoverageModel.fromJson(Map<String, dynamic> json) {
+    return MatchupDatasetCoverageModel(
+      totalCanonicalMatches: (json['totalCanonicalMatches'] as num?)?.toInt() ?? 0,
+      filteredMatchesEvaluated: (json['filteredMatchesEvaluated'] as num?)?.toInt() ?? 0,
+      matchesWithPair: (json['matchesWithPair'] as num?)?.toInt() ?? 0,
+      earliestMatchDate: json['earliestMatchDate']?.toString(),
+      latestMatchDate: json['latestMatchDate']?.toString(),
+      appliedFiltersDescription: (json['appliedFiltersDescription'] ?? 'Cricsheet Archive').toString(),
+      attribution: (json['attribution'] ?? '').toString(),
+    );
+  }
+}
+
+class MatchupAppearanceSummaryModel {
+  final String matchId;
+  final String? matchDate;
+  final String format;
+  final String? competition;
+  final String? season;
+  final String fixture;
+  final int runs;
+  final int ballsFaced;
+  final int legalBalls;
+  final int fours;
+  final int sixes;
+  final int dismissals;
+
+  const MatchupAppearanceSummaryModel({
+    required this.matchId,
+    this.matchDate,
+    required this.format,
+    this.competition,
+    this.season,
+    required this.fixture,
+    required this.runs,
+    required this.ballsFaced,
+    required this.legalBalls,
+    required this.fours,
+    required this.sixes,
+    required this.dismissals,
+  });
+
+  factory MatchupAppearanceSummaryModel.fromJson(Map<String, dynamic> json) {
+    return MatchupAppearanceSummaryModel(
+      matchId: (json['matchId'] ?? '').toString(),
+      matchDate: json['matchDate']?.toString(),
+      format: (json['format'] ?? 'T20').toString(),
+      competition: json['competition']?.toString(),
+      season: json['season']?.toString(),
+      fixture: (json['fixture'] ?? '').toString(),
+      runs: (json['runs'] as num?)?.toInt() ?? 0,
+      ballsFaced: (json['ballsFaced'] as num?)?.toInt() ?? 0,
+      legalBalls: (json['legalBalls'] as num?)?.toInt() ?? 0,
+      fours: (json['fours'] as num?)?.toInt() ?? 0,
+      sixes: (json['sixes'] as num?)?.toInt() ?? 0,
+      dismissals: (json['dismissals'] as num?)?.toInt() ?? 0,
+    );
+  }
+}
+
+class CompactMatchupSummaryModel {
+  final String batterName;
+  final String bowlerName;
+  final bool hasHistoricalData;
+  final bool zeroDismissalsInObservedData;
+  final int runs;
+  final int ballsFaced;
+  final int legalBalls;
+  final double strikeRate;
+  final double dotBallPercentage;
+  final int dismissals;
+  final int fours;
+  final int sixes;
+  final String scopeLabel;
+
+  const CompactMatchupSummaryModel({
+    required this.batterName,
+    required this.bowlerName,
+    required this.hasHistoricalData,
+    required this.zeroDismissalsInObservedData,
+    required this.runs,
+    required this.ballsFaced,
+    required this.legalBalls,
+    required this.strikeRate,
+    required this.dotBallPercentage,
+    required this.dismissals,
+    required this.fours,
+    required this.sixes,
+    required this.scopeLabel,
+  });
+
+  factory CompactMatchupSummaryModel.fromJson(Map<String, dynamic> json) {
+    return CompactMatchupSummaryModel(
+      batterName: (json['batterName'] ?? '').toString(),
+      bowlerName: (json['bowlerName'] ?? '').toString(),
+      hasHistoricalData: json['hasHistoricalData'] as bool? ?? false,
+      zeroDismissalsInObservedData: json['zeroDismissalsInObservedData'] as bool? ?? false,
+      runs: (json['runs'] as num?)?.toInt() ?? 0,
+      ballsFaced: (json['ballsFaced'] as num?)?.toInt() ?? 0,
+      legalBalls: (json['legalBalls'] as num?)?.toInt() ?? 0,
+      strikeRate: (json['strikeRate'] as num?)?.toDouble() ?? 0.0,
+      dotBallPercentage: (json['dotBallPercentage'] as num?)?.toDouble() ?? 0.0,
+      dismissals: (json['dismissals'] as num?)?.toInt() ?? 0,
+      fours: (json['fours'] as num?)?.toInt() ?? 0,
+      sixes: (json['sixes'] as num?)?.toInt() ?? 0,
+      scopeLabel: (json['scopeLabel'] ?? '').toString(),
+    );
+  }
+}
+
 class PlayerMatchupReportModel {
+  final String batterQuery;
+  final String bowlerQuery;
   final String resolvedBatterName;
   final String resolvedBowlerName;
+  final String? batterCricsheetPersonId;
+  final String? bowlerCricsheetPersonId;
+  final List<PlayerCandidateModel> ambiguousBatterCandidates;
+  final List<PlayerCandidateModel> ambiguousBowlerCandidates;
   final bool hasHistoricalData;
   final bool zeroDismissalsInObservedData;
   final String statusMessage;
@@ -470,12 +681,24 @@ class PlayerMatchupReportModel {
   final int fours;
   final int sixes;
   final int dismissals;
+  final int nonBowlerDismissals;
+  final double? averageRunsPerDismissal;
+  final Map<String, int> dismissalTypes;
   final int matchesCount;
+  final List<FormatMatchupBreakdownModel> formatBreakdown;
+  final MatchupDatasetCoverageModel? coverage;
+  final List<MatchupAppearanceSummaryModel> matchHistory;
   final String filterDescription;
 
   const PlayerMatchupReportModel({
+    this.batterQuery = '',
+    this.bowlerQuery = '',
     required this.resolvedBatterName,
     required this.resolvedBowlerName,
+    this.batterCricsheetPersonId,
+    this.bowlerCricsheetPersonId,
+    this.ambiguousBatterCandidates = const [],
+    this.ambiguousBowlerCandidates = const [],
     required this.hasHistoricalData,
     required this.zeroDismissalsInObservedData,
     required this.statusMessage,
@@ -488,18 +711,45 @@ class PlayerMatchupReportModel {
     required this.fours,
     required this.sixes,
     required this.dismissals,
+    this.nonBowlerDismissals = 0,
+    this.averageRunsPerDismissal,
+    this.dismissalTypes = const {},
     required this.matchesCount,
+    this.formatBreakdown = const [],
+    this.coverage,
+    this.matchHistory = const [],
     required this.filterDescription,
   });
+
+  bool get hasAmbiguousCandidates =>
+      ambiguousBatterCandidates.isNotEmpty || ambiguousBowlerCandidates.isNotEmpty;
 
   double get boundaryPercentage =>
       ballsFaced > 0 ? (((fours + sixes) * 1000.0) / ballsFaced).round() / 10.0 : 0.0;
 
   factory PlayerMatchupReportModel.fromJson(Map<String, dynamic> json) {
-    final coverage = json['coverage'] as Map<String, dynamic>?;
+    final coverageMap = json['coverage'] as Map<String, dynamic>?;
+    final coverage = coverageMap != null
+        ? MatchupDatasetCoverageModel.fromJson(coverageMap)
+        : null;
+    final rawDismissalTypes = json['dismissalTypes'] as Map<String, dynamic>? ?? const {};
+    final parsedDismissalTypes = <String, int>{
+      for (final entry in rawDismissalTypes.entries)
+        entry.key: (entry.value as num?)?.toInt() ?? 0,
+    };
     return PlayerMatchupReportModel(
+      batterQuery: (json['batterQuery'] ?? '').toString(),
+      bowlerQuery: (json['bowlerQuery'] ?? '').toString(),
       resolvedBatterName: (json['resolvedBatterName'] ?? '').toString(),
       resolvedBowlerName: (json['resolvedBowlerName'] ?? '').toString(),
+      batterCricsheetPersonId: json['batterCricsheetPersonId']?.toString(),
+      bowlerCricsheetPersonId: json['bowlerCricsheetPersonId']?.toString(),
+      ambiguousBatterCandidates: (json['ambiguousBatterCandidates'] as List<dynamic>? ?? const [])
+          .map((e) => PlayerCandidateModel.fromJson(e as Map<String, dynamic>))
+          .toList(),
+      ambiguousBowlerCandidates: (json['ambiguousBowlerCandidates'] as List<dynamic>? ?? const [])
+          .map((e) => PlayerCandidateModel.fromJson(e as Map<String, dynamic>))
+          .toList(),
       hasHistoricalData: json['hasHistoricalData'] as bool? ?? false,
       zeroDismissalsInObservedData:
           json['zeroDismissalsInObservedData'] as bool? ?? false,
@@ -513,9 +763,19 @@ class PlayerMatchupReportModel {
       fours: (json['fours'] as num?)?.toInt() ?? 0,
       sixes: (json['sixes'] as num?)?.toInt() ?? 0,
       dismissals: (json['dismissals'] as num?)?.toInt() ?? 0,
+      nonBowlerDismissals: (json['nonBowlerDismissals'] as num?)?.toInt() ?? 0,
+      averageRunsPerDismissal: (json['averageRunsPerDismissal'] as num?)?.toDouble(),
+      dismissalTypes: parsedDismissalTypes,
       matchesCount: (json['matchesCount'] as num?)?.toInt() ?? 0,
+      formatBreakdown: (json['formatBreakdown'] as List<dynamic>? ?? const [])
+          .map((e) => FormatMatchupBreakdownModel.fromJson(e as Map<String, dynamic>))
+          .toList(),
+      coverage: coverage,
+      matchHistory: (json['matchHistory'] as List<dynamic>? ?? const [])
+          .map((e) => MatchupAppearanceSummaryModel.fromJson(e as Map<String, dynamic>))
+          .toList(),
       filterDescription:
-          (coverage?['appliedFiltersDescription'] ?? 'Cricsheet Archive').toString(),
+          (coverage?.appliedFiltersDescription ?? 'Cricsheet Archive'),
     );
   }
 }
@@ -1069,6 +1329,934 @@ class BatchImportResponseModel {
       errors: (json['errors'] as List<dynamic>? ?? const [])
           .map((e) => e.toString())
           .toList(),
+    );
+  }
+}
+
+class PlayerFormatStatsModel {
+  final String format;
+  final int matches;
+  final int inningsBatted;
+  final int runs;
+  final int ballsFaced;
+  final int notOuts;
+  final double? average;
+  final double strikeRate;
+  final int fours;
+  final int sixes;
+  final int highestScore;
+  final int fifties;
+  final int hundreds;
+  final int bowlingInnings;
+  final int bowlingBalls;
+  final int runsConceded;
+  final int wickets;
+  final double bowlingEconomy;
+  final double? bowlingAverage;
+  final double? bowlingStrikeRate;
+  final String? bestBowling;
+  final int fourWicketHauls;
+  final int fiveWicketHauls;
+
+  const PlayerFormatStatsModel({
+    required this.format,
+    required this.matches,
+    required this.inningsBatted,
+    required this.runs,
+    required this.ballsFaced,
+    required this.notOuts,
+    this.average,
+    required this.strikeRate,
+    required this.fours,
+    required this.sixes,
+    required this.highestScore,
+    required this.fifties,
+    required this.hundreds,
+    required this.bowlingInnings,
+    required this.bowlingBalls,
+    required this.runsConceded,
+    required this.wickets,
+    required this.bowlingEconomy,
+    this.bowlingAverage,
+    this.bowlingStrikeRate,
+    this.bestBowling,
+    required this.fourWicketHauls,
+    required this.fiveWicketHauls,
+  });
+
+  factory PlayerFormatStatsModel.fromJson(Map<String, dynamic> json) {
+    return PlayerFormatStatsModel(
+      format: (json['format'] ?? '').toString(),
+      matches: (json['matches'] as num?)?.toInt() ?? 0,
+      inningsBatted: (json['inningsBatted'] as num?)?.toInt() ?? 0,
+      runs: (json['runs'] as num?)?.toInt() ?? 0,
+      ballsFaced: (json['ballsFaced'] as num?)?.toInt() ?? 0,
+      notOuts: (json['notOuts'] as num?)?.toInt() ?? 0,
+      average: (json['average'] as num?)?.toDouble(),
+      strikeRate: (json['strikeRate'] as num?)?.toDouble() ?? 0.0,
+      fours: (json['fours'] as num?)?.toInt() ?? 0,
+      sixes: (json['sixes'] as num?)?.toInt() ?? 0,
+      highestScore: (json['highestScore'] as num?)?.toInt() ?? 0,
+      fifties: (json['fifties'] as num?)?.toInt() ?? 0,
+      hundreds: (json['hundreds'] as num?)?.toInt() ?? 0,
+      bowlingInnings: (json['bowlingInnings'] as num?)?.toInt() ?? 0,
+      bowlingBalls: (json['bowlingBalls'] as num?)?.toInt() ?? 0,
+      runsConceded: (json['runsConceded'] as num?)?.toInt() ?? 0,
+      wickets: (json['wickets'] as num?)?.toInt() ?? 0,
+      bowlingEconomy: (json['bowlingEconomy'] as num?)?.toDouble() ?? 0.0,
+      bowlingAverage: (json['bowlingAverage'] as num?)?.toDouble(),
+      bowlingStrikeRate: (json['bowlingStrikeRate'] as num?)?.toDouble(),
+      bestBowling: json['bestBowling']?.toString(),
+      fourWicketHauls: (json['fourWicketHauls'] as num?)?.toInt() ?? 0,
+      fiveWicketHauls: (json['fiveWicketHauls'] as num?)?.toInt() ?? 0,
+    );
+  }
+}
+
+class PlayerSeasonStatsModel {
+  final String season;
+  final int matches;
+  final int inningsBatted;
+  final int runs;
+  final int ballsFaced;
+  final int notOuts;
+  final double? average;
+  final double strikeRate;
+  final int highestScore;
+  final int wickets;
+  final int bowlingBalls;
+  final int runsConceded;
+  final double bowlingEconomy;
+  final String? bestBowling;
+
+  const PlayerSeasonStatsModel({
+    required this.season,
+    required this.matches,
+    required this.inningsBatted,
+    required this.runs,
+    required this.ballsFaced,
+    required this.notOuts,
+    this.average,
+    required this.strikeRate,
+    required this.highestScore,
+    required this.wickets,
+    required this.bowlingBalls,
+    required this.runsConceded,
+    required this.bowlingEconomy,
+    this.bestBowling,
+  });
+
+  factory PlayerSeasonStatsModel.fromJson(Map<String, dynamic> json) {
+    return PlayerSeasonStatsModel(
+      season: (json['season'] ?? '').toString(),
+      matches: (json['matches'] as num?)?.toInt() ?? 0,
+      inningsBatted: (json['inningsBatted'] as num?)?.toInt() ?? 0,
+      runs: (json['runs'] as num?)?.toInt() ?? 0,
+      ballsFaced: (json['ballsFaced'] as num?)?.toInt() ?? 0,
+      notOuts: (json['notOuts'] as num?)?.toInt() ?? 0,
+      average: (json['average'] as num?)?.toDouble(),
+      strikeRate: (json['strikeRate'] as num?)?.toDouble() ?? 0.0,
+      highestScore: (json['highestScore'] as num?)?.toInt() ?? 0,
+      wickets: (json['wickets'] as num?)?.toInt() ?? 0,
+      bowlingBalls: (json['bowlingBalls'] as num?)?.toInt() ?? 0,
+      runsConceded: (json['runsConceded'] as num?)?.toInt() ?? 0,
+      bowlingEconomy: (json['bowlingEconomy'] as num?)?.toDouble() ?? 0.0,
+      bestBowling: json['bestBowling']?.toString(),
+    );
+  }
+}
+
+class PlayerProfileData {
+  final String name;
+  final String roleSummary;
+  final bool hasArchiveData;
+  final int matches;
+  final int runs;
+  final int ballsFaced;
+  final double? average;
+  final double strikeRate;
+  final int fours;
+  final int sixes;
+  final int highestScore;
+  final int wickets;
+  final double bowlingEconomy;
+  final List<Map<String, dynamic>> recentScores;
+  final String dataSource;
+  final String? resolvedPlayerId;
+  final String? canonicalName;
+  final String? cricsheetPersonId;
+  final String status;
+  final String? statusMessage;
+  final List<PlayerCandidateModel> ambiguousCandidates;
+  final int inningsBatted;
+  final int notOuts;
+  final int fifties;
+  final int hundreds;
+  final int bowlingInnings;
+  final int bowlingBalls;
+  final int runsConceded;
+  final double? bowlingAverage;
+  final double? bowlingStrikeRate;
+  final String? bestBowling;
+  final int matchCount;
+  final List<PlayerFormatStatsModel> byFormat;
+  final List<PlayerSeasonStatsModel> bySeason;
+  final String attribution;
+
+  const PlayerProfileData({
+    required this.name,
+    required this.roleSummary,
+    required this.hasArchiveData,
+    required this.matches,
+    required this.runs,
+    required this.ballsFaced,
+    required this.average,
+    required this.strikeRate,
+    required this.fours,
+    required this.sixes,
+    required this.highestScore,
+    required this.wickets,
+    required this.bowlingEconomy,
+    required this.recentScores,
+    required this.dataSource,
+    this.resolvedPlayerId,
+    this.canonicalName,
+    this.cricsheetPersonId,
+    this.status = 'INSUFFICIENT_DATA',
+    this.statusMessage,
+    this.ambiguousCandidates = const [],
+    this.inningsBatted = 0,
+    this.notOuts = 0,
+    this.fifties = 0,
+    this.hundreds = 0,
+    this.bowlingInnings = 0,
+    this.bowlingBalls = 0,
+    this.runsConceded = 0,
+    this.bowlingAverage,
+    this.bowlingStrikeRate,
+    this.bestBowling,
+    this.matchCount = 0,
+    this.byFormat = const [],
+    this.bySeason = const [],
+    this.attribution = '',
+  });
+
+  bool get isAmbiguous => status == 'AMBIGUOUS' || ambiguousCandidates.isNotEmpty;
+
+  factory PlayerProfileData.fromJson(Map<String, dynamic> json) {
+    final hasArchive = json['hasArchiveData'] as bool? ?? false;
+    final rawStatus = json['status']?.toString();
+    return PlayerProfileData(
+      name: (json['name'] ?? '').toString(),
+      roleSummary: (json['roleSummary'] ?? '').toString(),
+      hasArchiveData: hasArchive,
+      matches: (json['matches'] as num?)?.toInt() ?? 0,
+      runs: (json['runs'] as num?)?.toInt() ?? 0,
+      ballsFaced: (json['ballsFaced'] as num?)?.toInt() ?? 0,
+      average: (json['average'] as num?)?.toDouble(),
+      strikeRate: (json['strikeRate'] as num?)?.toDouble() ?? 0.0,
+      fours: (json['fours'] as num?)?.toInt() ?? 0,
+      sixes: (json['sixes'] as num?)?.toInt() ?? 0,
+      highestScore: (json['highestScore'] as num?)?.toInt() ?? 0,
+      wickets: (json['wickets'] as num?)?.toInt() ?? 0,
+      bowlingEconomy: (json['bowlingEconomy'] as num?)?.toDouble() ?? 0.0,
+      recentScores: (json['recentScores'] as List<dynamic>? ?? const [])
+          .map((e) => Map<String, dynamic>.from(e as Map))
+          .toList(),
+      dataSource: (json['dataSource'] ?? 'NO_ARCHIVE_DATA').toString(),
+      resolvedPlayerId: json['resolvedPlayerId']?.toString(),
+      canonicalName: json['canonicalName']?.toString(),
+      cricsheetPersonId: json['cricsheetPersonId']?.toString(),
+      status: rawStatus ?? (hasArchive ? 'READY' : 'INSUFFICIENT_DATA'),
+      statusMessage: json['statusMessage']?.toString(),
+      ambiguousCandidates: (json['ambiguousCandidates'] as List<dynamic>? ?? const [])
+          .map((e) => PlayerCandidateModel.fromJson(e as Map<String, dynamic>))
+          .toList(),
+      inningsBatted: (json['inningsBatted'] as num?)?.toInt() ?? 0,
+      notOuts: (json['notOuts'] as num?)?.toInt() ?? 0,
+      fifties: (json['fifties'] as num?)?.toInt() ?? 0,
+      hundreds: (json['hundreds'] as num?)?.toInt() ?? 0,
+      bowlingInnings: (json['bowlingInnings'] as num?)?.toInt() ?? 0,
+      bowlingBalls: (json['bowlingBalls'] as num?)?.toInt() ?? 0,
+      runsConceded: (json['runsConceded'] as num?)?.toInt() ?? 0,
+      bowlingAverage: (json['bowlingAverage'] as num?)?.toDouble(),
+      bowlingStrikeRate: (json['bowlingStrikeRate'] as num?)?.toDouble(),
+      bestBowling: json['bestBowling']?.toString(),
+      matchCount: (json['matchCount'] as num?)?.toInt() ?? (json['matches'] as num?)?.toInt() ?? 0,
+      byFormat: (json['byFormat'] as List<dynamic>? ?? const [])
+          .map((e) => PlayerFormatStatsModel.fromJson(e as Map<String, dynamic>))
+          .toList(),
+      bySeason: (json['bySeason'] as List<dynamic>? ?? const [])
+          .map((e) => PlayerSeasonStatsModel.fromJson(e as Map<String, dynamic>))
+          .toList(),
+      attribution: (json['attribution'] ?? '').toString(),
+    );
+  }
+}
+
+class TeamFormatStatsModel {
+  final String format;
+  final int matches;
+  final int wins;
+  final int losses;
+  final int ties;
+  final int draws;
+  final int noResult;
+  final double? winPercentage;
+  final double? avgRunsFor;
+  final double? avgRunsAgainst;
+
+  const TeamFormatStatsModel({
+    required this.format,
+    required this.matches,
+    required this.wins,
+    required this.losses,
+    required this.ties,
+    required this.draws,
+    required this.noResult,
+    this.winPercentage,
+    this.avgRunsFor,
+    this.avgRunsAgainst,
+  });
+
+  factory TeamFormatStatsModel.fromJson(Map<String, dynamic> json) {
+    return TeamFormatStatsModel(
+      format: (json['format'] ?? '').toString(),
+      matches: (json['matches'] as num?)?.toInt() ?? 0,
+      wins: (json['wins'] as num?)?.toInt() ?? 0,
+      losses: (json['losses'] as num?)?.toInt() ?? 0,
+      ties: (json['ties'] as num?)?.toInt() ?? 0,
+      draws: (json['draws'] as num?)?.toInt() ?? 0,
+      noResult: (json['noResult'] as num?)?.toInt() ?? 0,
+      winPercentage: (json['winPercentage'] as num?)?.toDouble(),
+      avgRunsFor: (json['avgRunsFor'] as num?)?.toDouble(),
+      avgRunsAgainst: (json['avgRunsAgainst'] as num?)?.toDouble(),
+    );
+  }
+}
+
+class TeamSeasonStatsModel {
+  final String season;
+  final int matches;
+  final int wins;
+  final int losses;
+  final int ties;
+  final int draws;
+  final int noResult;
+  final double? winPercentage;
+
+  const TeamSeasonStatsModel({
+    required this.season,
+    required this.matches,
+    required this.wins,
+    required this.losses,
+    required this.ties,
+    required this.draws,
+    required this.noResult,
+    this.winPercentage,
+  });
+
+  factory TeamSeasonStatsModel.fromJson(Map<String, dynamic> json) {
+    return TeamSeasonStatsModel(
+      season: (json['season'] ?? '').toString(),
+      matches: (json['matches'] as num?)?.toInt() ?? 0,
+      wins: (json['wins'] as num?)?.toInt() ?? 0,
+      losses: (json['losses'] as num?)?.toInt() ?? 0,
+      ties: (json['ties'] as num?)?.toInt() ?? 0,
+      draws: (json['draws'] as num?)?.toInt() ?? 0,
+      noResult: (json['noResult'] as num?)?.toInt() ?? 0,
+      winPercentage: (json['winPercentage'] as num?)?.toDouble(),
+    );
+  }
+}
+
+class TeamPlayerLeaderModel {
+  final String playerName;
+  final int matches;
+  final int primaryValue;
+  final double secondaryMetric;
+
+  const TeamPlayerLeaderModel({
+    required this.playerName,
+    required this.matches,
+    required this.primaryValue,
+    required this.secondaryMetric,
+  });
+
+  factory TeamPlayerLeaderModel.fromJson(Map<String, dynamic> json) {
+    return TeamPlayerLeaderModel(
+      playerName: (json['playerName'] ?? '').toString(),
+      matches: (json['matches'] as num?)?.toInt() ?? 0,
+      primaryValue: (json['primaryValue'] as num?)?.toInt() ?? 0,
+      secondaryMetric: (json['secondaryMetric'] as num?)?.toDouble() ?? 0.0,
+    );
+  }
+}
+
+class TeamProfileData {
+  final String name;
+  final String shortName;
+  final int wins;
+  final int losses;
+  final int noResult;
+  final List<String> recentForm;
+  final List<SearchHitModel> fixtures;
+  final bool hasArchiveData;
+  final int ties;
+  final int draws;
+  final int matchesPlayed;
+  final double? winPercentage;
+  final int battingFirstMatches;
+  final int battingFirstWins;
+  final int chasingMatches;
+  final int chasingWins;
+  final int tossWins;
+  final String? formatFilter;
+  final String? seasonFilter;
+  final String dataSource;
+  final String status;
+  final String? statusMessage;
+  final String attribution;
+  final List<TeamFormatStatsModel> byFormat;
+  final List<TeamSeasonStatsModel> bySeason;
+  final List<TeamPlayerLeaderModel> topBatters;
+  final List<TeamPlayerLeaderModel> topBowlers;
+  final List<String> ambiguousTeamCandidates;
+
+  const TeamProfileData({
+    required this.name,
+    required this.shortName,
+    required this.wins,
+    required this.losses,
+    required this.noResult,
+    required this.recentForm,
+    required this.fixtures,
+    required this.hasArchiveData,
+    this.ties = 0,
+    this.draws = 0,
+    this.matchesPlayed = 0,
+    this.winPercentage,
+    this.battingFirstMatches = 0,
+    this.battingFirstWins = 0,
+    this.chasingMatches = 0,
+    this.chasingWins = 0,
+    this.tossWins = 0,
+    this.formatFilter,
+    this.seasonFilter,
+    this.dataSource = 'NO_ARCHIVE_DATA',
+    this.status = 'INSUFFICIENT_DATA',
+    this.statusMessage,
+    this.attribution = '',
+    this.byFormat = const [],
+    this.bySeason = const [],
+    this.topBatters = const [],
+    this.topBowlers = const [],
+    this.ambiguousTeamCandidates = const [],
+  });
+
+  bool get isAmbiguous =>
+      status == 'AMBIGUOUS' || ambiguousTeamCandidates.isNotEmpty;
+
+  factory TeamProfileData.fromJson(Map<String, dynamic> json) {
+    final hasArchive = json['hasArchiveData'] as bool? ?? false;
+    final rawStatus = json['status']?.toString();
+    final wins = (json['wins'] as num?)?.toInt() ?? 0;
+    final losses = (json['losses'] as num?)?.toInt() ?? 0;
+    final noResult = (json['noResult'] as num?)?.toInt() ?? 0;
+    final ties = (json['ties'] as num?)?.toInt() ?? 0;
+    final draws = (json['draws'] as num?)?.toInt() ?? 0;
+    return TeamProfileData(
+      name: (json['name'] ?? '').toString(),
+      shortName: (json['shortName'] ?? 'TM').toString(),
+      wins: wins,
+      losses: losses,
+      noResult: noResult,
+      recentForm: (json['recentForm'] as List<dynamic>? ?? const [])
+          .map((e) => e.toString())
+          .toList(),
+      fixtures: (json['fixtures'] as List<dynamic>? ?? const [])
+          .map((e) => SearchHitModel.fromJson(e as Map<String, dynamic>))
+          .toList(),
+      hasArchiveData: hasArchive,
+      ties: ties,
+      draws: draws,
+      matchesPlayed: (json['matchesPlayed'] as num?)?.toInt() ??
+          (wins + losses + ties + draws + noResult),
+      winPercentage: (json['winPercentage'] as num?)?.toDouble(),
+      battingFirstMatches: (json['battingFirstMatches'] as num?)?.toInt() ?? 0,
+      battingFirstWins: (json['battingFirstWins'] as num?)?.toInt() ?? 0,
+      chasingMatches: (json['chasingMatches'] as num?)?.toInt() ?? 0,
+      chasingWins: (json['chasingWins'] as num?)?.toInt() ?? 0,
+      tossWins: (json['tossWins'] as num?)?.toInt() ?? 0,
+      formatFilter: json['formatFilter']?.toString(),
+      seasonFilter: json['seasonFilter']?.toString(),
+      dataSource: (json['dataSource'] ?? 'NO_ARCHIVE_DATA').toString(),
+      status: rawStatus ?? (hasArchive ? 'READY' : 'INSUFFICIENT_DATA'),
+      statusMessage: json['statusMessage']?.toString(),
+      attribution: (json['attribution'] ?? '').toString(),
+      byFormat: (json['byFormat'] as List<dynamic>? ?? const [])
+          .map((e) => TeamFormatStatsModel.fromJson(e as Map<String, dynamic>))
+          .toList(),
+      bySeason: (json['bySeason'] as List<dynamic>? ?? const [])
+          .map((e) => TeamSeasonStatsModel.fromJson(e as Map<String, dynamic>))
+          .toList(),
+      topBatters: (json['topBatters'] as List<dynamic>? ?? const [])
+          .map((e) => TeamPlayerLeaderModel.fromJson(e as Map<String, dynamic>))
+          .toList(),
+      topBowlers: (json['topBowlers'] as List<dynamic>? ?? const [])
+          .map((e) => TeamPlayerLeaderModel.fromJson(e as Map<String, dynamic>))
+          .toList(),
+      ambiguousTeamCandidates:
+          (json['ambiguousTeamCandidates'] as List<dynamic>? ?? const [])
+              .map((e) => e.toString())
+              .toList(),
+    );
+  }
+}
+
+class PlayerComparisonModel {
+  final PlayerProfileData playerA;
+  final PlayerProfileData playerB;
+  final String mode;
+  final String? formatFilter;
+  final String? seasonFilter;
+  final String status;
+  final String statusMessage;
+  final CompactMatchupSummaryModel? headToHeadMatchup;
+  final String dataSource;
+  final String attribution;
+
+  const PlayerComparisonModel({
+    required this.playerA,
+    required this.playerB,
+    required this.mode,
+    this.formatFilter,
+    this.seasonFilter,
+    required this.status,
+    required this.statusMessage,
+    this.headToHeadMatchup,
+    required this.dataSource,
+    required this.attribution,
+  });
+
+  factory PlayerComparisonModel.fromJson(Map<String, dynamic> json) {
+    final h2h = json['headToHeadMatchup'] as Map<String, dynamic>?;
+    return PlayerComparisonModel(
+      playerA: PlayerProfileData.fromJson((json['playerA'] as Map<String, dynamic>?) ?? const {}),
+      playerB: PlayerProfileData.fromJson((json['playerB'] as Map<String, dynamic>?) ?? const {}),
+      mode: (json['mode'] ?? 'ALL').toString(),
+      formatFilter: json['formatFilter']?.toString(),
+      seasonFilter: json['seasonFilter']?.toString(),
+      status: (json['status'] ?? 'INSUFFICIENT_DATA').toString(),
+      statusMessage: (json['statusMessage'] ?? '').toString(),
+      headToHeadMatchup: h2h != null ? CompactMatchupSummaryModel.fromJson(h2h) : null,
+      dataSource: (json['dataSource'] ?? 'NO_ARCHIVE_DATA').toString(),
+      attribution: (json['attribution'] ?? '').toString(),
+    );
+  }
+}
+
+class TeamH2hFormatRowModel {
+  final String format;
+  final int totalMatches;
+  final int teamAWins;
+  final int teamBWins;
+  final int ties;
+  final int draws;
+  final int noResult;
+
+  const TeamH2hFormatRowModel({
+    required this.format,
+    required this.totalMatches,
+    required this.teamAWins,
+    required this.teamBWins,
+    required this.ties,
+    required this.draws,
+    required this.noResult,
+  });
+
+  factory TeamH2hFormatRowModel.fromJson(Map<String, dynamic> json) {
+    return TeamH2hFormatRowModel(
+      format: (json['format'] ?? '').toString(),
+      totalMatches: (json['totalMatches'] as num?)?.toInt() ?? 0,
+      teamAWins: (json['teamAWins'] as num?)?.toInt() ?? 0,
+      teamBWins: (json['teamBWins'] as num?)?.toInt() ?? 0,
+      ties: (json['ties'] as num?)?.toInt() ?? 0,
+      draws: (json['draws'] as num?)?.toInt() ?? 0,
+      noResult: (json['noResult'] as num?)?.toInt() ?? 0,
+    );
+  }
+}
+
+class TeamHeadToHeadModel {
+  final int totalMatches;
+  final int teamAWins;
+  final int teamBWins;
+  final int ties;
+  final int draws;
+  final int noResult;
+  final String summary;
+  final List<TeamH2hFormatRowModel> byFormat;
+
+  const TeamHeadToHeadModel({
+    required this.totalMatches,
+    required this.teamAWins,
+    required this.teamBWins,
+    required this.ties,
+    required this.draws,
+    required this.noResult,
+    required this.summary,
+    required this.byFormat,
+  });
+
+  factory TeamHeadToHeadModel.fromJson(Map<String, dynamic> json) {
+    return TeamHeadToHeadModel(
+      totalMatches: (json['totalMatches'] as num?)?.toInt() ?? 0,
+      teamAWins: (json['teamAWins'] as num?)?.toInt() ?? 0,
+      teamBWins: (json['teamBWins'] as num?)?.toInt() ?? 0,
+      ties: (json['ties'] as num?)?.toInt() ?? 0,
+      draws: (json['draws'] as num?)?.toInt() ?? 0,
+      noResult: (json['noResult'] as num?)?.toInt() ?? 0,
+      summary: (json['summary'] ?? '').toString(),
+      byFormat: (json['byFormat'] as List<dynamic>? ?? const [])
+          .map((e) => TeamH2hFormatRowModel.fromJson(e as Map<String, dynamic>))
+          .toList(),
+    );
+  }
+}
+
+class TeamMeetingSummaryModel {
+  final String matchId;
+  final String? matchDate;
+  final String format;
+  final String? competition;
+  final String? season;
+  final String? venue;
+  final String teamA;
+  final String teamB;
+  final String outcomeType;
+  final String? winnerTeam;
+  final String? resultSummary;
+
+  const TeamMeetingSummaryModel({
+    required this.matchId,
+    this.matchDate,
+    required this.format,
+    this.competition,
+    this.season,
+    this.venue,
+    required this.teamA,
+    required this.teamB,
+    required this.outcomeType,
+    this.winnerTeam,
+    this.resultSummary,
+  });
+
+  factory TeamMeetingSummaryModel.fromJson(Map<String, dynamic> json) {
+    return TeamMeetingSummaryModel(
+      matchId: (json['matchId'] ?? '').toString(),
+      matchDate: json['matchDate']?.toString(),
+      format: (json['format'] ?? '').toString(),
+      competition: json['competition']?.toString(),
+      season: json['season']?.toString(),
+      venue: json['venue']?.toString(),
+      teamA: (json['teamA'] ?? '').toString(),
+      teamB: (json['teamB'] ?? '').toString(),
+      outcomeType: (json['outcomeType'] ?? '').toString(),
+      winnerTeam: json['winnerTeam']?.toString(),
+      resultSummary: json['resultSummary']?.toString(),
+    );
+  }
+}
+
+class TeamComparisonModel {
+  final TeamProfileData teamA;
+  final TeamProfileData teamB;
+  final TeamHeadToHeadModel headToHead;
+  final String? formatFilter;
+  final String? seasonFilter;
+  final List<TeamMeetingSummaryModel> recentMeetings;
+  final String status;
+  final String statusMessage;
+  final String dataSource;
+  final String attribution;
+
+  const TeamComparisonModel({
+    required this.teamA,
+    required this.teamB,
+    required this.headToHead,
+    this.formatFilter,
+    this.seasonFilter,
+    required this.recentMeetings,
+    required this.status,
+    required this.statusMessage,
+    required this.dataSource,
+    required this.attribution,
+  });
+
+  factory TeamComparisonModel.fromJson(Map<String, dynamic> json) {
+    return TeamComparisonModel(
+      teamA: TeamProfileData.fromJson((json['teamA'] as Map<String, dynamic>?) ?? const {}),
+      teamB: TeamProfileData.fromJson((json['teamB'] as Map<String, dynamic>?) ?? const {}),
+      headToHead: TeamHeadToHeadModel.fromJson((json['headToHead'] as Map<String, dynamic>?) ?? const {}),
+      formatFilter: json['formatFilter']?.toString(),
+      seasonFilter: json['seasonFilter']?.toString(),
+      recentMeetings: (json['recentMeetings'] as List<dynamic>? ?? const [])
+          .map((e) => TeamMeetingSummaryModel.fromJson(e as Map<String, dynamic>))
+          .toList(),
+      status: (json['status'] ?? 'INSUFFICIENT_DATA').toString(),
+      statusMessage: (json['statusMessage'] ?? '').toString(),
+      dataSource: (json['dataSource'] ?? 'NO_ARCHIVE_DATA').toString(),
+      attribution: (json['attribution'] ?? '').toString(),
+    );
+  }
+}
+
+class SeriesSummaryModel {
+  final String seriesId;
+  final String? competitionId;
+  final String name;
+  final String? season;
+  final String format;
+  final int matchesCount;
+  final int completedMatchesCount;
+  final int teamsCount;
+  final String? earliestDate;
+  final String? latestDate;
+  final bool hasStandings;
+  final String dataSource;
+
+  const SeriesSummaryModel({
+    required this.seriesId,
+    this.competitionId,
+    required this.name,
+    this.season,
+    required this.format,
+    required this.matchesCount,
+    required this.completedMatchesCount,
+    required this.teamsCount,
+    this.earliestDate,
+    this.latestDate,
+    required this.hasStandings,
+    required this.dataSource,
+  });
+
+  String get displayTitle =>
+      (season != null && season!.isNotEmpty) ? '$name ($season)' : name;
+
+  factory SeriesSummaryModel.fromJson(Map<String, dynamic> json) {
+    return SeriesSummaryModel(
+      seriesId: (json['seriesId'] ?? '').toString(),
+      competitionId: json['competitionId']?.toString(),
+      name: (json['name'] ?? '').toString(),
+      season: json['season']?.toString(),
+      format: (json['format'] ?? '').toString(),
+      matchesCount: (json['matchesCount'] as num?)?.toInt() ?? 0,
+      completedMatchesCount: (json['completedMatchesCount'] as num?)?.toInt() ?? 0,
+      teamsCount: (json['teamsCount'] as num?)?.toInt() ?? 0,
+      earliestDate: json['earliestDate']?.toString(),
+      latestDate: json['latestDate']?.toString(),
+      hasStandings: json['hasStandings'] as bool? ?? false,
+      dataSource: (json['dataSource'] ?? 'NO_ARCHIVE_DATA').toString(),
+    );
+  }
+}
+
+class TeamStandingRowModel {
+  final int position;
+  final String teamName;
+  final String shortName;
+  final int played;
+  final int won;
+  final int lost;
+  final int tied;
+  final int drawn;
+  final int noResult;
+  final int? points;
+  final double? netRunRate;
+  final String netRunRateFormatted;
+  final int runsFor;
+  final String oversFor;
+  final int runsAgainst;
+  final String oversAgainst;
+  final List<String> recentForm;
+
+  const TeamStandingRowModel({
+    required this.position,
+    required this.teamName,
+    required this.shortName,
+    required this.played,
+    required this.won,
+    required this.lost,
+    required this.tied,
+    required this.drawn,
+    required this.noResult,
+    this.points,
+    this.netRunRate,
+    required this.netRunRateFormatted,
+    required this.runsFor,
+    required this.oversFor,
+    required this.runsAgainst,
+    required this.oversAgainst,
+    required this.recentForm,
+  });
+
+  factory TeamStandingRowModel.fromJson(Map<String, dynamic> json) {
+    return TeamStandingRowModel(
+      position: (json['position'] as num?)?.toInt() ?? 0,
+      teamName: (json['teamName'] ?? '').toString(),
+      shortName: (json['shortName'] ?? 'TM').toString(),
+      played: (json['played'] as num?)?.toInt() ?? 0,
+      won: (json['won'] as num?)?.toInt() ?? 0,
+      lost: (json['lost'] as num?)?.toInt() ?? 0,
+      tied: (json['tied'] as num?)?.toInt() ?? 0,
+      drawn: (json['drawn'] as num?)?.toInt() ?? 0,
+      noResult: (json['noResult'] as num?)?.toInt() ?? 0,
+      points: (json['points'] as num?)?.toInt(),
+      netRunRate: (json['netRunRate'] as num?)?.toDouble(),
+      netRunRateFormatted: (json['netRunRateFormatted'] ?? 'N/A').toString(),
+      runsFor: (json['runsFor'] as num?)?.toInt() ?? 0,
+      oversFor: (json['oversFor'] ?? '0.0').toString(),
+      runsAgainst: (json['runsAgainst'] as num?)?.toInt() ?? 0,
+      oversAgainst: (json['oversAgainst'] ?? '0.0').toString(),
+      recentForm: (json['recentForm'] as List<dynamic>? ?? const [])
+          .map((e) => e.toString())
+          .toList(),
+    );
+  }
+}
+
+class SeriesLeaderModel {
+  final String playerName;
+  final String? teamName;
+  final int matches;
+  final int primaryValue;
+  final double secondaryMetric;
+  final String metricLabel;
+
+  const SeriesLeaderModel({
+    required this.playerName,
+    this.teamName,
+    required this.matches,
+    required this.primaryValue,
+    required this.secondaryMetric,
+    required this.metricLabel,
+  });
+
+  factory SeriesLeaderModel.fromJson(Map<String, dynamic> json) {
+    return SeriesLeaderModel(
+      playerName: (json['playerName'] ?? '').toString(),
+      teamName: json['teamName']?.toString(),
+      matches: (json['matches'] as num?)?.toInt() ?? 0,
+      primaryValue: (json['primaryValue'] as num?)?.toInt() ?? 0,
+      secondaryMetric: (json['secondaryMetric'] as num?)?.toDouble() ?? 0.0,
+      metricLabel: (json['metricLabel'] ?? '').toString(),
+    );
+  }
+}
+
+class SeriesMatchSummaryModel {
+  final String matchId;
+  final String? matchNumber;
+  final String? matchDate;
+  final String format;
+  final String? venue;
+  final String teamA;
+  final String teamB;
+  final String outcomeType;
+  final String? winnerTeam;
+  final String? resultSummary;
+  final List<String> inningsSummaries;
+
+  const SeriesMatchSummaryModel({
+    required this.matchId,
+    this.matchNumber,
+    this.matchDate,
+    required this.format,
+    this.venue,
+    required this.teamA,
+    required this.teamB,
+    required this.outcomeType,
+    this.winnerTeam,
+    this.resultSummary,
+    required this.inningsSummaries,
+  });
+
+  factory SeriesMatchSummaryModel.fromJson(Map<String, dynamic> json) {
+    return SeriesMatchSummaryModel(
+      matchId: (json['matchId'] ?? '').toString(),
+      matchNumber: json['matchNumber']?.toString(),
+      matchDate: json['matchDate']?.toString(),
+      format: (json['format'] ?? '').toString(),
+      venue: json['venue']?.toString(),
+      teamA: (json['teamA'] ?? '').toString(),
+      teamB: (json['teamB'] ?? '').toString(),
+      outcomeType: (json['outcomeType'] ?? '').toString(),
+      winnerTeam: json['winnerTeam']?.toString(),
+      resultSummary: json['resultSummary']?.toString(),
+      inningsSummaries: (json['inningsSummaries'] as List<dynamic>? ?? const [])
+          .map((e) => e.toString())
+          .toList(),
+    );
+  }
+}
+
+class SeriesStandingsModel {
+  final SeriesSummaryModel series;
+  final List<TeamStandingRowModel> standings;
+  final List<SeriesMatchSummaryModel> fixtures;
+  final List<SeriesLeaderModel> topRunScorers;
+  final List<SeriesLeaderModel> topWicketTakers;
+  final String status;
+  final String statusMessage;
+  final String pointsRuleBasis;
+  final String pointsSystemNote;
+  final bool pointsAvailable;
+  final bool nrrAvailable;
+  final String? seriesHeadline;
+  final String attribution;
+
+  const SeriesStandingsModel({
+    required this.series,
+    required this.standings,
+    required this.fixtures,
+    required this.topRunScorers,
+    required this.topWicketTakers,
+    required this.status,
+    required this.statusMessage,
+    required this.pointsRuleBasis,
+    required this.pointsSystemNote,
+    required this.pointsAvailable,
+    required this.nrrAvailable,
+    this.seriesHeadline,
+    required this.attribution,
+  });
+
+  factory SeriesStandingsModel.fromJson(Map<String, dynamic> json) {
+    return SeriesStandingsModel(
+      series: SeriesSummaryModel.fromJson(
+        (json['series'] as Map<String, dynamic>?) ?? const {},
+      ),
+      standings: (json['standings'] as List<dynamic>? ?? const [])
+          .map((e) => TeamStandingRowModel.fromJson(e as Map<String, dynamic>))
+          .toList(),
+      fixtures: (json['fixtures'] as List<dynamic>? ?? const [])
+          .map((e) => SeriesMatchSummaryModel.fromJson(e as Map<String, dynamic>))
+          .toList(),
+      topRunScorers: (json['topRunScorers'] as List<dynamic>? ?? const [])
+          .map((e) => SeriesLeaderModel.fromJson(e as Map<String, dynamic>))
+          .toList(),
+      topWicketTakers: (json['topWicketTakers'] as List<dynamic>? ?? const [])
+          .map((e) => SeriesLeaderModel.fromJson(e as Map<String, dynamic>))
+          .toList(),
+      status: (json['status'] ?? 'INSUFFICIENT_DATA').toString(),
+      statusMessage: (json['statusMessage'] ?? '').toString(),
+      pointsRuleBasis: (json['pointsRuleBasis'] ?? 'NO_RULES').toString(),
+      pointsSystemNote: (json['pointsSystemNote'] ?? '').toString(),
+      pointsAvailable: json['pointsAvailable'] as bool? ?? false,
+      nrrAvailable: json['nrrAvailable'] as bool? ?? false,
+      seriesHeadline: json['seriesHeadline']?.toString(),
+      attribution: (json['attribution'] ?? '').toString(),
     );
   }
 }

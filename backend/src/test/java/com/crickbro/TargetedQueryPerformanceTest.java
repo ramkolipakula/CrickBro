@@ -258,6 +258,13 @@ class TargetedQueryPerformanceTest extends PostgresIntegrationTestSupport {
         );
         manualPublic.setVisibility("PUBLIC");
         matchRepository.saveAndFlush(manualPublic);
+
+        UUID canonicalIndiaMatchId = UUID.randomUUID();
+        matchRepository.saveAndFlush(new MatchEntity(
+                canonicalIndiaMatchId, "India", "Australia", "India", "MCG", LocalDate.of(2024, 1, 15), 20,
+                MatchFormat.T20, "T20I", "2024", "1", MatchOutcomeType.WIN, "India", "India won",
+                "CRICSHEET", null, "cs-" + canonicalIndiaMatchId, null, true, null, now, now
+        ));
         inningsRepository.saveAndFlush(new InningsEntity(UUID.randomUUID(), matchId, 1, "India", "South Africa", now));
         inningsRepository.saveAndFlush(new InningsEntity(UUID.randomUUID(), matchId, 2, "South Africa", "India", now));
         ballEventRepository.saveAndFlush(BallEventEntity.fromDomain(new BallEvent(
@@ -272,9 +279,10 @@ class TargetedQueryPerformanceTest extends PostgresIntegrationTestSupport {
         SearchResponseDto search = discoveryService.search("India");
         TeamProfileDto team = discoveryService.getTeamProfile("India");
 
-        assertThat(matches).hasSize(1);
+        assertThat(matches).hasSize(2);
         assertThat(search.matches()).isNotEmpty();
         assertThat(team.wins()).isEqualTo(1);
+        assertThat(team.matchesPlayed()).isEqualTo(1);
 
         verify(ballEventRepository, never()).findAllByOrderByMatchIdAscInningsNumberAscEventSequenceAsc();
         verify(inningsRepository, never()).findAll();

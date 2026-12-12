@@ -17,12 +17,16 @@ class ArchiveExplorerScreen extends StatefulWidget {
   final ValueChanged<String>? onOpenLocalMatch;
   final VoidCallback? onOpenAuth;
   final Future<List<SelectedArchiveFile>?> Function()? onPickFiles;
+  final VoidCallback? onOpenMatchups;
+  final VoidCallback? onOpenCompare;
 
   const ArchiveExplorerScreen({
     super.key,
     this.onOpenLocalMatch,
     this.onOpenAuth,
     this.onPickFiles,
+    this.onOpenMatchups,
+    this.onOpenCompare,
   });
 
   @override
@@ -574,6 +578,31 @@ class _ArchiveExplorerScreenState extends State<ArchiveExplorerScreen> {
             },
           ),
           const SizedBox(height: CrickSpacing.lg),
+          if (widget.onOpenMatchups != null || widget.onOpenCompare != null) ...[
+            Row(
+              children: [
+                if (widget.onOpenMatchups != null)
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      onPressed: widget.onOpenMatchups,
+                      icon: const Icon(LucideIcons.swords, size: 16),
+                      label: const Text('Matchup Explorer'),
+                    ),
+                  ),
+                if (widget.onOpenMatchups != null && widget.onOpenCompare != null)
+                  const SizedBox(width: CrickSpacing.sm),
+                if (widget.onOpenCompare != null)
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      onPressed: widget.onOpenCompare,
+                      icon: const Icon(LucideIcons.scale, size: 16),
+                      label: const Text('Compare'),
+                    ),
+                  ),
+              ],
+            ),
+            const SizedBox(height: CrickSpacing.md),
+          ],
           if (_selectedTab == 0) _buildMatchBrowserTab(context),
           if (_selectedTab == 1) _buildScenarioSearchTab(context, appState),
           if (_selectedTab == 2) _buildImportAndDataTab(context, appState),

@@ -3,6 +3,8 @@ import 'package:crickbro/data/models/social_ai_models.dart';
 import 'package:crickbro/features/auth/auth_screen.dart';
 import 'package:crickbro/features/ai_chat/ai_chat_screen.dart';
 import 'package:crickbro/features/discovery/archive_explorer_screen.dart';
+import 'package:crickbro/features/discovery/comparison_screen.dart';
+import 'package:crickbro/features/discovery/matchup_explorer_screen.dart';
 import 'package:crickbro/features/discovery/notifications_screen.dart';
 import 'package:crickbro/features/discovery/player_profile_screen.dart';
 import 'package:crickbro/features/discovery/points_table_screen.dart';
@@ -69,6 +71,8 @@ GoRouter createCrickBroRouter({String initialLocation = '/opening'}) {
                   onOpenSeriesHub: () => context.push('/series'),
                   onOpenPointsTable: () => context.push('/points-table'),
                   onOpenArchive: () => context.push('/archive'),
+                  onOpenMatchups: () => context.push('/matchups'),
+                  onOpenCompare: () => context.push('/compare'),
                 ),
               ),
             ],
@@ -171,6 +175,8 @@ GoRouter createCrickBroRouter({String initialLocation = '/opening'}) {
         builder: (context, _) => ArchiveExplorerScreen(
           onOpenLocalMatch: (id) => openMatchCentre(context, id, isLocal: true),
           onOpenAuth: () => context.push('/auth'),
+          onOpenMatchups: () => context.push('/matchups'),
+          onOpenCompare: () => context.push('/compare'),
         ),
       ),
       GoRoute(
@@ -187,21 +193,44 @@ GoRouter createCrickBroRouter({String initialLocation = '/opening'}) {
       GoRoute(
         parentNavigatorKey: rootNavigatorKey,
         path: '/series',
-        builder: (context, _) => SeriesHubScreen(
-          onOpenPointsTable: () => context.push('/points-table'),
+        builder: (context, state) => SeriesHubScreen(
+          initialSeriesId: state.uri.queryParameters['seriesId'],
+          onOpenPointsTable: (seriesId) => context.push(
+            seriesId != null && seriesId.isNotEmpty
+                ? '/points-table?seriesId=${Uri.encodeComponent(seriesId)}'
+                : '/points-table',
+          ),
+          onOpenMatchCentre: (matchId) =>
+              openMatchCentre(context, matchId, isLocal: true),
+          onOpenPlayer: (name) =>
+              context.push('/player/${Uri.encodeComponent(name)}'),
+          onOpenTeam: (name) =>
+              context.push('/team/${Uri.encodeComponent(name)}'),
         ),
       ),
       GoRoute(
         parentNavigatorKey: rootNavigatorKey,
         path: '/points-table',
-        builder: (context, _) => const PointsTableScreen(),
+        builder: (context, state) => PointsTableScreen(
+          seriesId: state.uri.queryParameters['seriesId'],
+          onOpenTeam: (name) =>
+              context.push('/team/${Uri.encodeComponent(name)}'),
+        ),
       ),
       GoRoute(
         parentNavigatorKey: rootNavigatorKey,
         path: '/player/:name',
         builder: (context, state) {
           final name = Uri.decodeComponent(state.pathParameters['name'] ?? '');
-          return PlayerProfileScreen(playerName: name);
+          return PlayerProfileScreen(
+            playerName: name,
+            onSelectPlayer: (selected) =>
+                context.push('/player/${Uri.encodeComponent(selected)}'),
+            onExploreMatchups: (batter) =>
+                context.push('/matchups?batter=${Uri.encodeComponent(batter)}'),
+            onComparePlayer: (player) =>
+                context.push('/compare?tab=players&a=${Uri.encodeComponent(player)}'),
+          );
         },
       ),
       GoRoute(
@@ -209,7 +238,51 @@ GoRouter createCrickBroRouter({String initialLocation = '/opening'}) {
         path: '/team/:name',
         builder: (context, state) {
           final name = Uri.decodeComponent(state.pathParameters['name'] ?? '');
-          return TeamProfileScreen(teamName: name);
+          return TeamProfileScreen(
+            teamName: name,
+            onSelectTeam: (selected) =>
+                context.push('/team/${Uri.encodeComponent(selected)}'),
+            onOpenPlayer: (player) =>
+                context.push('/player/${Uri.encodeComponent(player)}'),
+            onOpenMatch: (matchId, isLocal) =>
+                openMatchCentre(context, matchId, isLocal: isLocal),
+            onCompareTeam: (team) =>
+                context.push('/compare?tab=teams&a=${Uri.encodeComponent(team)}'),
+          );
+        },
+      ),
+      GoRoute(
+        parentNavigatorKey: rootNavigatorKey,
+        path: '/matchups',
+        builder: (context, state) => MatchupExplorerScreen(
+          initialBatter: state.uri.queryParameters['batter'],
+          initialBowler: state.uri.queryParameters['bowler'],
+          onOpenMatch: (matchId, isLocal) =>
+              openMatchCentre(context, matchId, isLocal: isLocal),
+          onOpenPlayer: (player) =>
+              context.push('/player/${Uri.encodeComponent(player)}'),
+        ),
+      ),
+      GoRoute(
+        parentNavigatorKey: rootNavigatorKey,
+        path: '/compare',
+        builder: (context, state) {
+          final tabStr = state.uri.queryParameters['tab'];
+          final initialTab = tabStr == 'teams' ? 1 : 0;
+          return ComparisonScreen(
+            initialTab: initialTab,
+            initialFirst: state.uri.queryParameters['a'],
+            initialSecond: state.uri.queryParameters['b'],
+            onOpenMatch: (matchId, isLocal) =>
+                openMatchCentre(context, matchId, isLocal: isLocal),
+            onExploreMatchup: (batter, bowler) => context.push(
+              '/matchups?batter=${Uri.encodeComponent(batter)}&bowler=${Uri.encodeComponent(bowler)}',
+            ),
+            onOpenPlayer: (player) =>
+                context.push('/player/${Uri.encodeComponent(player)}'),
+            onOpenTeam: (team) =>
+                context.push('/team/${Uri.encodeComponent(team)}'),
+          );
         },
       ),
       GoRoute(

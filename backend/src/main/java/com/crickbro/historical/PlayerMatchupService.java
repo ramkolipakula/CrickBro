@@ -112,6 +112,9 @@ public class PlayerMatchupService {
         if (batterQuery == null || batterQuery.isBlank() || bowlerQuery == null || bowlerQuery.isBlank()) {
             throw new IllegalArgumentException("Both batter and bowler parameters are required");
         }
+        if (fromDate != null && toDate != null && fromDate.isAfter(toDate)) {
+            throw new IllegalArgumentException("fromDate must not be after toDate");
+        }
 
         ResolutionResult batterRes = playerDirectoryService.resolvePlayer(batterQuery);
         ResolutionResult bowlerRes = playerDirectoryService.resolvePlayer(bowlerQuery);
@@ -273,18 +276,31 @@ public class PlayerMatchupService {
      */
     @Transactional(readOnly = true)
     public Optional<CompactMatchupSummary> summarizeActivePair(String batterName, String bowlerName, MatchFormat format) {
+        return summarizeActivePair(batterName, bowlerName, format, null);
+    }
+
+    @Transactional(readOnly = true)
+    public Optional<CompactMatchupSummary> summarizeActivePair(
+            String batterName,
+            String bowlerName,
+            MatchFormat format,
+            String seasonFilter
+    ) {
         if (batterName == null || batterName.isBlank() || bowlerName == null || bowlerName.isBlank()) {
             return Optional.empty();
         }
+        String cleanSeason = (seasonFilter != null && !seasonFilter.isBlank() && !"ALL".equalsIgnoreCase(seasonFilter.trim()))
+                ? seasonFilter.trim()
+                : null;
         try {
             PlayerMatchupReport report = analyzeMatchup(
                     batterName,
                     bowlerName,
                     format != null ? format.name() : null,
-                    null, null, null, null
+                    null, cleanSeason, null, null
             );
-            if (!report.hasHistoricalData() && format != null) {
-                // Fall back to cross-format archive if none recorded in this exact format, flagging scope
+            if (!report.hasHistoricalData() && format != null && cleanSeason == null) {
+                // Fall back to cross-format archive only when no season filter is active, flagging scope
                 PlayerMatchupReport allFormats = analyzeMatchup(batterName, bowlerName, null, null, null, null, null);
                 if (!allFormats.hasHistoricalData()) {
                     return Optional.of(CompactMatchupSummary.empty(report.resolvedBatterName(), report.resolvedBowlerName()));
@@ -305,6 +321,16 @@ public class PlayerMatchupService {
                         "All archived formats (no sample in " + format.name() + ")"
                 ));
             }
+            String scopeLabel;
+            if (cleanSeason != null && format != null) {
+                scopeLabel = format.name() + " · " + cleanSeason + " archive";
+            } else if (cleanSeason != null) {
+                scopeLabel = cleanSeason + " archive";
+            } else if (format != null) {
+                scopeLabel = format.name() + " archive";
+            } else {
+                scopeLabel = "All archived formats";
+            }
             return Optional.of(new CompactMatchupSummary(
                     report.resolvedBatterName(),
                     report.resolvedBowlerName(),
@@ -318,7 +344,7 @@ public class PlayerMatchupService {
                     report.dismissals(),
                     report.fours(),
                     report.sixes(),
-                    format != null ? format.name() + " archive" : "All archived formats"
+                    scopeLabel
             ));
         } catch (RuntimeException ex) {
             return Optional.empty();

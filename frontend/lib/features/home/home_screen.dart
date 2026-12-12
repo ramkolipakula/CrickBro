@@ -20,6 +20,8 @@ class HomeScreen extends StatefulWidget {
   final VoidCallback onOpenSeriesHub;
   final VoidCallback onOpenPointsTable;
   final VoidCallback? onOpenArchive;
+  final VoidCallback? onOpenMatchups;
+  final VoidCallback? onOpenCompare;
 
   const HomeScreen({
     super.key,
@@ -32,6 +34,8 @@ class HomeScreen extends StatefulWidget {
     required this.onOpenSeriesHub,
     required this.onOpenPointsTable,
     this.onOpenArchive,
+    this.onOpenMatchups,
+    this.onOpenCompare,
   });
 
   @override
@@ -334,6 +338,32 @@ class _HomeScreenState extends State<HomeScreen> {
                     icon: const Icon(LucideIcons.database, size: 16),
                     label: const Text('Archive Explorer'),
                   ),
+                ),
+              ],
+              if (widget.onOpenMatchups != null || widget.onOpenCompare != null) ...[
+                const SizedBox(height: CrickSpacing.md),
+                Row(
+                  children: [
+                    if (widget.onOpenMatchups != null)
+                      Expanded(
+                        child: OutlinedButton.icon(
+                          onPressed: widget.onOpenMatchups,
+                          icon: const Icon(LucideIcons.swords, size: 16),
+                          label: const Text('Matchups'),
+                        ),
+                      ),
+                    if (widget.onOpenMatchups != null &&
+                        widget.onOpenCompare != null)
+                      const SizedBox(width: CrickSpacing.md),
+                    if (widget.onOpenCompare != null)
+                      Expanded(
+                        child: OutlinedButton.icon(
+                          onPressed: widget.onOpenCompare,
+                          icon: const Icon(LucideIcons.scale, size: 16),
+                          label: const Text('Compare'),
+                        ),
+                      ),
+                  ],
                 ),
               ],
             ],

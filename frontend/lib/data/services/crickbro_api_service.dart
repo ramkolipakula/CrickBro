@@ -6,6 +6,9 @@ import 'package:crickbro/data/models/match_models.dart';
 import 'package:crickbro/data/models/social_ai_models.dart';
 import 'package:http/http.dart' as http;
 
+export 'package:crickbro/data/models/intelligence_models.dart'
+    show PlayerProfileData, TeamProfileData;
+
 class DiscoverySearchResult {
   final String query;
   final List<SearchHitModel> matches;
@@ -18,102 +21,6 @@ class DiscoverySearchResult {
     required this.players,
     required this.teams,
   });
-}
-
-class PlayerProfileData {
-  final String name;
-  final String roleSummary;
-  final bool hasArchiveData;
-  final int matches;
-  final int runs;
-  final int ballsFaced;
-  final double average;
-  final double strikeRate;
-  final int fours;
-  final int sixes;
-  final int highestScore;
-  final int wickets;
-  final double bowlingEconomy;
-  final List<Map<String, dynamic>> recentScores;
-  final String dataSource;
-
-  const PlayerProfileData({
-    required this.name,
-    required this.roleSummary,
-    required this.hasArchiveData,
-    required this.matches,
-    required this.runs,
-    required this.ballsFaced,
-    required this.average,
-    required this.strikeRate,
-    required this.fours,
-    required this.sixes,
-    required this.highestScore,
-    required this.wickets,
-    required this.bowlingEconomy,
-    required this.recentScores,
-    required this.dataSource,
-  });
-
-  factory PlayerProfileData.fromJson(Map<String, dynamic> json) {
-    return PlayerProfileData(
-      name: (json['name'] ?? '').toString(),
-      roleSummary: (json['roleSummary'] ?? '').toString(),
-      hasArchiveData: json['hasArchiveData'] as bool? ?? false,
-      matches: (json['matches'] as num?)?.toInt() ?? 0,
-      runs: (json['runs'] as num?)?.toInt() ?? 0,
-      ballsFaced: (json['ballsFaced'] as num?)?.toInt() ?? 0,
-      average: (json['average'] as num?)?.toDouble() ?? 0.0,
-      strikeRate: (json['strikeRate'] as num?)?.toDouble() ?? 0.0,
-      fours: (json['fours'] as num?)?.toInt() ?? 0,
-      sixes: (json['sixes'] as num?)?.toInt() ?? 0,
-      highestScore: (json['highestScore'] as num?)?.toInt() ?? 0,
-      wickets: (json['wickets'] as num?)?.toInt() ?? 0,
-      bowlingEconomy: (json['bowlingEconomy'] as num?)?.toDouble() ?? 0.0,
-      recentScores: (json['recentScores'] as List<dynamic>? ?? const [])
-          .cast<Map<String, dynamic>>(),
-      dataSource: (json['dataSource'] ?? 'NO_ARCHIVE_DATA').toString(),
-    );
-  }
-}
-
-class TeamProfileData {
-  final String name;
-  final String shortName;
-  final int wins;
-  final int losses;
-  final int noResult;
-  final List<String> recentForm;
-  final List<SearchHitModel> fixtures;
-  final bool hasArchiveData;
-
-  const TeamProfileData({
-    required this.name,
-    required this.shortName,
-    required this.wins,
-    required this.losses,
-    required this.noResult,
-    required this.recentForm,
-    required this.fixtures,
-    required this.hasArchiveData,
-  });
-
-  factory TeamProfileData.fromJson(Map<String, dynamic> json) {
-    return TeamProfileData(
-      name: (json['name'] ?? '').toString(),
-      shortName: (json['shortName'] ?? 'TM').toString(),
-      wins: (json['wins'] as num?)?.toInt() ?? 0,
-      losses: (json['losses'] as num?)?.toInt() ?? 0,
-      noResult: (json['noResult'] as num?)?.toInt() ?? 0,
-      recentForm: (json['recentForm'] as List<dynamic>? ?? const [])
-          .map((e) => e.toString())
-          .toList(),
-      fixtures: (json['fixtures'] as List<dynamic>? ?? const [])
-          .map((e) => SearchHitModel.fromJson(e as Map<String, dynamic>))
-          .toList(),
-      hasArchiveData: json['hasArchiveData'] as bool? ?? false,
-    );
-  }
 }
 
 /// Production API client communicating exclusively with the Spring Boot backend.
@@ -219,13 +126,59 @@ class CrickbroApiService {
     required String batter,
     required String bowler,
     String? format,
+    String? competition,
+    String? season,
+    String? fromDate,
+    String? toDate,
   }) async {
-    final query = <String, String>{'batter': batter, 'bowler': bowler};
-    if (format != null && format.isNotEmpty) {
+    final query = <String, String>{
+      'batter': batter.trim(),
+      'bowler': bowler.trim(),
+    };
+    if (format != null && format.isNotEmpty && format != 'ALL') {
       query['format'] = format;
+    }
+    if (competition != null && competition.trim().isNotEmpty) {
+      query['competition'] = competition.trim();
+    }
+    if (season != null && season.trim().isNotEmpty) {
+      query['season'] = season.trim();
+    }
+    if (fromDate != null && fromDate.trim().isNotEmpty) {
+      query['fromDate'] = fromDate.trim();
+    }
+    if (toDate != null && toDate.trim().isNotEmpty) {
+      query['toDate'] = toDate.trim();
     }
     final json = await _client.getJson('/api/historical/matchups', query: query);
     return PlayerMatchupReportModel.fromJson(json as Map<String, dynamic>);
+  }
+
+  Future<PagedResult<PlayerCandidateModel>> searchHistoricalPlayers({
+    String query = '',
+    int page = 0,
+    int size = 25,
+  }) async {
+    final res = await _client.getJsonWithHeaders(
+      '/api/historical/players',
+      query: {
+        if (query.trim().isNotEmpty) 'q': query.trim(),
+        'page': '$page',
+        'size': '$size',
+      },
+    );
+    final list = res.data as List<dynamic>? ?? const [];
+    final items = list
+        .map((e) => PlayerCandidateModel.fromJson(e as Map<String, dynamic>))
+        .toList();
+    final h = res.headers;
+    return PagedResult<PlayerCandidateModel>(
+      items: items,
+      page: int.tryParse(h['x-page'] ?? '') ?? page,
+      size: int.tryParse(h['x-size'] ?? '') ?? size,
+      totalElements: int.tryParse(h['x-total-elements'] ?? '') ?? items.length,
+      totalPages: int.tryParse(h['x-total-pages'] ?? '') ?? 1,
+    );
   }
 
   Future<HistoricalScenarioSearchResponseModel> fetchSimilarMatches({
@@ -642,16 +595,140 @@ class CrickbroApiService {
     );
   }
 
-  Future<PlayerProfileData> fetchPlayerProfile(String name) async {
+  Future<PlayerProfileData> fetchPlayerProfile(
+    String name, {
+    String? format,
+    String? season,
+  }) async {
     final encoded = Uri.encodeComponent(name);
-    final json = await _client.getJson('/api/discovery/players/$encoded');
+    final query = <String, String>{};
+    if (format != null && format.isNotEmpty && format != 'ALL') {
+      query['format'] = format;
+    }
+    if (season != null && season.trim().isNotEmpty) {
+      query['season'] = season.trim();
+    }
+    final json = await _client.getJson(
+      '/api/discovery/players/$encoded',
+      query: query.isEmpty ? null : query,
+    );
     return PlayerProfileData.fromJson(json as Map<String, dynamic>);
   }
 
-  Future<TeamProfileData> fetchTeamProfile(String name) async {
+  Future<TeamProfileData> fetchTeamProfile(
+    String name, {
+    String? format,
+    String? season,
+  }) async {
     final encoded = Uri.encodeComponent(name);
-    final json = await _client.getJson('/api/discovery/teams/$encoded');
+    final query = <String, String>{};
+    if (format != null && format.isNotEmpty && format != 'ALL') {
+      query['format'] = format;
+    }
+    if (season != null && season.trim().isNotEmpty) {
+      query['season'] = season.trim();
+    }
+    final json = await _client.getJson(
+      '/api/discovery/teams/$encoded',
+      query: query.isEmpty ? null : query,
+    );
     return TeamProfileData.fromJson(json as Map<String, dynamic>);
+  }
+
+  Future<PlayerComparisonModel> fetchPlayerComparison({
+    required String playerA,
+    required String playerB,
+    String mode = 'ALL',
+    String? format,
+    String? season,
+  }) async {
+    final query = <String, String>{
+      'playerA': playerA.trim(),
+      'playerB': playerB.trim(),
+      'mode': mode,
+    };
+    if (format != null && format.isNotEmpty && format != 'ALL') {
+      query['format'] = format;
+    }
+    if (season != null && season.trim().isNotEmpty) {
+      query['season'] = season.trim();
+    }
+    final json = await _client.getJson('/api/discovery/compare/players', query: query);
+    return PlayerComparisonModel.fromJson(json as Map<String, dynamic>);
+  }
+
+  Future<TeamComparisonModel> fetchTeamComparison({
+    required String teamA,
+    required String teamB,
+    String? format,
+    String? season,
+  }) async {
+    final query = <String, String>{
+      'teamA': teamA.trim(),
+      'teamB': teamB.trim(),
+    };
+    if (format != null && format.isNotEmpty && format != 'ALL') {
+      query['format'] = format;
+    }
+    if (season != null && season.trim().isNotEmpty) {
+      query['season'] = season.trim();
+    }
+    final json = await _client.getJson('/api/discovery/compare/teams', query: query);
+    return TeamComparisonModel.fromJson(json as Map<String, dynamic>);
+  }
+
+  Future<PagedResult<SeriesSummaryModel>> fetchSeries({
+    String? query,
+    String? format,
+    String? season,
+    int page = 0,
+    int size = 20,
+  }) async {
+    final params = <String, String>{
+      'page': '$page',
+      'size': '$size',
+    };
+    if (query != null && query.trim().isNotEmpty) {
+      params['q'] = query.trim();
+    }
+    if (format != null && format.isNotEmpty && format != 'ALL') {
+      params['format'] = format;
+    }
+    if (season != null && season.trim().isNotEmpty) {
+      params['season'] = season.trim();
+    }
+    final res = await _client.getJsonWithHeaders(
+      '/api/discovery/series',
+      query: params,
+    );
+    final list = res.data as List<dynamic>? ?? const [];
+    final items = list
+        .map((e) => SeriesSummaryModel.fromJson(e as Map<String, dynamic>))
+        .toList();
+    final h = res.headers;
+    return PagedResult<SeriesSummaryModel>(
+      items: items,
+      page: int.tryParse(h['x-page'] ?? '') ?? page,
+      size: int.tryParse(h['x-size'] ?? '') ?? size,
+      totalElements: int.tryParse(h['x-total-elements'] ?? '') ?? items.length,
+      totalPages: int.tryParse(h['x-total-pages'] ?? '') ?? 1,
+    );
+  }
+
+  Future<SeriesStandingsModel> fetchSeriesStandings(
+    String seriesId, {
+    String? season,
+  }) async {
+    final encoded = Uri.encodeComponent(seriesId);
+    final query = <String, String>{};
+    if (season != null && season.trim().isNotEmpty) {
+      query['season'] = season.trim();
+    }
+    final json = await _client.getJson(
+      '/api/discovery/series/$encoded/standings',
+      query: query.isEmpty ? null : query,
+    );
+    return SeriesStandingsModel.fromJson(json as Map<String, dynamic>);
   }
 
   Future<List<NotificationItemModel>> fetchNotifications() async {

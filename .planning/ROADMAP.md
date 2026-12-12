@@ -179,8 +179,8 @@ Stage 3 evolves CrickBro from a verified deterministic scoring & ML-ready founda
 ## Stage 3 Phases
 
 - [x] **Phase 10: Interactive Match Centre, Local Scoring & Truthful Preview (`Stage 3.0`)** — *P0*
-- [x] **Phase 11: Historical Cricket Explorer & In-App Cricsheet Ingestion (`Stage 3.1`)** — *P0/P1* *(M-04/L-05 remediated & verified with `V9` RLS; ready for commit)*
-- [ ] **Phase 12: Player & Team Intelligence, Matchups & Series Hub (`Stage 3.2`)** — *P0/P1*
+- [x] **Phase 11: Historical Cricket Explorer & In-App Cricsheet Ingestion (`Stage 3.1`)** — *P0/P1* *(Committed `2fd5824` & verified with `V9` RLS)*
+- [x] **Phase 12: Player & Team Intelligence, Matchups & Series Hub (`Stage 3.2`)** — *P0/P1* *(Plans `12-01`..`12-04` complete & verified; uncommitted pending review)*
 - [ ] **Phase 13: Advanced Cricket Analytics — Phases, Venues, Partnerships & Model Calibration (`Stage 3.3`)** — *P1*
 - [ ] **Phase 14: Grounded AI Cricket Assistant & Personalized User Experience (`Stage 3.4`)** — *P1*
 - [ ] **Phase 15: Production Readiness, Observability & Stage 3 Verification Gate (`Stage 3.5`)** — *P0/P1*
@@ -251,13 +251,18 @@ Stage 3 evolves CrickBro from a verified deterministic scoring & ML-ready founda
 - **Database Requirements:** None (uses `V6` `teams`, `competitions`, `seasons`, `matches`).
 - **ML Requirements:** None.
 - **API Contracts:** `GET /api/discovery/players/{name}`, `GET /api/discovery/teams/{name}`, `GET /api/discovery/compare/players`, `GET /api/discovery/compare/teams`, `GET /api/discovery/series`, `GET /api/discovery/series/{id}/standings`.
-- **Security Implications:** All aggregations filter strictly on `canonical_archive = true OR visibility = 'PUBLIC'` so `PRIVATE` user matches never leak into public player/team/series stats.
+- **Security Implications:** All public historical aggregations filter strictly on `canonical_archive = TRUE AND visibility = 'PUBLIC' AND source <> 'MANUAL'` so `PRIVATE` user matches and `MANUAL` matches never leak into public player/team/comparison/series stats, while preserving owner-only access to private matches.
 - **Dependencies:** Phase 11 (canonical archive browsing & `V6` facets).
+- **Plans:**
+  - [x] `12-01` (Wave 1): Backend Player/Team Career, Format/Season Splits & Comparison Intelligence + `DiscoveryIntelligenceIntegrationTest`
+  - [x] `12-02` (Wave 1): Backend Series Hub, ICC NRR Standings (`SeriesStandingsCalculator`) & Matchup Hardening + `SeriesHubIntegrationTest`
+  - [x] `12-03` (Wave 2): Flutter `PlayerProfileScreen`, `TeamProfileScreen`, `MatchupExplorerScreen` & `ComparisonScreen` + Widget Tests
+  - [x] `12-04` (Wave 3): Flutter `SeriesHubScreen`, `PointsTableScreen` & Cross-Stack Regression Gate
 - **Testing:**
-  - *Unit:* `SeriesStandingsCalculatorTest` (NRR, tie/NR, Super Over), `PlayerComparisonServiceTest`.
-  - *Integration:* `DiscoveryIntelligenceIntegrationTest` (format splits, `PRIVATE` match exclusion, bounded query assertions).
-  - *Widget:* `player_profile_widget_test.dart`, `matchup_explorer_widget_test.dart`, `series_hub_widget_test.dart`.
-- **Acceptance Criteria & DoD:** Zero hardcoded `'Border-Gavaskar Trophy'` or `'ICC Champions Trophy'` fixtures; `PlayerProfileScreen` never masks `503` with sample data; all tests pass.
+  - *Unit:* `SeriesStandingsCalculatorTest` (ICC all-out NRR, tie/draw/NR, Super Over exclusion, Test `N/A`).
+  - *Integration:* `DiscoveryIntelligenceIntegrationTest`, `SeriesHubIntegrationTest`, `TargetedQueryPerformanceTest` (format/season splits, `M-04` `PRIVATE`/`MANUAL` isolation under `crickbro_app` `NOBYPASSRLS`, bounded query assertions, `400`/`404`/`429` guards).
+  - *Widget:* `player_profile_widget_test.dart`, `team_profile_widget_test.dart`, `matchup_explorer_widget_test.dart`, `comparison_widget_test.dart`, `series_hub_widget_test.dart`.
+- **Acceptance Criteria & DoD:** Zero hardcoded `'Border-Gavaskar Trophy'` or `'ICC Champions Trophy'` fixtures; `PlayerProfileScreen` never masks `503` with sample data; season-scoped H2H (`M-1`), ID-safe leaderboards (`L-1`), async sequence guards (`L-2`), and pagination/autocomplete/swap tests (`L-3`) verified (`124/124` backend, `10/10` Python ML, `68/68` Flutter + web build).
 
 ---
 

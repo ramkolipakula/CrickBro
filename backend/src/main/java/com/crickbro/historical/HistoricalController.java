@@ -158,14 +158,19 @@ public class HistoricalController {
     @GetMapping("/historical/matchups")
     @Operation(summary = "Calculate batter-vs-bowler historical matchup statistics from archived Cricsheet deliveries")
     public PlayerMatchupReport analyzeMatchup(
-            @RequestParam String batter,
-            @RequestParam String bowler,
-            @RequestParam(required = false) String format,
-            @RequestParam(required = false) String competition,
-            @RequestParam(required = false) String season,
+            @RequestParam @jakarta.validation.constraints.NotBlank @Size(max = 120) String batter,
+            @RequestParam @jakarta.validation.constraints.NotBlank @Size(max = 120) String bowler,
+            @RequestParam(required = false) @Size(max = 16) String format,
+            @RequestParam(required = false) @Size(max = 200) String competition,
+            @RequestParam(required = false) @Size(max = 64) String season,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate fromDate,
-            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate toDate
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate toDate,
+            HttpServletRequest request
     ) {
+        historicalRateLimiter.checkBrowseAllowed(
+                CurrentUserContext.currentUserId().orElse(null),
+                request.getRemoteAddr()
+        );
         return playerMatchupService.analyzeMatchup(batter, bowler, format, competition, season, fromDate, toDate);
     }
 
