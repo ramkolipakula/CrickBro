@@ -64,41 +64,39 @@ public class PlayerMatchupService {
 
     @Transactional(readOnly = true)
     public ArchiveFacets getArchiveFacets() {
-        List<MatchEntity> archiveMatches = loadHistoricalArchiveMatches();
-        Set<String> formats = new LinkedHashSet<>();
-        Set<String> competitions = new LinkedHashSet<>();
-        Set<String> seasons = new LinkedHashSet<>();
-        LocalDate earliest = null;
-        LocalDate latest = null;
+        List<String> formats = matchRepository.findDistinctCanonicalPublicFormats();
+        List<String> competitions = matchRepository.findDistinctCanonicalPublicCompetitions();
+        List<String> seasons = matchRepository.findDistinctCanonicalPublicSeasons();
+        List<String> teams = matchRepository.findDistinctCanonicalPublicTeams();
+        List<String> venues = matchRepository.findDistinctCanonicalPublicVenues();
+        Object[] summary = firstRow(matchRepository.summarizeCanonicalPublicFacetStats());
 
-        for (MatchEntity m : archiveMatches) {
-            if (m.getFormat() != null) {
-                formats.add(m.getFormat().name());
-            }
-            if (m.getCompetition() != null && !m.getCompetition().isBlank()) {
-                competitions.add(m.getCompetition().trim());
-            }
-            if (m.getSeason() != null && !m.getSeason().isBlank()) {
-                seasons.add(m.getSeason().trim());
-            }
-            if (m.getMatchDate() != null) {
-                if (earliest == null || m.getMatchDate().isBefore(earliest)) earliest = m.getMatchDate();
-                if (latest == null || m.getMatchDate().isAfter(latest)) latest = m.getMatchDate();
-            }
-        }
+        int totalMatches = summary != null && summary[0] != null ? ((Number) summary[0]).intValue() : 0;
+        LocalDate earliest = toLocalDate(summary != null ? summary[1] : null);
+        LocalDate latest = toLocalDate(summary != null ? summary[2] : null);
 
-        List<String> sortedCompetitions = competitions.stream().sorted().toList();
-        List<String> sortedSeasons = seasons.stream().sorted(Comparator.reverseOrder()).toList();
         return new ArchiveFacets(
                 List.copyOf(formats),
-                sortedCompetitions,
-                sortedSeasons,
-                archiveMatches.size(),
+                List.copyOf(competitions),
+                List.copyOf(seasons),
+                List.copyOf(teams),
+                List.copyOf(venues),
+                totalMatches,
                 playerRepository.count(),
                 earliest,
                 latest,
                 CRICSHEET_ATTRIBUTION
         );
+    }
+
+    private static LocalDate toLocalDate(Object val) {
+        if (val instanceof LocalDate ld) {
+            return ld;
+        }
+        if (val instanceof java.sql.Date sqlDate) {
+            return sqlDate.toLocalDate();
+        }
+        return null;
     }
 
     @Transactional(readOnly = true)
@@ -458,12 +456,6 @@ public class PlayerMatchupService {
                 + "|" + (bowlerName == null ? "" : bowlerName.trim().toLowerCase(Locale.ROOT));
     }
 
-    private List<MatchEntity> loadHistoricalArchiveMatches() {
-        return matchRepository.findByCanonicalArchiveTrueOrderByMatchDateDescCreatedAtDesc().stream()
-                .filter(m -> !"MANUAL".equalsIgnoreCase(m.getSource()))
-                .toList();
-    }
-
     private static Object[] firstRow(List<Object[]> rows) {
         return (rows == null || rows.isEmpty()) ? null : rows.get(0);
     }
@@ -647,12 +639,26 @@ public class PlayerMatchupService {
             List<String> formats,
             List<String> competitions,
             List<String> seasons,
+            List<String> teams,
+            List<String> venues,
             int totalCanonicalMatches,
             long playersCount,
             LocalDate earliestDate,
             LocalDate latestDate,
             String attribution
     ) {
+        public ArchiveFacets(
+                List<String> formats,
+                List<String> competitions,
+                List<String> seasons,
+                int totalCanonicalMatches,
+                long playersCount,
+                LocalDate earliestDate,
+                LocalDate latestDate,
+                String attribution
+        ) {
+            this(formats, competitions, seasons, List.of(), List.of(), totalCanonicalMatches, playersCount, earliestDate, latestDate, attribution);
+        }
     }
 
     public record FormatMatchupBreakdown(

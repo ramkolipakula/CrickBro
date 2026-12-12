@@ -3,43 +3,87 @@ package com.crickbro.historical;
 import com.crickbro.cricketdata.MatchFormat;
 import com.crickbro.domain.BallEvent;
 import com.crickbro.domain.InningsStatus;
+import com.crickbro.domain.InvalidMatchStateException;
 import com.crickbro.domain.MatchEngine;
 import com.crickbro.domain.MatchOutcomeType;
 import com.crickbro.domain.MatchState;
 import com.crickbro.domain.MatchStatus;
+import com.crickbro.domain.UnsupportedCricketRuleException;
 import com.crickbro.persistence.BallEventEntity;
 import com.crickbro.persistence.BallEventRepository;
 import com.crickbro.persistence.InningsRepository;
 import com.crickbro.persistence.MatchEntity;
 import com.crickbro.persistence.MatchRepository;
+import com.crickbro.security.CurrentUserContext;
 import com.crickbro.service.CricsheetParser;
 import com.crickbro.service.CricsheetParser.ParsedCricsheetMatch;
 import com.crickbro.service.CricsheetParser.ParsedInningsMeta;
 import com.crickbro.service.MatchService;
 import com.crickbro.service.ReplayService;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import jakarta.annotation.PreDestroy;
+import jakarta.persistence.PersistenceException;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.dao.DataAccessException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.multipart.MultipartFile;
 
+import java.io.BufferedInputStream;
 import java.io.ByteArrayOutputStream;
+import java.io.EOFException;
 import java.io.IOException;
+import java.nio.ByteBuffer;
+import java.nio.charset.CharacterCodingException;
+import java.nio.charset.CharsetDecoder;
+import java.nio.charset.CodingErrorAction;
 import java.nio.charset.StandardCharsets;
+import java.sql.SQLException;
+import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
+import java.time.OffsetDateTime;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
+import java.util.TreeMap;
 import java.util.UUID;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.ScheduledFuture;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.Consumer;
+import java.util.regex.Pattern;
 import java.util.zip.ZipEntry;
+import java.util.zip.ZipException;
 import java.util.zip.ZipInputStream;
 
 @Service
 public class HistoricalIngestionService {
 
-    private static final int MAX_ENTRIES_PER_BATCH = 250;
-    private static final long MAX_JSON_BYTES = 5L * 1024 * 1024;
+    private static final Logger log = LoggerFactory.getLogger(HistoricalIngestionService.class);
+
+    public static final int MAX_ENTRIES_PER_BATCH = 250;
+    public static final int MAX_ZIP_ENTRIES_INSPECTED = 500;
+    public static final long MAX_JSON_BYTES = 5L * 1024 * 1024;
+    public static final long MAX_COMPRESSED_UPLOAD_BYTES = 25L * 1024 * 1024;
+    public static final long MAX_CUMULATIVE_DECOMPRESSED_BYTES = 50L * 1024 * 1024;
+    private static final double MAX_COMPRESSION_RATIO = 100.0d;
+    private static final long MIN_BYTES_FOR_RATIO_CHECK = 64L * 1024;
+    private static final long MAX_README_BYTES = 64L * 1024;
+    private static final int MAX_ERROR_MESSAGE_LENGTH = 4000;
+    private static final int MAX_EXTERNAL_MATCH_ID_LENGTH = 120;
+    private static final Duration STALE_RUNNING_JOB_THRESHOLD = Duration.ofMinutes(30);
+    private static final Duration DEFAULT_HEARTBEAT_INTERVAL = Duration.ofSeconds(60);
+    private static final Pattern DRIVE_PREFIX_PATTERN = Pattern.compile("^[A-Za-z]:.*");
 
     private final CricsheetParser cricsheetParser;
     private final MatchRepository matchRepository;
@@ -51,6 +95,13 @@ public class HistoricalIngestionService {
     private final MatchAnalyticsSyncService analyticsSyncService;
     private final TransactionTemplate transactionTemplate;
     private final JdbcTemplate jdbcTemplate;
+    private final HistoricalIngestionAuthorizationService authorizationService;
+    private final ObjectMapper objectMapper;
+    private final Clock clock;
+    private final Duration staleRunningJobThreshold;
+    private final Duration heartbeatInterval;
+    private final Consumer<UUID> heartbeatListener;
+    private final ScheduledExecutorService heartbeatExecutor;
 
     public HistoricalIngestionService(
             CricsheetParser cricsheetParser,
@@ -64,7 +115,23 @@ public class HistoricalIngestionService {
             org.springframework.transaction.PlatformTransactionManager txManager
     ) {
         this(cricsheetParser, matchRepository, inningsRepository, ballEventRepository,
-                matchService, replayService, matchEngine, analyticsSyncService, txManager, null);
+                matchService, replayService, matchEngine, analyticsSyncService, txManager, null, null, null);
+    }
+
+    public HistoricalIngestionService(
+            CricsheetParser cricsheetParser,
+            MatchRepository matchRepository,
+            InningsRepository inningsRepository,
+            BallEventRepository ballEventRepository,
+            MatchService matchService,
+            ReplayService replayService,
+            MatchEngine matchEngine,
+            MatchAnalyticsSyncService analyticsSyncService,
+            org.springframework.transaction.PlatformTransactionManager txManager,
+            JdbcTemplate jdbcTemplate
+    ) {
+        this(cricsheetParser, matchRepository, inningsRepository, ballEventRepository,
+                matchService, replayService, matchEngine, analyticsSyncService, txManager, jdbcTemplate, null, null);
     }
 
     @Autowired
@@ -78,7 +145,33 @@ public class HistoricalIngestionService {
             MatchEngine matchEngine,
             MatchAnalyticsSyncService analyticsSyncService,
             org.springframework.transaction.PlatformTransactionManager txManager,
-            @Autowired(required = false) JdbcTemplate jdbcTemplate
+            @Autowired(required = false) JdbcTemplate jdbcTemplate,
+            @Autowired(required = false) HistoricalIngestionAuthorizationService authorizationService,
+            @Autowired(required = false) ObjectMapper objectMapper
+    ) {
+        this(cricsheetParser, matchRepository, inningsRepository, ballEventRepository,
+                matchService, replayService, matchEngine, analyticsSyncService, txManager,
+                jdbcTemplate, authorizationService, objectMapper,
+                Clock.systemUTC(), STALE_RUNNING_JOB_THRESHOLD, DEFAULT_HEARTBEAT_INTERVAL, null);
+    }
+
+    HistoricalIngestionService(
+            CricsheetParser cricsheetParser,
+            MatchRepository matchRepository,
+            InningsRepository inningsRepository,
+            BallEventRepository ballEventRepository,
+            MatchService matchService,
+            ReplayService replayService,
+            MatchEngine matchEngine,
+            MatchAnalyticsSyncService analyticsSyncService,
+            org.springframework.transaction.PlatformTransactionManager txManager,
+            JdbcTemplate jdbcTemplate,
+            HistoricalIngestionAuthorizationService authorizationService,
+            ObjectMapper objectMapper,
+            Clock clock,
+            Duration staleRunningJobThreshold,
+            Duration heartbeatInterval,
+            Consumer<UUID> heartbeatListener
     ) {
         this.cricsheetParser = cricsheetParser;
         this.matchRepository = matchRepository;
@@ -90,125 +183,575 @@ public class HistoricalIngestionService {
         this.analyticsSyncService = analyticsSyncService;
         this.transactionTemplate = new TransactionTemplate(txManager);
         this.jdbcTemplate = jdbcTemplate;
+        this.authorizationService = authorizationService;
+        this.objectMapper = objectMapper != null ? objectMapper : new ObjectMapper();
+        this.clock = clock != null ? clock : Clock.systemUTC();
+        this.staleRunningJobThreshold = staleRunningJobThreshold != null ? staleRunningJobThreshold : STALE_RUNNING_JOB_THRESHOLD;
+        this.heartbeatInterval = heartbeatInterval != null ? heartbeatInterval : DEFAULT_HEARTBEAT_INTERVAL;
+        this.heartbeatListener = heartbeatListener;
+        this.heartbeatExecutor = Executors.newSingleThreadScheduledExecutor(r -> {
+            Thread t = new Thread(r, "crickbro-ingestion-heartbeat");
+            t.setDaemon(true);
+            return t;
+        });
+    }
+
+    @PreDestroy
+    public void shutdown() {
+        heartbeatExecutor.shutdownNow();
     }
 
     public BatchImportResponse importFiles(MultipartFile[] files) throws IOException {
+        UUID operatorId = authorizationService != null
+                ? authorizationService.requireAuthorizedOperator()
+                : CurrentUserContext.requireCurrentUserId();
+
         if (files == null || files.length == 0) {
             throw new IllegalArgumentException("At least one Cricsheet .json or .zip file is required");
         }
 
         List<ImportEntry> entries = new ArrayList<>();
+        long totalCompressedBytes = 0L;
+        long[] cumulativeDecompressedBytes = new long[]{0L};
+        int[] cumulativeInspectedEntries = new int[]{0};
+
         for (MultipartFile file : files) {
-            if (file.isEmpty()) continue;
-            String name = file.getOriginalFilename() != null ? file.getOriginalFilename() : "upload.json";
-            if (name.toLowerCase().endsWith(".zip")) {
-                extractZipEntries(file, entries);
+            if (file == null) {
+                continue;
+            }
+            String rawName = file.getOriginalFilename() != null ? file.getOriginalFilename() : "upload.json";
+            String safeName = validateArchivePath(rawName, false);
+            String lower = safeName.toLowerCase(Locale.ROOT);
+            if (!lower.endsWith(".zip") && !lower.endsWith(".json")) {
+                throw new IllegalArgumentException("Unsupported upload file type (only .json or .zip allowed): " + safeName);
+            }
+            if (file.isEmpty()) {
+                continue;
+            }
+            totalCompressedBytes += Math.max(0L, file.getSize());
+            if (totalCompressedBytes > MAX_COMPRESSED_UPLOAD_BYTES) {
+                throw new IllegalArgumentException("Compressed batch upload exceeds 25MB limit");
+            }
+
+            if (lower.endsWith(".zip")) {
+                extractZipEntries(file, entries, cumulativeDecompressedBytes, cumulativeInspectedEntries);
             } else {
-                if (file.getSize() > MAX_JSON_BYTES) {
-                    throw new IllegalArgumentException("File exceeds 5MB limit: " + name);
+                cumulativeInspectedEntries[0]++;
+                if (cumulativeInspectedEntries[0] > MAX_ZIP_ENTRIES_INSPECTED) {
+                    throw new IllegalArgumentException("Upload batch exceeds maximum of " + MAX_ZIP_ENTRIES_INSPECTED + " inspected entries");
                 }
-                entries.add(new ImportEntry(name, new String(file.getBytes(), StandardCharsets.UTF_8)));
+                if (file.getSize() > MAX_JSON_BYTES) {
+                    throw new IllegalArgumentException("File exceeds 5MB limit: " + safeName);
+                }
+                byte[] bytes = file.getBytes();
+                if (bytes.length > MAX_JSON_BYTES) {
+                    throw new IllegalArgumentException("File exceeds 5MB limit: " + safeName);
+                }
+                cumulativeDecompressedBytes[0] += bytes.length;
+                if (cumulativeDecompressedBytes[0] > MAX_CUMULATIVE_DECOMPRESSED_BYTES) {
+                    throw new IllegalArgumentException("Cumulative uncompressed batch payload exceeds 50MB limit");
+                }
+                entries.add(new ImportEntry(safeName, decodeStrictUtf8(bytes, safeName)));
             }
             if (entries.size() > MAX_ENTRIES_PER_BATCH) {
                 throw new IllegalArgumentException("Batch upload exceeds maximum of " + MAX_ENTRIES_PER_BATCH + " matches");
             }
         }
 
-        return importRawPayloads(entries);
+        if (entries.isEmpty()) {
+            throw new IllegalArgumentException("Uploaded archive contains no non-empty Cricsheet .json match files");
+        }
+
+        return importRawPayloadsInternal(entries, operatorId);
     }
 
     public BatchImportResponse importRawPayloads(List<ImportEntry> entries) {
+        if (entries == null || entries.isEmpty()) {
+            throw new IllegalArgumentException("At least one Cricsheet payload entry is required");
+        }
+        if (entries.size() > MAX_ENTRIES_PER_BATCH) {
+            throw new IllegalArgumentException("Batch exceeds maximum of " + MAX_ENTRIES_PER_BATCH + " matches");
+        }
+        return importRawPayloadsInternal(entries, CurrentUserContext.currentUserId().orElse(null));
+    }
+
+    private BatchImportResponse importRawPayloadsInternal(List<ImportEntry> entries, UUID operatorId) {
+        boolean outerTxActive = TransactionSynchronizationManager.isActualTransactionActive();
+        UUID jobId = !outerTxActive ? createRunningJob(entries.size(), operatorId) : null;
+
         int imported = 0;
         int skippedDuplicates = 0;
         int failed = 0;
         List<ImportedMatchSummary> importedMatches = new ArrayList<>();
+        List<String> importedContentHashes = new ArrayList<>();
         List<String> errors = new ArrayList<>();
+        Map<String, Integer> formatsCount = new TreeMap<>();
+        Map<String, Integer> competitionsCount = new TreeMap<>();
+        Map<String, Integer> yearsCount = new TreeMap<>();
 
-        for (ImportEntry entry : entries) {
-            try {
-                SingleImportOutcome outcome = transactionTemplate.execute(tx -> importSingleCanonicalMatch(entry.sourceName(), entry.jsonContent()));
-                if (outcome != null) {
-                    if (outcome.duplicate()) {
-                        skippedDuplicates++;
-                    } else {
-                        imported++;
-                        importedMatches.add(outcome.summary());
+        try {
+            try (HeartbeatLease ignored = startHeartbeatLease(jobId, operatorId)) {
+                for (ImportEntry entry : entries) {
+                    try {
+                        SingleImportOutcome outcome = transactionTemplate.execute(
+                                tx -> importSingleCanonicalMatch(entry.sourceName(), entry.jsonContent())
+                        );
+                        if (outcome != null) {
+                            if (outcome.duplicate()) {
+                                skippedDuplicates++;
+                            } else {
+                                imported++;
+                                importedContentHashes.add(CricsheetParser.computeSha256(entry.jsonContent()));
+                                ImportedMatchSummary summary = outcome.summary();
+                                importedMatches.add(summary);
+                                if (summary.format() != null) {
+                                    formatsCount.merge(summary.format().name(), 1, Integer::sum);
+                                }
+                                if (outcome.competition() != null && !outcome.competition().isBlank()) {
+                                    competitionsCount.merge(outcome.competition(), 1, Integer::sum);
+                                }
+                                if (outcome.seasonYear() != null) {
+                                    yearsCount.merge(String.valueOf(outcome.seasonYear()), 1, Integer::sum);
+                                }
+                            }
+                        }
+                    } catch (Exception ex) {
+                        failed++;
+                        errors.add(sanitizeEntryError(entry.sourceName(), ex));
+                    }
+                    if (jobId != null) {
+                        renewJobHeartbeat(jobId, operatorId);
                     }
                 }
-            } catch (Exception ex) {
-                failed++;
-                errors.add(entry.sourceName() + ": " + ex.getMessage());
             }
-        }
 
-        BatchImportResponse response = new BatchImportResponse(imported, skippedDuplicates, failed, List.copyOf(importedMatches), List.copyOf(errors));
-        recordDatasetVersionAndJob(entries, response);
-        return response;
+            String jobStatus = computeJobStatus(imported, failed);
+            BatchImportResponse draft = new BatchImportResponse(
+                    jobId,
+                    jobStatus,
+                    imported,
+                    skippedDuplicates,
+                    failed,
+                    List.copyOf(importedMatches),
+                    List.copyOf(errors)
+            );
+
+            FinalizedJobResult finalized = finalizeDatasetVersionAndJob(
+                    jobId,
+                    entries,
+                    importedContentHashes,
+                    draft,
+                    operatorId,
+                    formatsCount,
+                    competitionsCount,
+                    yearsCount,
+                    outerTxActive && failed > 0
+            );
+
+            return new BatchImportResponse(
+                    finalized.jobId(),
+                    finalized.jobStatus(),
+                    imported,
+                    skippedDuplicates,
+                    failed,
+                    List.copyOf(importedMatches),
+                    List.copyOf(errors)
+            );
+        } catch (RuntimeException | Error ex) {
+            failRunningJobIfUnfinished(jobId, imported, skippedDuplicates, "Unexpected ingestion interruption");
+            throw ex;
+        }
     }
 
-    private void recordDatasetVersionAndJob(List<ImportEntry> entries, BatchImportResponse response) {
-        if (jdbcTemplate == null || entries.isEmpty()) {
+    private UUID createRunningJob(int filesCount, UUID operatorId) {
+        if (jdbcTemplate == null) {
+            return null;
+        }
+        reconcileStaleRunningJobs(staleRunningJobThreshold);
+        UUID jobId = UUID.randomUUID();
+        String sourceLabel = authorizationService != null
+                ? authorizationService.formatOperatorLabel(operatorId)
+                : (operatorId != null ? "CRICSHEET:" + operatorId : "CRICSHEET");
+        OffsetDateTime startedAt = OffsetDateTime.now(clock);
+        transactionTemplate.executeWithoutResult(status -> jdbcTemplate.update(
+                """
+                INSERT INTO ingestion_jobs (id, dataset_version_id, status, source_name, files_processed, matches_ingested, matches_skipped, error_message, started_at, last_heartbeat_at, completed_at)
+                VALUES (?, NULL, 'RUNNING', ?, ?, 0, 0, NULL, ?, ?, NULL)
+                """,
+                jobId,
+                sourceLabel,
+                filesCount,
+                startedAt,
+                startedAt
+        ));
+        return jobId;
+    }
+
+    private HeartbeatLease startHeartbeatLease(UUID jobId, UUID operatorId) {
+        if (jdbcTemplate == null || jobId == null) {
+            return HeartbeatLease.NOOP;
+        }
+        long intervalMs = Math.max(10L, heartbeatInterval.toMillis());
+        AtomicBoolean active = new AtomicBoolean(true);
+        Object lock = new Object();
+        ScheduledFuture<?> future = heartbeatExecutor.scheduleWithFixedDelay(() -> {
+            synchronized (lock) {
+                if (!active.get()) {
+                    return;
+                }
+                try {
+                    boolean stillRunning = renewJobHeartbeat(jobId, operatorId);
+                    if (!stillRunning) {
+                        active.set(false);
+                    }
+                } catch (Exception ex) {
+                    log.warn("Heartbeat renewal failed for ingestion job {}: {}", jobId, ex.getMessage());
+                }
+            }
+        }, intervalMs, intervalMs, TimeUnit.MILLISECONDS);
+        return () -> {
+            active.set(false);
+            future.cancel(false);
+            synchronized (lock) {
+                // Ensure any in-flight heartbeat tick finishes before finalization/cleanup.
+            }
+        };
+    }
+
+    boolean renewJobHeartbeat(UUID jobId, UUID operatorId) {
+        if (jdbcTemplate == null || jobId == null) {
+            return false;
+        }
+        OffsetDateTime now = OffsetDateTime.now(clock);
+        Integer updated = CurrentUserContext.runAs(operatorId, () ->
+                transactionTemplate.execute(status -> jdbcTemplate.update(
+                        """
+                        UPDATE ingestion_jobs
+                        SET last_heartbeat_at = ?
+                        WHERE id = ? AND status = 'RUNNING'
+                        """,
+                        now,
+                        jobId
+                ))
+        );
+        boolean renewed = updated != null && updated > 0;
+        if (renewed && heartbeatListener != null) {
+            heartbeatListener.accept(jobId);
+        }
+        return renewed;
+    }
+
+    int reconcileStaleRunningJobs(Duration threshold) {
+        if (jdbcTemplate == null || threshold == null || threshold.isNegative()) {
+            return 0;
+        }
+        OffsetDateTime now = OffsetDateTime.now(clock);
+        OffsetDateTime cutoff = now.minus(threshold);
+        Integer updated = transactionTemplate.execute(status -> jdbcTemplate.update(
+                """
+                UPDATE ingestion_jobs j
+                SET status = 'FAILED',
+                    error_message = COALESCE(NULLIF(j.error_message, ''), ?),
+                    completed_at = COALESCE(j.completed_at, ?)
+                FROM (
+                    SELECT id
+                    FROM ingestion_jobs
+                    WHERE status = 'RUNNING'
+                      AND COALESCE(last_heartbeat_at, started_at) < ?
+                    ORDER BY id
+                    FOR UPDATE SKIP LOCKED
+                ) stale
+                WHERE j.id = stale.id
+                  AND j.status = 'RUNNING'
+                  AND COALESCE(j.last_heartbeat_at, j.started_at) < ?
+                """,
+                "Ingestion job timed out before completion (stale RUNNING job reconciled)",
+                now,
+                cutoff,
+                cutoff
+        ));
+        if (updated != null && updated > 0) {
+            log.warn("Reconciled {} stale RUNNING ingestion job(s) older than {}", updated, threshold);
+        }
+        return updated != null ? updated : 0;
+    }
+
+    void failRunningJobIfUnfinished(UUID jobId, int imported, int skippedDuplicates, String reason) {
+        if (jdbcTemplate == null || jobId == null) {
             return;
         }
-        StringBuilder manifestInput = new StringBuilder();
-        for (ImportEntry e : entries) {
-            manifestInput.append(CricsheetParser.computeSha256(e.jsonContent())).append('|');
+        try {
+            OffsetDateTime now = OffsetDateTime.now(clock);
+            transactionTemplate.executeWithoutResult(status -> jdbcTemplate.update(
+                    """
+                    UPDATE ingestion_jobs
+                    SET status = 'FAILED',
+                        matches_ingested = ?,
+                        matches_skipped = ?,
+                        error_message = ?,
+                        last_heartbeat_at = ?,
+                        completed_at = ?
+                    WHERE id = ? AND status = 'RUNNING'
+                    """,
+                    imported,
+                    skippedDuplicates,
+                    reason,
+                    now,
+                    now,
+                    jobId
+            ));
+        } catch (Exception cleanupEx) {
+            log.warn("Could not mark interrupted RUNNING ingestion job {} as FAILED", jobId, cleanupEx);
         }
-        String manifestSha = CricsheetParser.computeSha256(manifestInput.toString());
-        String versionTag = "cricsheet-" + manifestSha.substring(0, 12);
-        int totalEvents = response.importedMatches().stream().mapToInt(ImportedMatchSummary::deliveriesCount).sum();
-        int totalSuperOverInnings = response.importedMatches().stream().mapToInt(ImportedMatchSummary::superOverInningsCount).sum();
-        String coverageJson = String.format(
-                "{\"imported\":%d,\"skippedDuplicates\":%d,\"failed\":%d,\"events\":%d,\"superOverInnings\":%d}",
-                response.importedCount(), response.skippedDuplicateCount(), response.failedCount(), totalEvents, totalSuperOverInnings
-        );
-        java.time.OffsetDateTime now = java.time.OffsetDateTime.now();
-        UUID datasetId = UUID.randomUUID();
-        jdbcTemplate.update(
-                """
-                INSERT INTO dataset_versions (id, version_tag, source_name, manifest_sha256, matches_count, ball_events_count, super_over_innings_count, coverage_json, created_at)
-                VALUES (?, ?, 'CRICSHEET', ?, ?, ?, ?, ?, ?)
-                ON CONFLICT (version_tag) DO UPDATE SET
-                    matches_count = dataset_versions.matches_count + EXCLUDED.matches_count,
-                    ball_events_count = dataset_versions.ball_events_count + EXCLUDED.ball_events_count,
-                    super_over_innings_count = dataset_versions.super_over_innings_count + EXCLUDED.super_over_innings_count,
-                    coverage_json = EXCLUDED.coverage_json
-                """,
-                datasetId, versionTag, manifestSha, response.importedCount(), totalEvents, totalSuperOverInnings, coverageJson, now
-        );
-        UUID resolvedDatasetId = jdbcTemplate.queryForObject(
-                "SELECT id FROM dataset_versions WHERE version_tag = ?",
-                UUID.class,
-                versionTag
-        );
-        jdbcTemplate.update(
-                """
-                INSERT INTO ingestion_jobs (id, dataset_version_id, status, source_name, files_processed, matches_ingested, matches_skipped, error_message, started_at, completed_at)
-                VALUES (?, ?, ?, 'CRICSHEET', ?, ?, ?, ?, ?, ?)
-                """,
-                UUID.randomUUID(),
-                resolvedDatasetId,
-                response.failedCount() > 0 && response.importedCount() == 0 ? "FAILED" : "COMPLETED",
-                entries.size(),
-                response.importedCount(),
-                response.skippedDuplicateCount(),
-                response.errors().isEmpty() ? null : String.join("; ", response.errors()),
-                now,
-                now
-        );
+    }
+
+    private FinalizedJobResult finalizeDatasetVersionAndJob(
+            UUID existingJobId,
+            List<ImportEntry> entries,
+            List<String> importedContentHashes,
+            BatchImportResponse response,
+            UUID operatorId,
+            Map<String, Integer> formatsCount,
+            Map<String, Integer> competitionsCount,
+            Map<String, Integer> yearsCount,
+            boolean skipDueToPoisonedOuterTx
+    ) {
+        if (jdbcTemplate == null || entries.isEmpty() || skipDueToPoisonedOuterTx) {
+            return new FinalizedJobResult(existingJobId, response.jobStatus());
+        }
+
+        UUID finalJobId = existingJobId != null ? existingJobId : UUID.randomUUID();
+        String boundedErrors = boundErrorMessage(response.errors());
+        String sourceLabel = authorizationService != null
+                ? authorizationService.formatOperatorLabel(operatorId)
+                : (operatorId != null ? "CRICSHEET:" + operatorId : "CRICSHEET");
+        OffsetDateTime now = OffsetDateTime.now(clock);
+
+        FinalizedJobResult result = transactionTemplate.execute(status -> {
+            if (existingJobId != null) {
+                List<String> currentStatuses = jdbcTemplate.query(
+                        "SELECT status FROM ingestion_jobs WHERE id = ? FOR UPDATE",
+                        (rs, rowNum) -> rs.getString("status"),
+                        existingJobId
+                );
+                if (currentStatuses.isEmpty()) {
+                    return new FinalizedJobResult(finalJobId, "FAILED");
+                }
+                String currentStatus = currentStatuses.get(0);
+                if (!"RUNNING".equals(currentStatus)) {
+                    log.warn("Skipping finalization for ingestion job {} because current status is {} (expected RUNNING)",
+                            existingJobId, currentStatus);
+                    return new FinalizedJobResult(finalJobId, currentStatus);
+                }
+            }
+
+            UUID resolvedDatasetId = null;
+
+            // Only create/update dataset_versions from non-FAILED batches with at least one newly persisted canonical match.
+            // Duplicate-only retries and FAILED runs must never corrupt or overwrite existing dataset coverage_json.
+            if (!"FAILED".equals(response.jobStatus())) {
+                if (response.importedCount() > 0 && !importedContentHashes.isEmpty()) {
+                    StringBuilder manifestInput = new StringBuilder();
+                    for (String sha : importedContentHashes) {
+                        manifestInput.append(sha).append('|');
+                    }
+                    String manifestSha = CricsheetParser.computeSha256(manifestInput.toString());
+                    String versionTag = "cricsheet-" + manifestSha.substring(0, 12);
+                    int totalEvents = response.importedMatches().stream().mapToInt(ImportedMatchSummary::deliveriesCount).sum();
+                    int totalSuperOverInnings = response.importedMatches().stream().mapToInt(ImportedMatchSummary::superOverInningsCount).sum();
+
+                    Map<String, Object> coverage = new LinkedHashMap<>();
+                    coverage.put("jobId", finalJobId.toString());
+                    coverage.put("matchesCount", response.importedCount());
+                    coverage.put("eventsCount", totalEvents);
+                    coverage.put("superOverInningsCount", totalSuperOverInnings);
+                    coverage.put("formats", formatsCount);
+                    coverage.put("competitions", competitionsCount);
+                    coverage.put("years", yearsCount);
+
+                    String coverageJson = serializeCoverageJson(coverage);
+                    List<UUID> existingIds = jdbcTemplate.query(
+                            "SELECT id FROM dataset_versions WHERE version_tag = ?",
+                            (rs, rowNum) -> rs.getObject("id", UUID.class),
+                            versionTag
+                    );
+                    if (existingIds.isEmpty()) {
+                        UUID datasetId = UUID.randomUUID();
+                        jdbcTemplate.update(
+                                """
+                                INSERT INTO dataset_versions (id, version_tag, source_name, manifest_sha256, matches_count, ball_events_count, super_over_innings_count, coverage_json, created_at)
+                                VALUES (?, ?, 'CRICSHEET', ?, ?, ?, ?, ?, ?)
+                                ON CONFLICT (version_tag) DO NOTHING
+                                """,
+                                datasetId, versionTag, manifestSha, response.importedCount(), totalEvents, totalSuperOverInnings, coverageJson, now
+                        );
+                        resolvedDatasetId = jdbcTemplate.queryForObject(
+                                "SELECT id FROM dataset_versions WHERE version_tag = ?",
+                                UUID.class,
+                                versionTag
+                        );
+                    } else {
+                        resolvedDatasetId = existingIds.get(0);
+                    }
+                } else if (response.importedCount() == 0 && response.skippedDuplicateCount() > 0 && response.failedCount() == 0) {
+                    // Safe duplicate-only retry: link existing dataset_version if all entries share an existing tag, without mutating coverage_json.
+                    StringBuilder dupInput = new StringBuilder();
+                    for (ImportEntry e : entries) {
+                        dupInput.append(CricsheetParser.computeSha256(e.jsonContent())).append('|');
+                    }
+                    String dupVersionTag = "cricsheet-" + CricsheetParser.computeSha256(dupInput.toString()).substring(0, 12);
+                    List<UUID> existingIds = jdbcTemplate.query(
+                            "SELECT id FROM dataset_versions WHERE version_tag = ?",
+                            (rs, rowNum) -> rs.getObject("id", UUID.class),
+                            dupVersionTag
+                    );
+                    if (!existingIds.isEmpty()) {
+                        resolvedDatasetId = existingIds.get(0);
+                    }
+                }
+            }
+
+            if (existingJobId != null) {
+                int updated = jdbcTemplate.update(
+                        """
+                        UPDATE ingestion_jobs
+                        SET dataset_version_id = ?,
+                            status = ?,
+                            matches_ingested = ?,
+                            matches_skipped = ?,
+                            error_message = ?,
+                            last_heartbeat_at = ?,
+                            completed_at = ?
+                        WHERE id = ? AND status = 'RUNNING'
+                        """,
+                        resolvedDatasetId,
+                        response.jobStatus(),
+                        response.importedCount(),
+                        response.skippedDuplicateCount(),
+                        boundedErrors,
+                        now,
+                        now,
+                        finalJobId
+                );
+                if (updated == 0) {
+                    return new FinalizedJobResult(finalJobId, "FAILED");
+                }
+            } else {
+                jdbcTemplate.update(
+                        """
+                        INSERT INTO ingestion_jobs (id, dataset_version_id, status, source_name, files_processed, matches_ingested, matches_skipped, error_message, started_at, last_heartbeat_at, completed_at)
+                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        """,
+                        finalJobId,
+                        resolvedDatasetId,
+                        response.jobStatus(),
+                        sourceLabel,
+                        entries.size(),
+                        response.importedCount(),
+                        response.skippedDuplicateCount(),
+                        boundedErrors,
+                        now,
+                        now,
+                        now
+                );
+            }
+            return new FinalizedJobResult(finalJobId, response.jobStatus());
+        });
+        return result != null ? result : new FinalizedJobResult(finalJobId, response.jobStatus());
+    }
+
+    private interface HeartbeatLease extends AutoCloseable {
+        HeartbeatLease NOOP = () -> {};
+
+        @Override
+        void close();
+    }
+
+    private record FinalizedJobResult(UUID jobId, String jobStatus) {
+    }
+
+    private static String sanitizeEntryError(String sourceName, Exception ex) {
+        String safeName = (sourceName == null || sourceName.isBlank()) ? "entry" : sourceName;
+        if (ex instanceof DataAccessException || ex instanceof PersistenceException
+                || hasCause(ex, SQLException.class)) {
+            log.warn("Canonical match persistence failed for {}: {}", safeName, ex.getMessage(), ex);
+            return safeName + ": Match persistence failed due to database validation constraint";
+        }
+        if (ex instanceof IllegalArgumentException
+                || ex instanceof UnsupportedCricketRuleException
+                || ex instanceof InvalidMatchStateException) {
+            String msg = ex.getMessage();
+            if (msg == null || msg.isBlank()) {
+                return safeName + ": Invalid Cricsheet match payload";
+            }
+            return safeName + ": " + msg;
+        }
+        log.warn("Unexpected error ingesting {}: {}", safeName, ex.getMessage(), ex);
+        return safeName + ": Match ingestion failed due to unexpected processing error";
+    }
+
+    private static boolean hasCause(Throwable t, Class<? extends Throwable> targetType) {
+        Throwable cursor = t;
+        int depth = 0;
+        while (cursor != null && depth++ < 16) {
+            if (targetType.isInstance(cursor)) {
+                return true;
+            }
+            cursor = cursor.getCause();
+        }
+        return false;
+    }
+
+    private String serializeCoverageJson(Map<String, Object> coverage) {
+        try {
+            return objectMapper.writeValueAsString(coverage);
+        } catch (Exception ignored) {
+            return "{}";
+        }
+    }
+
+    private static String boundErrorMessage(List<String> errors) {
+        if (errors == null || errors.isEmpty()) {
+            return null;
+        }
+        String joined = String.join("; ", errors);
+        if (joined.length() <= MAX_ERROR_MESSAGE_LENGTH) {
+            return joined;
+        }
+        return joined.substring(0, MAX_ERROR_MESSAGE_LENGTH - 15) + "... [truncated]";
+    }
+
+    private static String computeJobStatus(int imported, int failed) {
+        if (failed > 0 && imported > 0) {
+            return "COMPLETED_WITH_ERRORS";
+        }
+        if (failed > 0 && imported == 0) {
+            return "FAILED";
+        }
+        return "COMPLETED";
     }
 
     private SingleImportOutcome importSingleCanonicalMatch(String sourceName, String jsonContent) {
         UUID tempId = UUID.randomUUID();
         ParsedCricsheetMatch parsed = cricsheetParser.parse(jsonContent, tempId);
 
+        if (jdbcTemplate != null) {
+            jdbcTemplate.query(
+                    "SELECT pg_advisory_xact_lock(hashtextextended(?, 0))",
+                    rs -> {},
+                    parsed.payloadSha256()
+            );
+        }
+
         Optional<MatchEntity> existing = matchRepository.findFirstByPayloadSha256AndCanonicalArchiveTrue(parsed.payloadSha256());
         if (existing.isPresent()) {
-            return new SingleImportOutcome(true, null);
+            return new SingleImportOutcome(true, null, null, null);
         }
 
         // Validate full replayability through MatchEngine before persisting
         replayService.dryRunParsedMatch(tempId, parsed);
+
+        String externalMatchId = boundExternalMatchId(sourceName, parsed.payloadSha256());
 
         MatchEntity match = matchService.createMatchEntity(
                 parsed.teamA(),
@@ -225,13 +768,14 @@ public class HistoricalIngestionService {
                 parsed.winnerTeam(),
                 parsed.resultSummary(),
                 "CRICSHEET_ARCHIVE",
-                sourceName,
+                externalMatchId,
                 null,
                 parsed.payloadSha256(),
                 true,
                 parsed.daysScheduled()
         );
 
+        matchRepository.flush();
         Map<String, UUID> playerIds = replayService.registerPlayersForParsedMatch(parsed);
         linkCanonicalMetadata(match.getId(), parsed);
         ParsedCricsheetMatch bound = cricsheetParser.parse(jsonContent, match.getId());
@@ -321,48 +865,196 @@ public class HistoricalIngestionService {
 
         analyticsSyncService.syncForMatch(match.getId());
 
-        return new SingleImportOutcome(false, new ImportedMatchSummary(
-                match.getId(),
-                match.getTeamA() + " vs " + match.getTeamB(),
-                match.getFormat(),
-                entities.size() + bound.superOverDeliveries().size(),
-                match.getResultSummary(),
-                bound.superOverInningsMetadata().size()
-        ));
+        Integer seasonYear = parsed.matchDate() != null ? parsed.matchDate().getYear() : null;
+        return new SingleImportOutcome(
+                false,
+                new ImportedMatchSummary(
+                        match.getId(),
+                        match.getTeamA() + " vs " + match.getTeamB(),
+                        match.getFormat(),
+                        entities.size() + bound.superOverDeliveries().size(),
+                        match.getResultSummary(),
+                        bound.superOverInningsMetadata().size()
+                ),
+                parsed.competition(),
+                seasonYear
+        );
     }
 
-    private void extractZipEntries(MultipartFile zipFile, List<ImportEntry> out) throws IOException {
-        try (ZipInputStream zis = new ZipInputStream(zipFile.getInputStream(), StandardCharsets.UTF_8)) {
-            ZipEntry entry;
+    private void extractZipEntries(
+            MultipartFile zipFile,
+            List<ImportEntry> out,
+            long[] cumulativeDecompressedBytes,
+            int[] cumulativeInspectedEntries
+    ) throws IOException {
+        long totalZipCompressedBytes = Math.max(0L, zipFile.getSize());
+        long zipDecompressedBytes = 0L;
+
+        try (BufferedInputStream bis = new BufferedInputStream(zipFile.getInputStream())) {
+            bis.mark(4);
+            byte[] sig = bis.readNBytes(4);
+            if (sig.length < 4 || sig[0] != 0x50 || sig[1] != 0x4B
+                    || ((sig[2] != 0x03 || sig[3] != 0x04)
+                        && (sig[2] != 0x05 || sig[3] != 0x06)
+                        && (sig[2] != 0x07 || sig[3] != 0x08))) {
+                throw new IllegalArgumentException("Uploaded .zip file has an invalid ZIP signature");
+            }
+            bis.reset();
+
+            try (ZipInputStream zis = new ZipInputStream(bis, StandardCharsets.UTF_8)) {
+                ZipEntry entry;
             while ((entry = zis.getNextEntry()) != null) {
-                if (entry.isDirectory()) continue;
-                String name = entry.getName();
-                if (name.contains("..") || name.startsWith("__MACOSX") || !name.toLowerCase().endsWith(".json")) {
+                cumulativeInspectedEntries[0]++;
+                if (cumulativeInspectedEntries[0] > MAX_ZIP_ENTRIES_INSPECTED) {
+                    throw new IllegalArgumentException("Upload batch exceeds maximum of " + MAX_ZIP_ENTRIES_INSPECTED + " inspected entries");
+                }
+                String safeName = validateArchivePath(entry.getName(), true);
+                if (entry.isDirectory() || safeName.startsWith("__MACOSX/") || safeName.equals("__MACOSX")
+                        || safeName.endsWith("/.DS_Store") || safeName.equals(".DS_Store")) {
                     continue;
                 }
+
+                String lower = safeName.toLowerCase(Locale.ROOT);
+                boolean isReadme = lower.equals("readme.txt") || lower.endsWith("/readme.txt");
+                if (!lower.endsWith(".json") && !isReadme) {
+                    throw new IllegalArgumentException("Unsupported file type inside zip archive (only .json allowed): " + safeName);
+                }
+
+                long entryMax = isReadme ? MAX_README_BYTES : MAX_JSON_BYTES;
                 ByteArrayOutputStream baos = new ByteArrayOutputStream();
                 byte[] buffer = new byte[8192];
-                long total = 0;
+                long entryBytes = 0L;
                 int read;
                 while ((read = zis.read(buffer)) != -1) {
-                    total += read;
-                    if (total > MAX_JSON_BYTES) {
-                        throw new IllegalArgumentException("Zip entry exceeds 5MB limit: " + name);
+                    entryBytes += read;
+                    if (entryBytes > entryMax) {
+                        throw new IllegalArgumentException("Zip entry exceeds " + (isReadme ? "64KB README" : "5MB") + " limit: " + safeName);
                     }
-                    baos.write(buffer, 0, read);
+                    cumulativeDecompressedBytes[0] += read;
+                    if (cumulativeDecompressedBytes[0] > MAX_CUMULATIVE_DECOMPRESSED_BYTES) {
+                        throw new IllegalArgumentException("Cumulative uncompressed archive payload exceeds 50MB limit");
+                    }
+                    if (!isReadme) {
+                        baos.write(buffer, 0, read);
+                    }
                 }
-                out.add(new ImportEntry(name, baos.toString(StandardCharsets.UTF_8)));
-                if (out.size() > MAX_ENTRIES_PER_BATCH) {
-                    throw new IllegalArgumentException("Zip archive exceeds maximum batch size of " + MAX_ENTRIES_PER_BATCH + " matches");
+                zipDecompressedBytes += entryBytes;
+
+                long entryCompressedSize = entry.getCompressedSize();
+                if (entryBytes > MIN_BYTES_FOR_RATIO_CHECK && entryCompressedSize > 0
+                        && ((double) entryBytes / (double) entryCompressedSize) > MAX_COMPRESSION_RATIO) {
+                    throw new IllegalArgumentException("Archive entry exceeds safe compression ratio (potential zip bomb): " + safeName);
+                }
+                if (zipDecompressedBytes > MIN_BYTES_FOR_RATIO_CHECK && totalZipCompressedBytes > 0
+                        && ((double) zipDecompressedBytes / (double) totalZipCompressedBytes) > MAX_COMPRESSION_RATIO) {
+                    throw new IllegalArgumentException("Archive exceeds safe compression ratio (potential zip bomb)");
+                }
+
+                if (!isReadme) {
+                    out.add(new ImportEntry(safeName, decodeStrictUtf8(baos.toByteArray(), safeName)));
+                    if (out.size() > MAX_ENTRIES_PER_BATCH) {
+                        throw new IllegalArgumentException("Zip archive exceeds maximum batch size of " + MAX_ENTRIES_PER_BATCH + " matches");
+                    }
                 }
             }
+            }
+        } catch (ZipException | EOFException ex) {
+            throw new IllegalArgumentException("Malformed, truncated, or unsupported encrypted ZIP archive", ex);
         }
+    }
+
+    private static String decodeStrictUtf8(byte[] bytes, String sourceName) {
+        CharsetDecoder decoder = StandardCharsets.UTF_8.newDecoder()
+                .onMalformedInput(CodingErrorAction.REPORT)
+                .onUnmappableCharacter(CodingErrorAction.REPORT);
+        try {
+            String decoded = decoder.decode(ByteBuffer.wrap(bytes)).toString();
+            if (!decoded.isEmpty() && decoded.charAt(0) == '\uFEFF') {
+                return decoded.substring(1);
+            }
+            return decoded;
+        } catch (CharacterCodingException ex) {
+            throw new IllegalArgumentException("Archive entry contains invalid UTF-8 bytes: " + sourceName, ex);
+        }
+    }
+
+    private static String boundExternalMatchId(String sourceName, String payloadSha256) {
+        if (sourceName == null || sourceName.isBlank()) {
+            return payloadSha256 != null && payloadSha256.length() >= 12
+                    ? "cricsheet-" + payloadSha256.substring(0, 12)
+                    : "cricsheet";
+        }
+        String normalized = sourceName.trim();
+        if (normalized.length() <= MAX_EXTERNAL_MATCH_ID_LENGTH) {
+            return normalized;
+        }
+        int slash = normalized.lastIndexOf('/');
+        String baseName = slash >= 0 && slash + 1 < normalized.length()
+                ? normalized.substring(slash + 1)
+                : normalized;
+        if (baseName.length() <= MAX_EXTERNAL_MATCH_ID_LENGTH) {
+            return baseName;
+        }
+        String suffix = payloadSha256 != null && payloadSha256.length() >= 8
+                ? "-" + payloadSha256.substring(0, 8)
+                : "";
+        int prefixLen = Math.max(0, MAX_EXTERNAL_MATCH_ID_LENGTH - suffix.length());
+        return baseName.substring(0, prefixLen) + suffix;
+    }
+
+    private static String truncateNullable(String value, int maxLen) {
+        if (value == null) {
+            return null;
+        }
+        String trimmed = value.trim();
+        if (trimmed.isEmpty()) {
+            return null;
+        }
+        return trimmed.length() <= maxLen ? trimmed : trimmed.substring(0, maxLen);
+    }
+
+    private static String validateArchivePath(String rawName, boolean insideZip) {
+        if (rawName == null || rawName.isBlank()) {
+            throw new IllegalArgumentException("Archive entry name must not be blank");
+        }
+        if (rawName.indexOf('\0') >= 0) {
+            throw new IllegalArgumentException("Invalid null byte in archive filename");
+        }
+        if (rawName.contains("\\") || DRIVE_PREFIX_PATTERN.matcher(rawName).matches() || rawName.startsWith("/")) {
+            throw new IllegalArgumentException("Unsafe archive path rejected: " + rawName);
+        }
+        String[] segments = rawName.split("/");
+        for (String segment : segments) {
+            if ("..".equals(segment)) {
+                throw new IllegalArgumentException("Path traversal entry rejected: " + rawName);
+            }
+        }
+        if (rawName.contains("..")) {
+            throw new IllegalArgumentException("Path traversal sequence rejected: " + rawName);
+        }
+        if (insideZip && rawName.endsWith("/")) {
+            return rawName;
+        }
+        try {
+            java.nio.file.Path parsedPath = java.nio.file.Paths.get(rawName);
+            if (parsedPath.isAbsolute() || parsedPath.normalize().startsWith("..")) {
+                throw new IllegalArgumentException("Unsafe normalized archive path rejected: " + rawName);
+            }
+        } catch (java.nio.file.InvalidPathException ex) {
+            throw new IllegalArgumentException("Invalid archive path rejected: " + rawName);
+        }
+        return rawName;
     }
 
     public record ImportEntry(String sourceName, String jsonContent) {
     }
 
-    private record SingleImportOutcome(boolean duplicate, ImportedMatchSummary summary) {
+    private record SingleImportOutcome(
+            boolean duplicate,
+            ImportedMatchSummary summary,
+            String competition,
+            Integer seasonYear
+    ) {
     }
 
     public record ImportedMatchSummary(
@@ -472,8 +1164,27 @@ public class HistoricalIngestionService {
         UUID seasonId = parsed.season() != null && !parsed.season().isBlank() ? upsertSeason(parsed.season(), now) : null;
 
         jdbcTemplate.update(
-                "UPDATE matches SET team_a_id = ?, team_b_id = ?, venue_id = ?, competition_id = ?, season_id = ? WHERE id = ?",
-                teamAId, teamBId, venueId, compId, seasonId, matchId
+                """
+                UPDATE matches
+                SET team_a_id = ?,
+                    team_b_id = ?,
+                    venue_id = ?,
+                    competition_id = ?,
+                    season_id = ?,
+                    toss_winner_team = ?,
+                    toss_decision = ?,
+                    player_of_match = ?
+                WHERE id = ?
+                """,
+                teamAId,
+                teamBId,
+                venueId,
+                compId,
+                seasonId,
+                truncateNullable(parsed.tossWinnerTeam(), 120),
+                truncateNullable(parsed.tossDecision(), 16),
+                truncateNullable(parsed.playerOfMatch(), 120),
+                matchId
         );
     }
 
@@ -514,11 +1225,22 @@ public class HistoricalIngestionService {
     }
 
     public record BatchImportResponse(
+            UUID jobId,
+            String jobStatus,
             int importedCount,
             int skippedDuplicateCount,
             int failedCount,
             List<ImportedMatchSummary> importedMatches,
             List<String> errors
     ) {
+        public BatchImportResponse(
+                int importedCount,
+                int skippedDuplicateCount,
+                int failedCount,
+                List<ImportedMatchSummary> importedMatches,
+                List<String> errors
+        ) {
+            this(null, computeJobStatus(importedCount, failedCount), importedCount, skippedDuplicateCount, failedCount, importedMatches, errors);
+        }
     }
 }

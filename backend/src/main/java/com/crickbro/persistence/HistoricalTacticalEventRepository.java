@@ -19,9 +19,19 @@ public interface HistoricalTacticalEventRepository extends JpaRepository<Histori
 
     List<HistoricalTacticalEventEntity> findByFormatOrderByMatchDateDesc(String format);
 
-    List<HistoricalTacticalEventEntity> findByFormatAndMatchPhaseOrderByMatchDateDesc(
-            String format,
-            String matchPhase,
+    @Query("""
+            SELECT e FROM HistoricalTacticalEventEntity e
+            JOIN MatchEntity m ON m.id = e.matchId
+            WHERE m.canonicalArchive = true
+              AND m.visibility = 'PUBLIC'
+              AND UPPER(COALESCE(m.source, '')) <> 'MANUAL'
+              AND e.format = :format
+              AND e.matchPhase = :matchPhase
+            ORDER BY e.matchDate DESC NULLS LAST, e.overNumber ASC
+            """)
+    List<HistoricalTacticalEventEntity> findCanonicalPublicByFormatAndMatchPhase(
+            @Param("format") String format,
+            @Param("matchPhase") String matchPhase,
             Pageable pageable
     );
 
@@ -29,6 +39,7 @@ public interface HistoricalTacticalEventRepository extends JpaRepository<Histori
             SELECT e FROM HistoricalTacticalEventEntity e
             JOIN MatchEntity m ON m.id = e.matchId
             WHERE m.canonicalArchive = true
+              AND m.visibility = 'PUBLIC'
               AND UPPER(COALESCE(m.source, '')) <> 'MANUAL'
               AND (:hasExcludeMatchId = false OR m.id <> :excludeMatchId)
               AND (:hasFormat = false OR UPPER(e.format) = :format)

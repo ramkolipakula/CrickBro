@@ -68,6 +68,7 @@ GoRouter createCrickBroRouter({String initialLocation = '/opening'}) {
                   onOpenFixtures: () => context.push('/fixtures'),
                   onOpenSeriesHub: () => context.push('/series'),
                   onOpenPointsTable: () => context.push('/points-table'),
+                  onOpenArchive: () => context.push('/archive'),
                 ),
               ),
             ],
@@ -169,6 +170,7 @@ GoRouter createCrickBroRouter({String initialLocation = '/opening'}) {
         path: '/archive',
         builder: (context, _) => ArchiveExplorerScreen(
           onOpenLocalMatch: (id) => openMatchCentre(context, id, isLocal: true),
+          onOpenAuth: () => context.push('/auth'),
         ),
       ),
       GoRoute(

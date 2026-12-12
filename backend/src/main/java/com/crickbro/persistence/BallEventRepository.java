@@ -27,6 +27,8 @@ public interface BallEventRepository extends JpaRepository<BallEventEntity, UUID
             SELECT b FROM BallEventEntity b
             JOIN MatchEntity m ON b.matchId = m.id
             WHERE m.canonicalArchive = true
+              AND m.visibility = 'PUBLIC'
+              AND UPPER(COALESCE(m.source, '')) <> 'MANUAL'
               AND (
                 b.batterPlayerId IN :playerIds
                 OR b.bowlerPlayerId IN :playerIds
@@ -52,6 +54,8 @@ public interface BallEventRepository extends JpaRepository<BallEventEntity, UUID
             SELECT b FROM BallEventEntity b
             JOIN MatchEntity m ON b.matchId = m.id
             WHERE m.canonicalArchive = true
+              AND m.visibility = 'PUBLIC'
+              AND UPPER(COALESCE(m.source, '')) <> 'MANUAL'
               AND (
                 LOWER(b.batter) IN :exactLowerNames
                 OR LOWER(b.bowler) IN :exactLowerNames

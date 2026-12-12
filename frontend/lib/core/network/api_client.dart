@@ -83,13 +83,18 @@ class ApiClient {
           )
           .timeout(config.requestTimeout);
       if (response.statusCode >= 200 && response.statusCode < 300) {
-        final decoded = response.body.trim().isEmpty ? null : jsonDecode(response.body);
+        final bodyText = utf8.decode(response.bodyBytes);
+        final decoded = bodyText.trim().isEmpty ? null : jsonDecode(bodyText);
         return JsonWithHeaders(decoded, response.headers);
       }
+      final bodyText = utf8.decode(response.bodyBytes);
       if (response.statusCode == 401) {
         onUnauthorized?.call();
       }
-      throw ApiException(statusCode: response.statusCode, message: 'HTTP ${response.statusCode}');
+      throw ApiException(
+        statusCode: response.statusCode,
+        message: _extractErrorMessage(response.statusCode, bodyText),
+      );
     } on TimeoutException {
       throw const ApiException(message: 'Request timed out', isNetworkError: true);
     } on SocketException catch (e) {
@@ -127,6 +132,62 @@ class ApiClient {
         ));
   }
 
+  Future<dynamic> postMultipart(
+    String path, {
+    required List<http.MultipartFile> files,
+    Map<String, String>? query,
+    Duration? timeout,
+  }) async {
+    try {
+      final request = http.MultipartRequest('POST', config.uri(path, query));
+      request.headers.addAll(_authHeaders());
+      request.files.addAll(files);
+      final streamed = await _http.send(request).timeout(timeout ?? config.requestTimeout);
+      final response = await http.Response.fromStream(streamed);
+      final bodyText = utf8.decode(response.bodyBytes);
+      if (response.statusCode >= 200 && response.statusCode < 300) {
+        if (bodyText.trim().isEmpty) return null;
+        return jsonDecode(bodyText);
+      }
+      if (response.statusCode == 401) {
+        onUnauthorized?.call();
+      }
+      throw ApiException(
+        statusCode: response.statusCode,
+        message: _extractErrorMessage(response.statusCode, bodyText),
+      );
+    } on TimeoutException {
+      throw const ApiException(
+        message: 'Upload timed out connecting to CrickBro server',
+        isNetworkError: true,
+      );
+    } on SocketException catch (e) {
+      throw ApiException(
+        message: 'Unable to reach CrickBro server (${e.message})',
+        isNetworkError: true,
+      );
+    } on http.ClientException catch (e) {
+      throw ApiException(
+        message: 'Connection error (${e.message})',
+        isNetworkError: true,
+      );
+    }
+  }
+
+  String _extractErrorMessage(int statusCode, String bodyText) {
+    try {
+      final parsed = jsonDecode(bodyText);
+      if (parsed is Map && parsed['message'] is String && (parsed['message'] as String).trim().isNotEmpty) {
+        return parsed['message'] as String;
+      }
+    } catch (_) {}
+    if (statusCode == 401) return 'Authentication required';
+    if (statusCode == 403) return 'Operator authorization required for this action';
+    if (statusCode == 413) return 'Uploaded archive exceeds the 25MB limit';
+    if (statusCode == 429) return 'Rate limit exceeded. Please wait before retrying.';
+    return 'Server responded with $statusCode';
+  }
+
   Future<dynamic> _send(Future<http.Response> Function() requestFn) async {
     try {
       final response = await requestFn().timeout(config.requestTimeout);
@@ -135,17 +196,13 @@ class ApiClient {
         if (bodyText.trim().isEmpty) return null;
         return jsonDecode(bodyText);
       }
-      String msg = 'Server responded with ${response.statusCode}';
-      try {
-        final parsed = jsonDecode(bodyText);
-        if (parsed is Map && parsed['message'] is String) {
-          msg = parsed['message'] as String;
-        }
-      } catch (_) {}
       if (response.statusCode == 401) {
         onUnauthorized?.call();
       }
-      throw ApiException(statusCode: response.statusCode, message: msg);
+      throw ApiException(
+        statusCode: response.statusCode,
+        message: _extractErrorMessage(response.statusCode, bodyText),
+      );
     } on TimeoutException {
       throw const ApiException(
         message: 'Request timed out connecting to CrickBro server',

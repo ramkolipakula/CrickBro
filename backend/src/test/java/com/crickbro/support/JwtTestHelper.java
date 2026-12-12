@@ -15,6 +15,7 @@ import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.Date;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 public final class JwtTestHelper {
@@ -33,6 +34,40 @@ public final class JwtTestHelper {
 
     public static String defaultBearerToken() {
         return bearerToken(DEFAULT_USER_ID);
+    }
+
+    public static String adminBearerToken(UUID userId) {
+        return bearerTokenWithMetadata(userId, Map.of("role", "admin"), Map.of());
+    }
+
+    public static String spoofedUserMetadataAdminBearerToken(UUID userId) {
+        return bearerTokenWithMetadata(userId, Map.of(), Map.of("role", "admin"));
+    }
+
+    public static String bearerTokenWithMetadata(
+            UUID userId,
+            Map<String, Object> appMetadata,
+            Map<String, Object> userMetadata
+    ) {
+        try {
+            JWTClaimsSet.Builder builder = baseClaims(
+                    userId.toString(),
+                    TEST_ISSUER,
+                    List.of("authenticated"),
+                    Instant.now().plusSeconds(3600)
+            );
+            if (appMetadata != null && !appMetadata.isEmpty()) {
+                builder.claim("app_metadata", appMetadata);
+            }
+            if (userMetadata != null && !userMetadata.isEmpty()) {
+                builder.claim("user_metadata", userMetadata);
+            }
+            SignedJWT jwt = new SignedJWT(new JWSHeader(JWSAlgorithm.HS256), builder.build());
+            jwt.sign(new MACSigner(TEST_HS256_SECRET.getBytes(StandardCharsets.UTF_8)));
+            return "Bearer " + jwt.serialize();
+        } catch (Exception e) {
+            throw new IllegalStateException("Failed to sign test HS256 JWT with metadata", e);
+        }
     }
 
     public static String signHs256(UUID userId, String issuer, List<String> audience, Instant expiresAt) {

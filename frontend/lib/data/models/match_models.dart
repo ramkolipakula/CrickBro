@@ -470,6 +470,49 @@ class BallEntryModel {
   }
 }
 
+class SuperOverRoundModel {
+  final int superOverRound;
+  final int inningsNumber;
+  final String battingTeam;
+  final String bowlingTeam;
+  final int totalRuns;
+  final int wickets;
+  final int legalBalls;
+  final String overs;
+  final int? targetRuns;
+  final List<BallEntryModel> deliveries;
+
+  const SuperOverRoundModel({
+    required this.superOverRound,
+    required this.inningsNumber,
+    required this.battingTeam,
+    required this.bowlingTeam,
+    required this.totalRuns,
+    required this.wickets,
+    required this.legalBalls,
+    required this.overs,
+    this.targetRuns,
+    required this.deliveries,
+  });
+
+  factory SuperOverRoundModel.fromJson(Map<String, dynamic> json) {
+    return SuperOverRoundModel(
+      superOverRound: (json['superOverRound'] as num?)?.toInt() ?? 1,
+      inningsNumber: (json['inningsNumber'] as num?)?.toInt() ?? 1,
+      battingTeam: (json['battingTeam'] ?? '').toString(),
+      bowlingTeam: (json['bowlingTeam'] ?? '').toString(),
+      totalRuns: (json['totalRuns'] as num?)?.toInt() ?? 0,
+      wickets: (json['wickets'] as num?)?.toInt() ?? 0,
+      legalBalls: (json['legalBalls'] as num?)?.toInt() ?? 0,
+      overs: (json['overs'] ?? '0.0').toString(),
+      targetRuns: (json['targetRuns'] as num?)?.toInt(),
+      deliveries: (json['deliveries'] as List<dynamic>? ?? const [])
+          .map((e) => BallEntryModel.fromLocalEventJson(e as Map<String, dynamic>))
+          .toList(),
+    );
+  }
+}
+
 class MatchCentreModel {
   final MatchSummaryModel summary;
   final int currentInningsNumber;
@@ -500,6 +543,7 @@ class MatchCentreModel {
   final bool followOnEnforced;
   final String visibility;
   final bool canModify;
+  final List<SuperOverRoundModel> superOvers;
 
   const MatchCentreModel({
     required this.summary,
@@ -531,6 +575,7 @@ class MatchCentreModel {
     this.followOnEnforced = false,
     this.visibility = 'PUBLIC',
     this.canModify = false,
+    this.superOvers = const [],
   });
 
   factory MatchCentreModel.fromLiveJson(Map<String, dynamic> json) {
@@ -674,6 +719,9 @@ class MatchCentreModel {
       followOnEnforced: json['followOnEnforced'] as bool? ?? false,
       visibility: (json['visibility'] ?? 'PRIVATE').toString(),
       canModify: json['canModify'] as bool? ?? false,
+      superOvers: (json['superOvers'] as List<dynamic>? ?? const [])
+          .map((e) => SuperOverRoundModel.fromJson(e as Map<String, dynamic>))
+          .toList(),
     );
   }
 }

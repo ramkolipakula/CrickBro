@@ -19,6 +19,7 @@ class HomeScreen extends StatefulWidget {
   final VoidCallback onOpenFixtures;
   final VoidCallback onOpenSeriesHub;
   final VoidCallback onOpenPointsTable;
+  final VoidCallback? onOpenArchive;
 
   const HomeScreen({
     super.key,
@@ -30,6 +31,7 @@ class HomeScreen extends StatefulWidget {
     required this.onOpenFixtures,
     required this.onOpenSeriesHub,
     required this.onOpenPointsTable,
+    this.onOpenArchive,
   });
 
   @override
@@ -323,6 +325,17 @@ class _HomeScreenState extends State<HomeScreen> {
                   ),
                 ],
               ),
+              if (widget.onOpenArchive != null) ...[
+                const SizedBox(height: CrickSpacing.md),
+                SizedBox(
+                  width: double.infinity,
+                  child: OutlinedButton.icon(
+                    onPressed: widget.onOpenArchive,
+                    icon: const Icon(LucideIcons.database, size: 16),
+                    label: const Text('Archive Explorer'),
+                  ),
+                ),
+              ],
             ],
           ],
         ),

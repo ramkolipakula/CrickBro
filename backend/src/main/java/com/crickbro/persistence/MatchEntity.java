@@ -161,6 +161,7 @@ public class MatchEntity {
         this.cricsheetMatchId = cricsheetMatchId;
         this.payloadSha256 = payloadSha256;
         this.canonicalArchive = canonicalArchive;
+        this.visibility = canonicalArchive ? "PUBLIC" : "PRIVATE";
         this.daysScheduled = daysScheduled;
         this.createdAt = createdAt;
         this.updatedAt = updatedAt;

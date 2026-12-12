@@ -6,9 +6,11 @@ import com.crickbro.api.dto.MatchDtos.BallEventSubmissionResponse;
 import com.crickbro.api.dto.MatchDtos.MatchDetailResponse;
 import com.crickbro.api.dto.MatchDtos.MatchScoreResponse;
 import com.crickbro.api.dto.MatchDtos.MatchSummaryResponse;
+import com.crickbro.api.dto.MatchDtos.SuperOverRoundDto;
 import com.crickbro.api.dto.SubmitBallEventRequest;
 import com.crickbro.cricketdata.MatchFormat;
 import com.crickbro.domain.BallEvent;
+import com.crickbro.domain.DismissalType;
 import com.crickbro.domain.ExtraType;
 import com.crickbro.domain.InningsState;
 import com.crickbro.domain.InningsStatus;
@@ -24,14 +26,19 @@ import com.crickbro.persistence.InningsRepository;
 import com.crickbro.persistence.MatchEntity;
 import com.crickbro.persistence.MatchRepository;
 import com.crickbro.security.CurrentUserContext;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.OffsetDateTime;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -45,6 +52,7 @@ public class MatchService {
     private final InningsRepository inningsRepository;
     private final BallEventRepository ballEventRepository;
     private final MatchEngine matchEngine;
+    private final JdbcTemplate jdbcTemplate;
 
     public MatchService(
             MatchRepository matchRepository,
@@ -52,10 +60,22 @@ public class MatchService {
             BallEventRepository ballEventRepository,
             MatchEngine matchEngine
     ) {
+        this(matchRepository, inningsRepository, ballEventRepository, matchEngine, null);
+    }
+
+    @Autowired
+    public MatchService(
+            MatchRepository matchRepository,
+            InningsRepository inningsRepository,
+            BallEventRepository ballEventRepository,
+            MatchEngine matchEngine,
+            @Autowired(required = false) JdbcTemplate jdbcTemplate
+    ) {
         this.matchRepository = matchRepository;
         this.inningsRepository = inningsRepository;
         this.ballEventRepository = ballEventRepository;
         this.matchEngine = matchEngine;
+        this.jdbcTemplate = jdbcTemplate;
     }
 
     @Transactional
@@ -236,7 +256,121 @@ public class MatchService {
     @Transactional(readOnly = true)
     public MatchDetailResponse getMatchDetail(UUID matchId) {
         MatchEntity match = findMatchOrThrow(matchId);
-        return MatchDetailResponse.from(match, reconstructState(match), canModifyMatch(match));
+        return MatchDetailResponse.from(
+                match,
+                reconstructState(match),
+                canModifyMatch(match),
+                loadReadOnlySuperOvers(matchId)
+        );
+    }
+
+    private List<SuperOverRoundDto> loadReadOnlySuperOvers(UUID matchId) {
+        if (jdbcTemplate == null) {
+            return List.of();
+        }
+        record SuperOverHeader(int round, int inningsNumber, String battingTeam, String bowlingTeam, Integer targetRuns) {}
+        List<SuperOverHeader> headers = jdbcTemplate.query(
+                """
+                SELECT super_over_round, innings_number, batting_team, bowling_team, target_runs
+                FROM innings
+                WHERE match_id = ? AND is_super_over = TRUE
+                ORDER BY super_over_round ASC, innings_number ASC
+                """,
+                (rs, rowNum) -> {
+                    int rawTarget = rs.getInt("target_runs");
+                    Integer target = rs.wasNull() ? null : rawTarget;
+                    return new SuperOverHeader(
+                            rs.getInt("super_over_round"),
+                            rs.getInt("innings_number"),
+                            rs.getString("batting_team"),
+                            rs.getString("bowling_team"),
+                            target
+                    );
+                },
+                matchId
+        );
+        if (headers.isEmpty()) {
+            return List.of();
+        }
+
+        Map<String, List<BallEventDto>> deliveriesByKey = new LinkedHashMap<>();
+        jdbcTemplate.query(
+                """
+                SELECT id, idempotency_key, match_id, innings_number, super_over_round, event_sequence,
+                       over_number, ball_number, batter, non_striker, bowler,
+                       batter_runs, extras, extra_type, total_runs, legal_delivery,
+                       wicket, dismissal_type, dismissed_batter, next_batter, event_timestamp
+                FROM ball_events
+                WHERE match_id = ? AND is_super_over = TRUE
+                ORDER BY super_over_round ASC, innings_number ASC, event_sequence ASC
+                """,
+                rs -> {
+                    int round = rs.getInt("super_over_round");
+                    int innNum = rs.getInt("innings_number");
+                    String key = round + ":" + innNum;
+                    String extraTypeStr = rs.getString("extra_type");
+                    ExtraType extraType = extraTypeStr != null && !extraTypeStr.isBlank()
+                            ? ExtraType.valueOf(extraTypeStr)
+                            : ExtraType.NONE;
+                    String dismissalStr = rs.getString("dismissal_type");
+                    DismissalType dismissalType = dismissalStr != null && !dismissalStr.isBlank()
+                            ? DismissalType.valueOf(dismissalStr)
+                            : null;
+                    OffsetDateTime eventOdt = rs.getObject("event_timestamp", OffsetDateTime.class);
+                    BallEventDto dto = new BallEventDto(
+                            rs.getObject("id", UUID.class),
+                            rs.getString("idempotency_key"),
+                            rs.getObject("match_id", UUID.class),
+                            innNum,
+                            rs.getInt("event_sequence"),
+                            rs.getInt("over_number"),
+                            rs.getInt("ball_number"),
+                            rs.getString("batter"),
+                            rs.getString("non_striker"),
+                            rs.getString("bowler"),
+                            rs.getInt("batter_runs"),
+                            rs.getInt("extras"),
+                            extraType,
+                            rs.getInt("total_runs"),
+                            rs.getBoolean("legal_delivery"),
+                            rs.getBoolean("wicket"),
+                            dismissalType,
+                            rs.getString("dismissed_batter"),
+                            rs.getString("next_batter"),
+                            eventOdt != null ? eventOdt.toInstant() : Instant.EPOCH
+                    );
+                    deliveriesByKey.computeIfAbsent(key, ignored -> new ArrayList<>()).add(dto);
+                },
+                matchId
+        );
+
+        List<SuperOverRoundDto> rounds = new ArrayList<>(headers.size());
+        for (SuperOverHeader header : headers) {
+            String key = header.round + ":" + header.inningsNumber;
+            List<BallEventDto> balls = deliveriesByKey.getOrDefault(key, List.of());
+            int totalRuns = 0;
+            int wickets = 0;
+            int legalBalls = 0;
+            for (BallEventDto b : balls) {
+                totalRuns += b.totalRuns();
+                if (b.wicket()) wickets++;
+                if (b.legalDelivery()) legalBalls++;
+            }
+            String overs = (legalBalls / 6) + "." + (legalBalls % 6);
+            rounds.add(new SuperOverRoundDto(
+                    header.round,
+                    header.inningsNumber,
+                    header.battingTeam,
+                    header.bowlingTeam,
+                    totalRuns,
+                    wickets,
+                    legalBalls,
+                    overs,
+                    header.targetRuns,
+                    List.copyOf(balls)
+            ));
+        }
+        return List.copyOf(rounds);
     }
 
     @Transactional(readOnly = true)
@@ -498,7 +632,7 @@ public class MatchService {
     }
 
     public void assertCanReadMatch(MatchEntity match) {
-        if (match.isCanonicalArchive() || "PUBLIC".equalsIgnoreCase(match.getVisibility())) {
+        if ("PUBLIC".equalsIgnoreCase(match.getVisibility())) {
             return;
         }
         Optional<UUID> currentUser = CurrentUserContext.currentUserId();

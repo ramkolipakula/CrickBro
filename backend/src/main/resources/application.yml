@@ -1,5 +1,8 @@
 server:
   port: ${SERVER_PORT:8080}
+  forward-headers-strategy: ${CRICKBRO_FORWARD_HEADERS_STRATEGY:none}
+  tomcat:
+    max-swallow-size: ${CRICKBRO_TOMCAT_MAX_SWALLOW_SIZE:30MB}
 
 spring:
   application:
@@ -10,8 +13,8 @@ spring:
       - optional:file:${crickbro.parent-env-file:../.env}[.properties]
   servlet:
     multipart:
-      max-file-size: 5MB
-      max-request-size: 5MB
+      max-file-size: 25MB
+      max-request-size: 25MB
   datasource:
     url: ${SUPABASE_DB_URL:${SPRING_DATASOURCE_URL:jdbc:postgresql://localhost:5432/crickbro}}
     username: ${SUPABASE_DB_USERNAME:${SPRING_DATASOURCE_USERNAME:crickbro}}
@@ -47,6 +50,8 @@ spring:
 crickbro:
   seed:
     demo-data: ${CRICKBRO_SEED_DEMO_DATA:false}
+  ingestion:
+    allowed-user-ids: ${CRICKBRO_INGESTION_ALLOWED_USER_IDS:}
   security:
     jwt:
       jwks-uri: ${SUPABASE_JWKS_URI:}

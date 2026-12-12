@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:crickbro/data/models/match_models.dart';
 
 class BowlerQuotaStateModel {
@@ -759,6 +761,314 @@ class TacticalPrecedentsResponseModel {
           .map((e) => TacticalPrecedentItemModel.fromJson(e as Map<String, dynamic>))
           .toList(),
       attribution: (json['attribution'] ?? '').toString(),
+    );
+  }
+}
+
+class SelectedArchiveFile {
+  final String name;
+  final Uint8List bytes;
+
+  const SelectedArchiveFile({
+    required this.name,
+    required this.bytes,
+  });
+}
+
+class ArchiveFacetsModel {
+  final List<String> formats;
+  final List<String> competitions;
+  final List<String> seasons;
+  final List<String> teams;
+  final List<String> venues;
+  final int totalCanonicalMatches;
+  final int playersCount;
+  final String? earliestDate;
+  final String? latestDate;
+  final String attribution;
+
+  const ArchiveFacetsModel({
+    required this.formats,
+    required this.competitions,
+    required this.seasons,
+    required this.teams,
+    required this.venues,
+    required this.totalCanonicalMatches,
+    required this.playersCount,
+    this.earliestDate,
+    this.latestDate,
+    required this.attribution,
+  });
+
+  factory ArchiveFacetsModel.fromJson(Map<String, dynamic> json) {
+    List<String> strList(String key) =>
+        (json[key] as List<dynamic>? ?? const []).map((e) => e.toString()).toList();
+    return ArchiveFacetsModel(
+      formats: strList('formats'),
+      competitions: strList('competitions'),
+      seasons: strList('seasons'),
+      teams: strList('teams'),
+      venues: strList('venues'),
+      totalCanonicalMatches: (json['totalCanonicalMatches'] as num?)?.toInt() ?? 0,
+      playersCount: (json['playersCount'] as num?)?.toInt() ?? 0,
+      earliestDate: json['earliestDate']?.toString(),
+      latestDate: json['latestDate']?.toString(),
+      attribution: (json['attribution'] ?? '').toString(),
+    );
+  }
+}
+
+class HistoricalInningsScoreSummaryModel {
+  final int inningsNumber;
+  final String battingTeam;
+  final int runs;
+  final int wickets;
+  final int legalBalls;
+  final String overs;
+  final bool declared;
+  final bool superOver;
+  final int superOverRound;
+
+  const HistoricalInningsScoreSummaryModel({
+    required this.inningsNumber,
+    required this.battingTeam,
+    required this.runs,
+    required this.wickets,
+    required this.legalBalls,
+    required this.overs,
+    required this.declared,
+    required this.superOver,
+    required this.superOverRound,
+  });
+
+  factory HistoricalInningsScoreSummaryModel.fromJson(Map<String, dynamic> json) {
+    return HistoricalInningsScoreSummaryModel(
+      inningsNumber: (json['inningsNumber'] as num?)?.toInt() ?? 1,
+      battingTeam: (json['battingTeam'] ?? '').toString(),
+      runs: (json['runs'] as num?)?.toInt() ?? 0,
+      wickets: (json['wickets'] as num?)?.toInt() ?? 0,
+      legalBalls: (json['legalBalls'] as num?)?.toInt() ?? 0,
+      overs: (json['overs'] ?? '0.0').toString(),
+      declared: json['declared'] as bool? ?? false,
+      superOver: json['superOver'] as bool? ?? false,
+      superOverRound: (json['superOverRound'] as num?)?.toInt() ?? 0,
+    );
+  }
+}
+
+class HistoricalMatchSummaryModel {
+  final String matchId;
+  final String teamA;
+  final String teamB;
+  final String format;
+  final String? venue;
+  final String? competition;
+  final String? season;
+  final String? matchDate;
+  final String outcomeType;
+  final String? winnerTeam;
+  final String? resultSummary;
+  final String? tossWinnerTeam;
+  final String? tossDecision;
+  final String? playerOfMatch;
+  final bool hasSuperOver;
+  final int superOverRounds;
+  final List<HistoricalInningsScoreSummaryModel> inningsSummaries;
+  final String dataSource;
+
+  const HistoricalMatchSummaryModel({
+    required this.matchId,
+    required this.teamA,
+    required this.teamB,
+    required this.format,
+    this.venue,
+    this.competition,
+    this.season,
+    this.matchDate,
+    required this.outcomeType,
+    this.winnerTeam,
+    this.resultSummary,
+    this.tossWinnerTeam,
+    this.tossDecision,
+    this.playerOfMatch,
+    required this.hasSuperOver,
+    required this.superOverRounds,
+    required this.inningsSummaries,
+    required this.dataSource,
+  });
+
+  factory HistoricalMatchSummaryModel.fromJson(Map<String, dynamic> json) {
+    return HistoricalMatchSummaryModel(
+      matchId: (json['matchId'] ?? '').toString(),
+      teamA: (json['teamA'] ?? '').toString(),
+      teamB: (json['teamB'] ?? '').toString(),
+      format: (json['format'] ?? 'T20').toString(),
+      venue: json['venue'] as String?,
+      competition: json['competition'] as String?,
+      season: json['season'] as String?,
+      matchDate: json['matchDate']?.toString(),
+      outcomeType: (json['outcomeType'] ?? 'IN_PROGRESS').toString(),
+      winnerTeam: json['winnerTeam'] as String?,
+      resultSummary: json['resultSummary'] as String?,
+      tossWinnerTeam: json['tossWinnerTeam'] as String?,
+      tossDecision: json['tossDecision'] as String?,
+      playerOfMatch: json['playerOfMatch'] as String?,
+      hasSuperOver: json['hasSuperOver'] as bool? ?? false,
+      superOverRounds: (json['superOverRounds'] as num?)?.toInt() ?? 0,
+      inningsSummaries: (json['inningsSummaries'] as List<dynamic>? ?? const [])
+          .map((e) => HistoricalInningsScoreSummaryModel.fromJson(e as Map<String, dynamic>))
+          .toList(),
+      dataSource: (json['dataSource'] ?? 'CRICSHEET_ARCHIVE').toString(),
+    );
+  }
+}
+
+class DatasetVersionModel {
+  final String id;
+  final String versionTag;
+  final String sourceName;
+  final String manifestSha256;
+  final int matchesCount;
+  final int ballEventsCount;
+  final int superOverInningsCount;
+  final Map<String, dynamic> coverage;
+  final DateTime? createdAt;
+
+  const DatasetVersionModel({
+    required this.id,
+    required this.versionTag,
+    required this.sourceName,
+    required this.manifestSha256,
+    required this.matchesCount,
+    required this.ballEventsCount,
+    required this.superOverInningsCount,
+    required this.coverage,
+    this.createdAt,
+  });
+
+  factory DatasetVersionModel.fromJson(Map<String, dynamic> json) {
+    return DatasetVersionModel(
+      id: (json['id'] ?? '').toString(),
+      versionTag: (json['versionTag'] ?? '').toString(),
+      sourceName: (json['sourceName'] ?? 'CRICSHEET').toString(),
+      manifestSha256: (json['manifestSha256'] ?? '').toString(),
+      matchesCount: (json['matchesCount'] as num?)?.toInt() ?? 0,
+      ballEventsCount: (json['ballEventsCount'] as num?)?.toInt() ?? 0,
+      superOverInningsCount: (json['superOverInningsCount'] as num?)?.toInt() ?? 0,
+      coverage: (json['coverage'] as Map<String, dynamic>?) ?? const {},
+      createdAt: json['createdAt'] != null
+          ? DateTime.tryParse(json['createdAt'].toString())
+          : null,
+    );
+  }
+}
+
+class IngestionJobModel {
+  final String id;
+  final String? datasetVersionId;
+  final String status;
+  final String sourceName;
+  final int filesProcessed;
+  final int matchesIngested;
+  final int matchesSkipped;
+  final String? errorMessage;
+  final DateTime? startedAt;
+  final DateTime? completedAt;
+
+  const IngestionJobModel({
+    required this.id,
+    this.datasetVersionId,
+    required this.status,
+    required this.sourceName,
+    required this.filesProcessed,
+    required this.matchesIngested,
+    required this.matchesSkipped,
+    this.errorMessage,
+    this.startedAt,
+    this.completedAt,
+  });
+
+  factory IngestionJobModel.fromJson(Map<String, dynamic> json) {
+    return IngestionJobModel(
+      id: (json['id'] ?? '').toString(),
+      datasetVersionId: json['datasetVersionId']?.toString(),
+      status: (json['status'] ?? 'UNKNOWN').toString(),
+      sourceName: (json['sourceName'] ?? 'CRICSHEET').toString(),
+      filesProcessed: (json['filesProcessed'] as num?)?.toInt() ?? 0,
+      matchesIngested: (json['matchesIngested'] as num?)?.toInt() ?? 0,
+      matchesSkipped: (json['matchesSkipped'] as num?)?.toInt() ?? 0,
+      errorMessage: json['errorMessage'] as String?,
+      startedAt: json['startedAt'] != null
+          ? DateTime.tryParse(json['startedAt'].toString())
+          : null,
+      completedAt: json['completedAt'] != null
+          ? DateTime.tryParse(json['completedAt'].toString())
+          : null,
+    );
+  }
+}
+
+class ImportedMatchSummaryModel {
+  final String matchId;
+  final String teams;
+  final String format;
+  final int deliveriesCount;
+  final String? resultSummary;
+  final int superOverInningsCount;
+
+  const ImportedMatchSummaryModel({
+    required this.matchId,
+    required this.teams,
+    required this.format,
+    required this.deliveriesCount,
+    this.resultSummary,
+    required this.superOverInningsCount,
+  });
+
+  factory ImportedMatchSummaryModel.fromJson(Map<String, dynamic> json) {
+    return ImportedMatchSummaryModel(
+      matchId: (json['matchId'] ?? '').toString(),
+      teams: (json['teams'] ?? '').toString(),
+      format: (json['format'] ?? 'T20').toString(),
+      deliveriesCount: (json['deliveriesCount'] as num?)?.toInt() ?? 0,
+      resultSummary: json['resultSummary'] as String?,
+      superOverInningsCount: (json['superOverInningsCount'] as num?)?.toInt() ?? 0,
+    );
+  }
+}
+
+class BatchImportResponseModel {
+  final String? jobId;
+  final String jobStatus;
+  final int importedCount;
+  final int skippedDuplicateCount;
+  final int failedCount;
+  final List<ImportedMatchSummaryModel> importedMatches;
+  final List<String> errors;
+
+  const BatchImportResponseModel({
+    this.jobId,
+    required this.jobStatus,
+    required this.importedCount,
+    required this.skippedDuplicateCount,
+    required this.failedCount,
+    required this.importedMatches,
+    required this.errors,
+  });
+
+  factory BatchImportResponseModel.fromJson(Map<String, dynamic> json) {
+    return BatchImportResponseModel(
+      jobId: json['jobId']?.toString(),
+      jobStatus: (json['jobStatus'] ?? 'COMPLETED').toString(),
+      importedCount: (json['importedCount'] as num?)?.toInt() ?? 0,
+      skippedDuplicateCount: (json['skippedDuplicateCount'] as num?)?.toInt() ?? 0,
+      failedCount: (json['failedCount'] as num?)?.toInt() ?? 0,
+      importedMatches: (json['importedMatches'] as List<dynamic>? ?? const [])
+          .map((e) => ImportedMatchSummaryModel.fromJson(e as Map<String, dynamic>))
+          .toList(),
+      errors: (json['errors'] as List<dynamic>? ?? const [])
+          .map((e) => e.toString())
+          .toList(),
     );
   }
 }

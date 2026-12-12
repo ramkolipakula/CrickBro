@@ -108,9 +108,9 @@ public class HistoricalScenarioService {
         int limit = query.limit() != null ? query.limit() : 5;
 
         List<MatchEntity> rawMatches = queryFormat == MatchFormat.OTHER
-                ? matchRepository.findByCanonicalArchiveTrueOrderByMatchDateDescCreatedAtDesc(
+                ? matchRepository.findCanonicalPublicArchiveMatches(
                         PageRequest.of(0, MAX_CANDIDATE_MATCHES)).getContent()
-                : matchRepository.findByCanonicalArchiveTrueAndFormatOrderByMatchDateDescCreatedAtDesc(
+                : matchRepository.findCanonicalPublicArchiveMatchesByFormat(
                         queryFormat, PageRequest.of(0, MAX_CANDIDATE_MATCHES)).getContent();
 
         List<MatchEntity> candidateMatches = rawMatches.stream()

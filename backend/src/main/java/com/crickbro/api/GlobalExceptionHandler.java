@@ -5,6 +5,7 @@ import com.crickbro.cricketdata.ProviderException;
 import com.crickbro.cricketdata.ProviderRateLimitException;
 import com.crickbro.domain.InvalidMatchStateException;
 import com.crickbro.domain.UnsupportedCricketRuleException;
+import com.crickbro.historical.RateLimitExceededException;
 import com.crickbro.service.ResourceNotFoundException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.ConstraintViolation;
@@ -24,6 +25,9 @@ import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.method.annotation.HandlerMethodValidationException;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
+import org.springframework.web.multipart.MaxUploadSizeExceededException;
+import org.springframework.web.multipart.MultipartException;
+import org.springframework.web.multipart.support.MissingServletRequestPartException;
 
 import java.time.Instant;
 import java.util.LinkedHashMap;
@@ -49,6 +53,48 @@ public class GlobalExceptionHandler {
     public ResponseEntity<ApiErrorResponse> handleProviderRateLimit(
             ProviderRateLimitException ex, HttpServletRequest request) {
         return build(HttpStatus.TOO_MANY_REQUESTS, ex.getMessage(), request, null);
+    }
+
+    @ExceptionHandler(RateLimitExceededException.class)
+    public ResponseEntity<ApiErrorResponse> handleRateLimitExceeded(
+            RateLimitExceededException ex, HttpServletRequest request) {
+        ApiErrorResponse body = new ApiErrorResponse(
+                Instant.now(),
+                HttpStatus.TOO_MANY_REQUESTS.value(),
+                HttpStatus.TOO_MANY_REQUESTS.getReasonPhrase(),
+                ex.getMessage(),
+                request.getRequestURI(),
+                null
+        );
+        return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS)
+                .header("Retry-After", String.valueOf(ex.getRetryAfterSeconds()))
+                .body(body);
+    }
+
+    @ExceptionHandler(MaxUploadSizeExceededException.class)
+    public ResponseEntity<ApiErrorResponse> handleMaxUploadSizeExceeded(
+            MaxUploadSizeExceededException ex, HttpServletRequest request) {
+        return build(HttpStatus.PAYLOAD_TOO_LARGE, "Uploaded archive exceeds maximum 25MB batch limit", request, null);
+    }
+
+    @ExceptionHandler(MissingServletRequestPartException.class)
+    public ResponseEntity<ApiErrorResponse> handleMissingServletRequestPart(
+            MissingServletRequestPartException ex, HttpServletRequest request) {
+        return build(HttpStatus.BAD_REQUEST, "Required multipart upload part is missing", request, null);
+    }
+
+    @ExceptionHandler(MultipartException.class)
+    public ResponseEntity<ApiErrorResponse> handleMultipartException(
+            MultipartException ex, HttpServletRequest request) {
+        Throwable cursor = ex;
+        while (cursor != null) {
+            String className = cursor.getClass().getSimpleName();
+            if (cursor instanceof MaxUploadSizeExceededException || className.contains("SizeLimit")) {
+                return build(HttpStatus.PAYLOAD_TOO_LARGE, "Uploaded archive exceeds maximum 25MB batch limit", request, null);
+            }
+            cursor = cursor.getCause();
+        }
+        return build(HttpStatus.BAD_REQUEST, "Invalid or incomplete multipart upload request", request, null);
     }
 
     @ExceptionHandler(ProviderException.class)

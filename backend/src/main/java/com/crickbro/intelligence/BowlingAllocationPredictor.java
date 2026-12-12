@@ -327,7 +327,7 @@ public class BowlingAllocationPredictor {
         try {
             String phase = classifyPhaseLabel(s.format(), currentOverDisplay, s.maxOvers());
             List<HistoricalTacticalEventEntity> samePhase = tacticalEventRepository
-                    .findByFormatAndMatchPhaseOrderByMatchDateDesc(s.format().name(), phase, PageRequest.of(0, 200));
+                    .findCanonicalPublicByFormatAndMatchPhase(s.format().name(), phase, PageRequest.of(0, 200));
             if (samePhase.isEmpty()) {
                 return new PatternContext(0.0, 0);
             }

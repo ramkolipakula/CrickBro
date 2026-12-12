@@ -229,6 +229,83 @@ class _ScorecardTabState extends State<ScorecardTab> {
                       .toList(),
                 ),
         ),
+        if (widget.centre.superOvers.isNotEmpty) ...[
+          const SizedBox(height: CrickSpacing.xl),
+          Text('Super Over', style: Theme.of(context).textTheme.labelMedium),
+          const SizedBox(height: CrickSpacing.sm),
+          ...widget.centre.superOvers.map(
+            (so) => Padding(
+              padding: const EdgeInsets.only(bottom: CrickSpacing.md),
+              child: CrickCard(
+                padding: const EdgeInsets.all(CrickSpacing.lg),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Expanded(
+                          child: Text(
+                            'Round ${so.superOverRound} · ${so.battingTeam}',
+                            style: const TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ),
+                        Text(
+                          '${so.totalRuns}/${so.wickets} (${so.overs})${so.targetRuns != null ? ' · Target ${so.targetRuns}' : ''}',
+                          style: CrickTextStyles.tabularStyle(
+                            const TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    if (so.deliveries.isNotEmpty) ...[
+                      const SizedBox(height: CrickSpacing.sm),
+                      Wrap(
+                        spacing: 6,
+                        runSpacing: 6,
+                        children: so.deliveries
+                            .map(
+                              (d) => Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 8,
+                                  vertical: 4,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: d.wicket
+                                      ? CrickColors.crimsonTint
+                                      : CrickColors.secondarySurface,
+                                  borderRadius: BorderRadius.circular(6),
+                                  border: Border.all(color: CrickColors.border),
+                                ),
+                                child: Text(
+                                  '${d.overBallLabel} ${d.outcomeLabel}',
+                                  style: CrickTextStyles.tabularStyle(
+                                    TextStyle(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w500,
+                                      color: d.wicket
+                                          ? CrickColors.crimsonTintText
+                                          : CrickColors.inkPrimary,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            )
+                            .toList(),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ],
       ],
     );
   }

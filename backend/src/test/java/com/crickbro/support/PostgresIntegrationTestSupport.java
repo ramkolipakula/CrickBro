@@ -105,6 +105,7 @@ public abstract class PostgresIntegrationTestSupport {
         registry.add("spring.flyway.schemas", () -> "public");
         registry.add("spring.jpa.properties.hibernate.default_schema", () -> "public");
         registry.add("crickbro.cricket-api.api-key", () -> "");
+        registry.add("crickbro.ingestion.allowed-user-ids", () -> JwtTestHelper.DEFAULT_USER_ID.toString());
         registry.add("crickbro.security.jwt.secret", () -> "crickbro-test-hs256-signing-secret-32-bytes-min");
         registry.add("crickbro.security.jwt.issuer-uri", () -> "https://test.supabase.co/auth/v1");
         registry.add("crickbro.security.jwt.audience", () -> "authenticated");

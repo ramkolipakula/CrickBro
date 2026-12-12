@@ -20,6 +20,7 @@ public interface PlayerMatchupStatRepository extends JpaRepository<PlayerMatchup
             SELECT s, m FROM PlayerMatchupStatEntity s
             JOIN MatchEntity m ON m.id = s.matchId
             WHERE m.canonicalArchive = true
+              AND m.visibility = 'PUBLIC'
               AND UPPER(COALESCE(m.source, '')) <> 'MANUAL'
               AND (:hasFormat = false OR m.format = :format)
               AND (:hasCompetition = false OR LOWER(COALESCE(m.competition, '')) LIKE CONCAT('%', :competition, '%'))
@@ -58,6 +59,7 @@ public interface PlayerMatchupStatRepository extends JpaRepository<PlayerMatchup
             SELECT s, m FROM PlayerMatchupStatEntity s
             JOIN MatchEntity m ON m.id = s.matchId
             WHERE m.canonicalArchive = true
+              AND m.visibility = 'PUBLIC'
               AND UPPER(COALESCE(m.source, '')) <> 'MANUAL'
               AND (s.batterPlayerId IN :batterIds OR LOWER(s.batterName) IN :batterLowerNames)
               AND (s.bowlerPlayerId IN :bowlerIds OR LOWER(s.bowlerName) IN :bowlerLowerNames)

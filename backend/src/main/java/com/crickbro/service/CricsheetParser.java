@@ -43,7 +43,7 @@ public class CricsheetParser {
         try {
             root = objectMapper.readTree(jsonContent);
         } catch (IOException e) {
-            throw new IllegalArgumentException("Invalid Cricsheet JSON payload: " + e.getMessage(), e);
+            throw new IllegalArgumentException("Invalid Cricsheet JSON payload: malformed JSON syntax", e);
         }
 
         JsonNode info = root.path("info");
@@ -103,6 +103,15 @@ public class CricsheetParser {
         Map<String, List<String>> playersByTeam = parsePlayersByTeam(info.path("players"));
         Map<String, String> registryPeople = parseRegistryPeople(info.path("registry").path("people"));
         OutcomeInfo outcome = parseOutcome(info.path("outcome"));
+
+        JsonNode tossNode = info.path("toss");
+        String tossWinnerTeam = tossNode.hasNonNull("winner") ? trimToNull(tossNode.get("winner").asText()) : null;
+        String tossDecision = tossNode.hasNonNull("decision") ? trimToNull(tossNode.get("decision").asText()) : null;
+        String playerOfMatch = null;
+        JsonNode pomNode = info.path("player_of_match");
+        if (pomNode.isArray() && !pomNode.isEmpty() && pomNode.get(0).isTextual()) {
+            playerOfMatch = trimToNull(pomNode.get(0).asText());
+        }
 
         JsonNode inningsArray = root.path("innings");
         if (!inningsArray.isArray() || inningsArray.isEmpty()) {
@@ -297,7 +306,10 @@ public class CricsheetParser {
                 List.copyOf(events),
                 superOverMeta,
                 superOverEvents,
-                superOverDeliveries
+                superOverDeliveries,
+                tossWinnerTeam,
+                tossDecision,
+                playerOfMatch
         );
     }
 
@@ -533,6 +545,14 @@ public class CricsheetParser {
     public record ParsedSuperOverEvent(int superOverRound, BallEvent event) {
     }
 
+    private static String trimToNull(String value) {
+        if (value == null) {
+            return null;
+        }
+        String trimmed = value.trim();
+        return trimmed.isEmpty() ? null : trimmed;
+    }
+
     public record ParsedCricsheetMatch(
             String teamA,
             String teamB,
@@ -555,7 +575,10 @@ public class CricsheetParser {
             List<BallEvent> events,
             List<ParsedInningsMeta> superOverInningsMetadata,
             List<BallEvent> superOverEvents,
-            List<ParsedSuperOverEvent> superOverDeliveries
+            List<ParsedSuperOverEvent> superOverDeliveries,
+            String tossWinnerTeam,
+            String tossDecision,
+            String playerOfMatch
     ) {
         public ParsedCricsheetMatch(
                 String teamA,
@@ -580,7 +603,39 @@ public class CricsheetParser {
         ) {
             this(teamA, teamB, battingFirstTeam, venue, matchDate, oversPerInnings, format, competition, season,
                     matchNumber, daysScheduled, outcomeType, winnerTeam, resultSummary, playersByTeam,
-                    registryPeople, inningsMetadata, payloadSha256, events, List.of(), List.of(), List.of());
+                    registryPeople, inningsMetadata, payloadSha256, events, List.of(), List.of(), List.of(),
+                    null, null, null);
+        }
+
+        public ParsedCricsheetMatch(
+                String teamA,
+                String teamB,
+                String battingFirstTeam,
+                String venue,
+                LocalDate matchDate,
+                Integer oversPerInnings,
+                MatchFormat format,
+                String competition,
+                String season,
+                String matchNumber,
+                Integer daysScheduled,
+                MatchOutcomeType outcomeType,
+                String winnerTeam,
+                String resultSummary,
+                Map<String, List<String>> playersByTeam,
+                Map<String, String> registryPeople,
+                List<ParsedInningsMeta> inningsMetadata,
+                String payloadSha256,
+                List<BallEvent> events,
+                List<ParsedInningsMeta> superOverInningsMetadata,
+                List<BallEvent> superOverEvents,
+                List<ParsedSuperOverEvent> superOverDeliveries
+        ) {
+            this(teamA, teamB, battingFirstTeam, venue, matchDate, oversPerInnings, format, competition, season,
+                    matchNumber, daysScheduled, outcomeType, winnerTeam, resultSummary, playersByTeam,
+                    registryPeople, inningsMetadata, payloadSha256, events,
+                    superOverInningsMetadata, superOverEvents, superOverDeliveries,
+                    null, null, null);
         }
     }
 

@@ -312,6 +312,20 @@ public final class MatchDtos {
         }
     }
 
+    public record SuperOverRoundDto(
+            int superOverRound,
+            int inningsNumber,
+            String battingTeam,
+            String bowlingTeam,
+            int totalRuns,
+            int wickets,
+            int legalBalls,
+            String overs,
+            Integer targetRuns,
+            List<BallEventDto> deliveries
+    ) {
+    }
+
     public record MatchDetailResponse(
             UUID matchId,
             String teamA,
@@ -342,13 +356,23 @@ public final class MatchDtos {
             List<BallEventDto> recentDeliveries,
             Instant createdAt,
             String visibility,
-            boolean canModify
+            boolean canModify,
+            List<SuperOverRoundDto> superOvers
     ) {
         public static MatchDetailResponse from(MatchEntity entity, MatchState state) {
-            return from(entity, state, false);
+            return from(entity, state, false, List.of());
         }
 
         public static MatchDetailResponse from(MatchEntity entity, MatchState state, boolean canModify) {
+            return from(entity, state, canModify, List.of());
+        }
+
+        public static MatchDetailResponse from(
+                MatchEntity entity,
+                MatchState state,
+                boolean canModify,
+                List<SuperOverRoundDto> superOvers
+        ) {
             MatchScoreResponse score = MatchScoreResponse.from(state);
             return new MatchDetailResponse(
                     entity.getId(),
@@ -380,7 +404,8 @@ public final class MatchDtos {
                     score.recentDeliveries(),
                     entity.getCreatedAt(),
                     entity.getVisibility(),
-                    canModify
+                    canModify,
+                    superOvers != null ? superOvers : List.of()
             );
         }
     }

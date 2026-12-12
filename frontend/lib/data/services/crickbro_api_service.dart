@@ -4,6 +4,7 @@ import 'package:crickbro/core/network/api_client.dart';
 import 'package:crickbro/data/models/intelligence_models.dart';
 import 'package:crickbro/data/models/match_models.dart';
 import 'package:crickbro/data/models/social_ai_models.dart';
+import 'package:http/http.dart' as http;
 
 class DiscoverySearchResult {
   final String query;
@@ -243,6 +244,139 @@ class CrickbroApiService {
   Future<Map<String, dynamic>> fetchArchiveFacets() async {
     final json = await _client.getJson('/api/historical/facets');
     return (json as Map<String, dynamic>?) ?? const {};
+  }
+
+  Future<ArchiveFacetsModel> fetchArchiveFacetsModel() async {
+    final json = await _client.getJson('/api/historical/facets');
+    return ArchiveFacetsModel.fromJson((json as Map<String, dynamic>?) ?? const {});
+  }
+
+  Future<PagedResult<HistoricalMatchSummaryModel>> fetchHistoricalMatches({
+    String? query,
+    String? format,
+    String? team,
+    String? venue,
+    String? competition,
+    String? season,
+    String? fromDate,
+    String? toDate,
+    bool superOverOnly = false,
+    String? outcomeType,
+    int page = 0,
+    int size = 20,
+  }) async {
+    final params = <String, String>{
+      'page': '$page',
+      'size': '$size',
+    };
+    if (query != null && query.trim().isNotEmpty) params['q'] = query.trim();
+    if (format != null && format.isNotEmpty && format != 'ALL') {
+      params['format'] = format;
+    }
+    if (team != null && team.isNotEmpty) params['team'] = team;
+    if (venue != null && venue.isNotEmpty) params['venue'] = venue;
+    if (competition != null && competition.isNotEmpty) {
+      params['competition'] = competition;
+    }
+    if (season != null && season.isNotEmpty) params['season'] = season;
+    if (fromDate != null && fromDate.trim().isNotEmpty) {
+      params['fromDate'] = fromDate.trim();
+    }
+    if (toDate != null && toDate.trim().isNotEmpty) {
+      params['toDate'] = toDate.trim();
+    }
+    if (superOverOnly) params['superOverOnly'] = 'true';
+    if (outcomeType != null && outcomeType.isNotEmpty) {
+      params['outcomeType'] = outcomeType;
+    }
+
+    final res = await _client.getJsonWithHeaders(
+      '/api/historical/matches',
+      query: params,
+    );
+    final list = res.data as List<dynamic>? ?? const [];
+    final items = list
+        .map((e) => HistoricalMatchSummaryModel.fromJson(e as Map<String, dynamic>))
+        .toList();
+    final h = res.headers;
+    return PagedResult<HistoricalMatchSummaryModel>(
+      items: items,
+      page: int.tryParse(h['x-page'] ?? '') ?? page,
+      size: int.tryParse(h['x-size'] ?? '') ?? size,
+      totalElements: int.tryParse(h['x-total-elements'] ?? '') ?? items.length,
+      totalPages: int.tryParse(h['x-total-pages'] ?? '') ?? 1,
+    );
+  }
+
+  Future<PagedResult<DatasetVersionModel>> fetchDatasetVersions({
+    int page = 0,
+    int size = 20,
+  }) async {
+    final res = await _client.getJsonWithHeaders(
+      '/api/historical/datasets',
+      query: {'page': '$page', 'size': '$size'},
+    );
+    final list = res.data as List<dynamic>? ?? const [];
+    final items = list
+        .map((e) => DatasetVersionModel.fromJson(e as Map<String, dynamic>))
+        .toList();
+    final h = res.headers;
+    return PagedResult<DatasetVersionModel>(
+      items: items,
+      page: int.tryParse(h['x-page'] ?? '') ?? page,
+      size: int.tryParse(h['x-size'] ?? '') ?? size,
+      totalElements: int.tryParse(h['x-total-elements'] ?? '') ?? items.length,
+      totalPages: int.tryParse(h['x-total-pages'] ?? '') ?? 1,
+    );
+  }
+
+  Future<PagedResult<IngestionJobModel>> fetchIngestionJobs({
+    int page = 0,
+    int size = 20,
+  }) async {
+    final res = await _client.getJsonWithHeaders(
+      '/api/historical/ingestion-jobs',
+      query: {'page': '$page', 'size': '$size'},
+    );
+    final list = res.data as List<dynamic>? ?? const [];
+    final items = list
+        .map((e) => IngestionJobModel.fromJson(e as Map<String, dynamic>))
+        .toList();
+    final h = res.headers;
+    return PagedResult<IngestionJobModel>(
+      items: items,
+      page: int.tryParse(h['x-page'] ?? '') ?? page,
+      size: int.tryParse(h['x-size'] ?? '') ?? size,
+      totalElements: int.tryParse(h['x-total-elements'] ?? '') ?? items.length,
+      totalPages: int.tryParse(h['x-total-pages'] ?? '') ?? 1,
+    );
+  }
+
+  Future<IngestionJobModel> fetchIngestionJob(String jobId) async {
+    final json = await _client.getJson('/api/historical/ingestion-jobs/$jobId');
+    return IngestionJobModel.fromJson(json as Map<String, dynamic>);
+  }
+
+  Future<BatchImportResponseModel> uploadCricsheetBatch(
+    List<SelectedArchiveFile> files,
+  ) async {
+    final multipartFiles = files
+        .map(
+          (f) => http.MultipartFile.fromBytes(
+            'files',
+            f.bytes,
+            filename: f.name,
+          ),
+        )
+        .toList();
+    final json = await _client.postMultipart(
+      '/api/historical/import/batch',
+      files: multipartFiles,
+      timeout: const Duration(seconds: 60),
+    );
+    return BatchImportResponseModel.fromJson(
+      (json as Map<String, dynamic>?) ?? const {},
+    );
   }
 
   Future<HistoricalScenarioSearchResponseModel> searchHistoricalScenarios({

@@ -179,7 +179,7 @@ Stage 3 evolves CrickBro from a verified deterministic scoring & ML-ready founda
 ## Stage 3 Phases
 
 - [x] **Phase 10: Interactive Match Centre, Local Scoring & Truthful Preview (`Stage 3.0`)** — *P0*
-- [ ] **Phase 11: Historical Cricket Explorer & In-App Cricsheet Ingestion (`Stage 3.1`)** — *P0/P1*
+- [x] **Phase 11: Historical Cricket Explorer & In-App Cricsheet Ingestion (`Stage 3.1`)** — *P0/P1* *(M-04/L-05 remediated & verified with `V9` RLS; ready for commit)*
 - [ ] **Phase 12: Player & Team Intelligence, Matchups & Series Hub (`Stage 3.2`)** — *P0/P1*
 - [ ] **Phase 13: Advanced Cricket Analytics — Phases, Venues, Partnerships & Model Calibration (`Stage 3.3`)** — *P1*
 - [ ] **Phase 14: Grounded AI Cricket Assistant & Personalized User Experience (`Stage 3.4`)** — *P1*
@@ -223,15 +223,18 @@ Stage 3 evolves CrickBro from a verified deterministic scoring & ML-ready founda
   - `GET /api/historical/datasets` returning `dataset_versions` + `ingestion_jobs` summaries (authenticated for `ingestion_jobs` per `V8` RLS).
 - **Flutter Requirements:**
   - Evolve `ArchiveExplorerScreen` with tabbed Match Browser (filter chips + pagination + tap to `MatchCentreScreen`) and existing Scenario Similarity Search, plus authenticated Cricsheet Import & Dataset Status sheet/screen.
-- **Database Requirements:** None (uses `V6` indexes; verify query plans avoid full-table scans).
+- **Database Requirements:** Additive Flyway **`V9__stage3_phase11_remediation.sql`** (`ingestion_jobs.last_heartbeat_at` + `idx_ingestion_jobs_status_heartbeat`, and tightened `visibility = 'PUBLIC'` / owner RLS replacing `canonical_archive = true` bypasses across `matches`, `innings`, `ball_events`, `replay_sessions`, `ml_predictions`); uses `V6` indexes; `V1`–`V8` remain untouched.
 - **ML Requirements:** None.
-- **API Contracts:** `GET /api/historical/matches`, `GET /api/historical/datasets`, existing `GET /api/historical/facets`, `POST /api/historical/import/batch`.
-- **Security Implications:** `GET /api/historical/matches` enforces `PUBLIC`/`canonical_archive` or owner-scoped visibility; `POST /api/historical/import/batch` and `ingestion_jobs` remain JWT-authenticated (`V8` RLS).
+- **API Contracts:** `GET /api/historical/matches`, `GET /api/historical/datasets`, `GET /api/historical/ingestion-jobs`, `GET /api/historical/ingestion-jobs/{jobId}`, existing `GET /api/historical/facets`, `POST /api/historical/import/batch`, additive `superOvers` on `GET /api/matches/{id}`.
+- **Security Implications:** `GET /api/historical/matches` enforces `canonical_archive = true AND visibility = 'PUBLIC' AND source <> 'MANUAL'`; `POST /api/historical/import/batch` and `GET /api/historical/ingestion-jobs/**` enforce JWT authentication (`401`), operator authorization (`403`), zip traversal/zip-bomb caps, and rate limiting (`429`) under `V8` + `V9` RLS.
 - **Dependencies:** Phase 10 (opens historical matches into enhanced `MatchCentreScreen`).
+- **Plans:**
+  - [x] `11-01`: Hardened Cricsheet Ingestion, Zip/Upload Security, Rate Limiting & Dataset/Job Tracking APIs
+  - [x] `11-02`: Paginated SQL Historical Match Browser, SQL Archive Facets & Read-Only Super Over Scorecards
+  - [x] `11-03`: Flutter `ArchiveExplorerScreen` (Match Browser, Scenarios, Import & Datasets), Multipart Client & Super Over Scorecard UI
 - **Testing:**
-  - *Unit:* `HistoricalMatchQuerySpecTest`, Flutter filter/pagination model tests.
-  - *Integration:* `HistoricalMatchExplorerIntegrationTest` (filters, Super Over flag, `PRIVATE` match exclusion for anonymous callers).
-  - *Widget:* `archive_explorer_widget_test.dart` (empty archive, paginated results, error+retry).
+  - *Unit & Negative Integration:* `HistoricalIngestionHardeningTest` (malformed JSON, zip traversal/bombs, duplicates, partial failure + retry, `401`/`403`/`429`, `V8` RLS), `HistoricalIngestionLifecycleTest` (deterministic heartbeat lease, `SKIP LOCKED` stale reconciliation, conditional status guards), `HistoricalMatchExplorerIntegrationTest` (filters, pagination headers, 4-combination `M-04` public/private/noncanonical/manual isolation across explorer & intelligence paths, `V9` `crickbro_app` RLS, Super Over detail parity).
+  - *Widget:* `archive_explorer_widget_test.dart`, `ingestion_widget_test.dart` (empty archive, paginated results, `401`/`403`/`429`/`503` + retry, Super Over scorecard).
 - **Acceptance Criteria & DoD:** Bounded SQL pagination (`X-Page`/`X-Size` headers), zero `PRIVATE` match leakage, end-to-end match browse → `MatchCentreScreen` verified.
 
 ---
@@ -283,24 +286,24 @@ Stage 3 evolves CrickBro from a verified deterministic scoring & ML-ready founda
 
 ### Phase 14: Grounded AI Cricket Assistant & Personalized User Experience (`Stage 3.4`)
 - **Priority:** P1 | **Requirements:** [AI-01, AI-02, UX-01, UX-02, UX-03]
-- **Business Objective:** Make the `GROUNDED_ENGINE` AI assistant genuinely useful across players, teams, venues, and matches with strict evidence citations, and persist user saves, follows, preferences, and notifications under `V9` RLS.
+- **Business Objective:** Make the `GROUNDED_ENGINE` AI assistant genuinely useful across players, teams, venues, and matches with strict evidence citations, and persist user saves, follows, preferences, and notifications under `V10` RLS.
 - **User-Facing Outcome:** Users can ask natural-language questions about players, teams, venues, matchups, and matches with verifiable source citations; save/bookmark matches and follow players persistently; manage notifications; and customize their Home dashboard via searchable `SettingsScreen` favorites.
 - **Backend Requirements:**
   - Expand `AiCompanionService` (`GROUNDED_ENGINE`) routing to `DiscoveryService`, `VenueAnalyticsService`, and `HistoricalMatch` search; attach structured `citations` (`source`, `sampleSize`) and explicit unavailable/error messages (no silent `catch`).
   - `UserEngagementService` for `saved_matches`, `saved_players`, and `user_notifications` (`GET/POST/DELETE`, `PATCH /read-all`).
 - **Database Requirements:**
-  - Additive Flyway **`V9__stage3_user_saved_and_notifications.sql`** creating `saved_matches`, `saved_players`, `user_notifications` with `owner_user_id UUID NOT NULL REFERENCES user_profiles(id) ON DELETE CASCADE`, `GRANT SELECT, INSERT, UPDATE, DELETE TO crickbro_app`, and `ENABLE` + `FORCE ROW LEVEL SECURITY` (`owner_user_id = current_app_user_id()`). (`V1`–`V8` immutable.)
+  - Additive Flyway **`V10__stage3_user_saved_and_notifications.sql`** creating `saved_matches`, `saved_players`, `user_notifications` with `owner_user_id UUID NOT NULL REFERENCES user_profiles(id) ON DELETE CASCADE`, `GRANT SELECT, INSERT, UPDATE, DELETE TO crickbro_app`, and `ENABLE` + `FORCE ROW LEVEL SECURITY` (`owner_user_id = current_app_user_id()`). (`V1`–`V9` immutable.)
 - **Flutter Requirements:**
   - Remove/honestly gate mocked voice STT/TTS buttons in `AiChatScreen` / `ChatConversationScreen`; display AI source citations; wire persistent Follow/Save on `PlayerProfileScreen` & `MatchCentreScreen`; wire `NotificationsScreen` `Mark all read` to backend; add personalized Home dashboard section and searchable canonical team/player pickers in `SettingsScreen` (fixing dead chevron).
 - **ML Requirements:** None (`P2` external LLM remains deferred).
 - **API Contracts:** `POST /api/ai/chat` (extended with `citations`), `GET/POST/DELETE /api/users/saved-matches`, `GET/POST/DELETE /api/users/saved-players`, `GET/PATCH /api/discovery/notifications`.
-- **Security Implications:** All `V9` user tables require verified Supabase JWT (`401` anonymous) and enforce strict `owner_user_id = current_app_user_id()` under `NOBYPASSRLS` `crickbro_app` (`403`/empty on cross-user access).
+- **Security Implications:** All `V10` user tables require verified Supabase JWT (`401` anonymous) and enforce strict `owner_user_id = current_app_user_id()` under `NOBYPASSRLS` `crickbro_app` (`403`/empty on cross-user access).
 - **Dependencies:** Phases 12 & 13 (Player, Team, and Venue services for AI grounding).
 - **Testing:**
   - *Unit:* `AiCompanionGroundingTest` (verifies zero fabricated stats on unknown entities).
-  - *Integration:* `V9RlsIsolationIntegrationTest` (User A vs User B under `crickbro_app` `NOBYPASSRLS`), `AiCompanionIntegrationTest`.
+  - *Integration:* `V10RlsIsolationIntegrationTest` (User A vs User B under `crickbro_app` `NOBYPASSRLS`), `AiCompanionIntegrationTest`.
   - *Widget:* `ai_chat_widget_test.dart`, `personalization_widget_test.dart`.
-- **Acceptance Criteria & DoD:** Zero mocked voice buttons; `V9` RLS isolation verified across two users; `PlayerProfileScreen` follow state persists across restarts.
+- **Acceptance Criteria & DoD:** Zero mocked voice buttons; `V10` RLS isolation verified across two users; `PlayerProfileScreen` follow state persists across restarts.
 
 ---
 
@@ -322,6 +325,6 @@ Stage 3 evolves CrickBro from a verified deterministic scoring & ML-ready founda
 - **Security Implications:** Rate limiting prevents DoS on heavy archive/search queries; preflight script verifies `NOBYPASSRLS` and PostgREST lockdown before live cutover.
 - **Dependencies:** Phases 10–14.
 - **Testing:**
-  - *Unit & Integration:* Rate-limit filter tests (`429`), correlation ID propagation test, `V1`–`V9` Flyway + `NOBYPASSRLS` full suite.
+  - *Unit & Integration:* Rate-limit filter tests (`429`), correlation ID propagation test, `V1`–`V10` Flyway + `NOBYPASSRLS` full suite.
   - *Cross-Stack Exit Gate:* `cd backend; .\mvnw.cmd clean verify`, `cd ml; py -m pytest -v`, `cd frontend; flutter analyze --no-fatal-infos --no-fatal-warnings --no-pub; flutter test --coverage --no-pub; flutter build web --no-pub`, and `.github/workflows/ci.yml` parity.
 - **Acceptance Criteria & DoD:** All cross-stack suites 100% green, Stage 3 exit checklist signed off, `crickbro.ml.enabled=false` preserved until operational ML promotion.

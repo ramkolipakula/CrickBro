@@ -277,10 +277,11 @@ public class DiscoveryService {
         List<SearchMatchHit> fixtures = new ArrayList<>();
 
         Optional<UUID> currentUser = CurrentUserContext.currentUserId();
+        UUID userUuid = currentUser.orElse(UUID.fromString("00000000-0000-0000-0000-000000000000"));
         if (!lower.isEmpty()) {
-            for (MatchEntity m : matchRepository.findByTeamKeywordOrderByCreatedAtDesc(lower, PageRequest.of(0, 50))) {
-                boolean visible = m.isCanonicalArchive()
-                        || "PUBLIC".equalsIgnoreCase(m.getVisibility())
+            for (MatchEntity m : matchRepository.findVisibleByTeamKeywordOrderByCreatedAtDesc(
+                    lower, currentUser.isPresent(), userUuid, PageRequest.of(0, 50))) {
+                boolean visible = "PUBLIC".equalsIgnoreCase(m.getVisibility())
                         || (currentUser.isPresent() && currentUser.get().equals(m.getCreatedByUserId()));
                 if (!visible) continue;
                 boolean matchesTeam = m.getTeamA().toLowerCase(Locale.ROOT).contains(lower)

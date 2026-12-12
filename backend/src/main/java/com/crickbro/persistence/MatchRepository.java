@@ -22,8 +22,7 @@ public interface MatchRepository extends JpaRepository<MatchEntity, UUID> {
 
     @Query("""
             SELECT m FROM MatchEntity m
-            WHERE m.canonicalArchive = true
-               OR m.visibility = 'PUBLIC'
+            WHERE m.visibility = 'PUBLIC'
                OR (:hasUserId = true AND m.createdByUserId = :userId)
             ORDER BY m.createdAt DESC
             """)
@@ -35,7 +34,7 @@ public interface MatchRepository extends JpaRepository<MatchEntity, UUID> {
 
     @Query("""
             SELECT m FROM MatchEntity m
-            WHERE (m.canonicalArchive = true OR m.visibility = 'PUBLIC' OR (:hasUserId = true AND m.createdByUserId = :userId))
+            WHERE (m.visibility = 'PUBLIC' OR (:hasUserId = true AND m.createdByUserId = :userId))
               AND (LOWER(m.teamA) LIKE CONCAT('%', :q, '%')
                 OR LOWER(m.teamB) LIKE CONCAT('%', :q, '%')
                 OR LOWER(COALESCE(m.competition, '')) LIKE CONCAT('%', :q, '%'))
@@ -56,11 +55,17 @@ public interface MatchRepository extends JpaRepository<MatchEntity, UUID> {
 
     @Query("""
             SELECT m FROM MatchEntity m
-            WHERE LOWER(m.teamA) LIKE CONCAT('%', :team, '%')
-               OR LOWER(m.teamB) LIKE CONCAT('%', :team, '%')
+            WHERE (m.visibility = 'PUBLIC' OR (:hasUserId = true AND m.createdByUserId = :userId))
+              AND (LOWER(m.teamA) LIKE CONCAT('%', :team, '%')
+                OR LOWER(m.teamB) LIKE CONCAT('%', :team, '%'))
             ORDER BY m.createdAt DESC
             """)
-    List<MatchEntity> findByTeamKeywordOrderByCreatedAtDesc(@Param("team") String team, Pageable pageable);
+    List<MatchEntity> findVisibleByTeamKeywordOrderByCreatedAtDesc(
+            @Param("team") String team,
+            @Param("hasUserId") boolean hasUserId,
+            @Param("userId") UUID userId,
+            Pageable pageable
+    );
 
     @Query("""
             SELECT m FROM MatchEntity m
@@ -78,8 +83,31 @@ public interface MatchRepository extends JpaRepository<MatchEntity, UUID> {
     Optional<MatchEntity> findByIdForUpdate(@Param("id") UUID id);
 
     @Query("""
+            SELECT m FROM MatchEntity m
+            WHERE m.canonicalArchive = true
+              AND m.visibility = 'PUBLIC'
+              AND UPPER(COALESCE(m.source, '')) <> 'MANUAL'
+            ORDER BY m.matchDate DESC NULLS LAST, m.createdAt DESC
+            """)
+    Page<MatchEntity> findCanonicalPublicArchiveMatches(Pageable pageable);
+
+    @Query("""
+            SELECT m FROM MatchEntity m
+            WHERE m.canonicalArchive = true
+              AND m.visibility = 'PUBLIC'
+              AND UPPER(COALESCE(m.source, '')) <> 'MANUAL'
+              AND m.format = :format
+            ORDER BY m.matchDate DESC NULLS LAST, m.createdAt DESC
+            """)
+    Page<MatchEntity> findCanonicalPublicArchiveMatchesByFormat(
+            @Param("format") MatchFormat format,
+            Pageable pageable
+    );
+
+    @Query("""
             SELECT COUNT(m) FROM MatchEntity m
             WHERE m.canonicalArchive = true
+              AND m.visibility = 'PUBLIC'
               AND UPPER(COALESCE(m.source, '')) <> 'MANUAL'
             """)
     long countCanonicalNonManual();
@@ -88,6 +116,7 @@ public interface MatchRepository extends JpaRepository<MatchEntity, UUID> {
             SELECT COUNT(m), MIN(m.matchDate), MAX(m.matchDate)
             FROM MatchEntity m
             WHERE m.canonicalArchive = true
+              AND m.visibility = 'PUBLIC'
               AND UPPER(COALESCE(m.source, '')) <> 'MANUAL'
               AND (:hasFormat = false OR m.format = :format)
               AND (:hasCompetition = false OR LOWER(COALESCE(m.competition, '')) LIKE CONCAT('%', :competition, '%'))
@@ -111,6 +140,7 @@ public interface MatchRepository extends JpaRepository<MatchEntity, UUID> {
     @Query("""
             SELECT m FROM MatchEntity m
             WHERE m.canonicalArchive = true
+              AND m.visibility = 'PUBLIC'
               AND UPPER(COALESCE(m.source, '')) <> 'MANUAL'
               AND (:hasFormat = false OR m.format = :format)
               AND m.outcomeType IN (com.crickbro.domain.MatchOutcomeType.WIN, com.crickbro.domain.MatchOutcomeType.DRAW)
@@ -124,7 +154,7 @@ public interface MatchRepository extends JpaRepository<MatchEntity, UUID> {
 
     @Query("""
             SELECT m FROM MatchEntity m
-            WHERE (m.canonicalArchive = true OR m.visibility = 'PUBLIC')
+            WHERE m.visibility = 'PUBLIC'
               AND (:hasExclude = false OR m.id <> :excludeMatchId)
               AND (LOWER(TRIM(m.teamA)) = :teamLower OR LOWER(TRIM(m.teamB)) = :teamLower)
               AND m.outcomeType <> com.crickbro.domain.MatchOutcomeType.IN_PROGRESS
@@ -139,7 +169,7 @@ public interface MatchRepository extends JpaRepository<MatchEntity, UUID> {
 
     @Query("""
             SELECT m FROM MatchEntity m
-            WHERE (m.canonicalArchive = true OR m.visibility = 'PUBLIC')
+            WHERE m.visibility = 'PUBLIC'
               AND (:hasExclude = false OR m.id <> :excludeMatchId)
               AND ((LOWER(TRIM(m.teamA)) = :teamALower AND LOWER(TRIM(m.teamB)) = :teamBLower)
                 OR (LOWER(TRIM(m.teamA)) = :teamBLower AND LOWER(TRIM(m.teamB)) = :teamALower))
@@ -156,7 +186,7 @@ public interface MatchRepository extends JpaRepository<MatchEntity, UUID> {
 
     @Query("""
             SELECT m FROM MatchEntity m
-            WHERE (m.canonicalArchive = true OR m.visibility = 'PUBLIC')
+            WHERE m.visibility = 'PUBLIC'
               AND (:hasExclude = false OR m.id <> :excludeMatchId)
               AND m.venue IS NOT NULL
               AND (LOWER(TRIM(m.venue)) = :venueLower
@@ -172,4 +202,174 @@ public interface MatchRepository extends JpaRepository<MatchEntity, UUID> {
             @Param("excludeMatchId") UUID excludeMatchId,
             Pageable pageable
     );
+
+    @Query(
+            value = """
+                    SELECT m.* FROM matches m
+                    WHERE m.canonical_archive = TRUE
+                      AND UPPER(COALESCE(m.source, '')) <> 'MANUAL'
+                      AND m.visibility = 'PUBLIC'
+                      AND (:hasQuery = FALSE OR (
+                            LOWER(m.team_a) LIKE CONCAT('%', :queryLower, '%')
+                         OR LOWER(m.team_b) LIKE CONCAT('%', :queryLower, '%')
+                         OR LOWER(COALESCE(m.venue, '')) LIKE CONCAT('%', :queryLower, '%')
+                         OR LOWER(COALESCE(m.competition, '')) LIKE CONCAT('%', :queryLower, '%')
+                      ))
+                      AND (:hasFormat = FALSE OR UPPER(m.format) = :format)
+                      AND (:hasTeam = FALSE OR LOWER(TRIM(m.team_a)) = :teamLower OR LOWER(TRIM(m.team_b)) = :teamLower)
+                      AND (:hasVenue = FALSE OR LOWER(TRIM(COALESCE(m.venue, ''))) = :venueLower)
+                      AND (:hasCompetition = FALSE OR LOWER(TRIM(COALESCE(m.competition, ''))) = :competitionLower)
+                      AND (:hasSeason = FALSE OR LOWER(TRIM(COALESCE(m.season, ''))) = :seasonLower)
+                      AND (:hasFromDate = FALSE OR (m.match_date IS NOT NULL AND m.match_date >= :fromDate))
+                      AND (:hasToDate = FALSE OR (m.match_date IS NOT NULL AND m.match_date <= :toDate))
+                      AND (:hasOutcomeType = FALSE OR UPPER(m.outcome_type) = :outcomeType)
+                      AND (:superOverOnly = FALSE OR EXISTS (
+                            SELECT 1 FROM innings i WHERE i.match_id = m.id AND i.is_super_over = TRUE
+                      ))
+                    ORDER BY m.match_date DESC NULLS LAST, m.created_at DESC, m.id DESC
+                    """,
+            countQuery = """
+                    SELECT COUNT(*) FROM matches m
+                    WHERE m.canonical_archive = TRUE
+                      AND UPPER(COALESCE(m.source, '')) <> 'MANUAL'
+                      AND m.visibility = 'PUBLIC'
+                      AND (:hasQuery = FALSE OR (
+                            LOWER(m.team_a) LIKE CONCAT('%', :queryLower, '%')
+                         OR LOWER(m.team_b) LIKE CONCAT('%', :queryLower, '%')
+                         OR LOWER(COALESCE(m.venue, '')) LIKE CONCAT('%', :queryLower, '%')
+                         OR LOWER(COALESCE(m.competition, '')) LIKE CONCAT('%', :queryLower, '%')
+                      ))
+                      AND (:hasFormat = FALSE OR UPPER(m.format) = :format)
+                      AND (:hasTeam = FALSE OR LOWER(TRIM(m.team_a)) = :teamLower OR LOWER(TRIM(m.team_b)) = :teamLower)
+                      AND (:hasVenue = FALSE OR LOWER(TRIM(COALESCE(m.venue, ''))) = :venueLower)
+                      AND (:hasCompetition = FALSE OR LOWER(TRIM(COALESCE(m.competition, ''))) = :competitionLower)
+                      AND (:hasSeason = FALSE OR LOWER(TRIM(COALESCE(m.season, ''))) = :seasonLower)
+                      AND (:hasFromDate = FALSE OR (m.match_date IS NOT NULL AND m.match_date >= :fromDate))
+                      AND (:hasToDate = FALSE OR (m.match_date IS NOT NULL AND m.match_date <= :toDate))
+                      AND (:hasOutcomeType = FALSE OR UPPER(m.outcome_type) = :outcomeType)
+                      AND (:superOverOnly = FALSE OR EXISTS (
+                            SELECT 1 FROM innings i WHERE i.match_id = m.id AND i.is_super_over = TRUE
+                      ))
+                    """,
+            nativeQuery = true
+    )
+    Page<MatchEntity> findHistoricalPublicMatches(
+            @Param("hasQuery") boolean hasQuery,
+            @Param("queryLower") String queryLower,
+            @Param("hasFormat") boolean hasFormat,
+            @Param("format") String format,
+            @Param("hasTeam") boolean hasTeam,
+            @Param("teamLower") String teamLower,
+            @Param("hasVenue") boolean hasVenue,
+            @Param("venueLower") String venueLower,
+            @Param("hasCompetition") boolean hasCompetition,
+            @Param("competitionLower") String competitionLower,
+            @Param("hasSeason") boolean hasSeason,
+            @Param("seasonLower") String seasonLower,
+            @Param("hasFromDate") boolean hasFromDate,
+            @Param("fromDate") LocalDate fromDate,
+            @Param("hasToDate") boolean hasToDate,
+            @Param("toDate") LocalDate toDate,
+            @Param("hasOutcomeType") boolean hasOutcomeType,
+            @Param("outcomeType") String outcomeType,
+            @Param("superOverOnly") boolean superOverOnly,
+            Pageable pageable
+    );
+
+    @Query(
+            value = """
+                    SELECT COUNT(*), MIN(m.match_date), MAX(m.match_date)
+                    FROM matches m
+                    WHERE m.canonical_archive = TRUE
+                      AND UPPER(COALESCE(m.source, '')) <> 'MANUAL'
+                      AND m.visibility = 'PUBLIC'
+                    """,
+            nativeQuery = true
+    )
+    List<Object[]> summarizeCanonicalPublicFacetStats();
+
+    @Query(
+            value = """
+                    SELECT DISTINCT m.format
+                    FROM matches m
+                    WHERE m.canonical_archive = TRUE
+                      AND UPPER(COALESCE(m.source, '')) <> 'MANUAL'
+                      AND m.visibility = 'PUBLIC'
+                      AND m.format IS NOT NULL
+                    ORDER BY m.format ASC
+                    """,
+            nativeQuery = true
+    )
+    List<String> findDistinctCanonicalPublicFormats();
+
+    @Query(
+            value = """
+                    SELECT DISTINCT TRIM(m.competition)
+                    FROM matches m
+                    WHERE m.canonical_archive = TRUE
+                      AND UPPER(COALESCE(m.source, '')) <> 'MANUAL'
+                      AND m.visibility = 'PUBLIC'
+                      AND m.competition IS NOT NULL
+                      AND TRIM(m.competition) <> ''
+                    ORDER BY TRIM(m.competition) ASC
+                    LIMIT 500
+                    """,
+            nativeQuery = true
+    )
+    List<String> findDistinctCanonicalPublicCompetitions();
+
+    @Query(
+            value = """
+                    SELECT DISTINCT TRIM(m.season)
+                    FROM matches m
+                    WHERE m.canonical_archive = TRUE
+                      AND UPPER(COALESCE(m.source, '')) <> 'MANUAL'
+                      AND m.visibility = 'PUBLIC'
+                      AND m.season IS NOT NULL
+                      AND TRIM(m.season) <> ''
+                    ORDER BY TRIM(m.season) DESC
+                    LIMIT 200
+                    """,
+            nativeQuery = true
+    )
+    List<String> findDistinctCanonicalPublicSeasons();
+
+    @Query(
+            value = """
+                    SELECT DISTINCT TRIM(m.venue)
+                    FROM matches m
+                    WHERE m.canonical_archive = TRUE
+                      AND UPPER(COALESCE(m.source, '')) <> 'MANUAL'
+                      AND m.visibility = 'PUBLIC'
+                      AND m.venue IS NOT NULL
+                      AND TRIM(m.venue) <> ''
+                    ORDER BY TRIM(m.venue) ASC
+                    LIMIT 500
+                    """,
+            nativeQuery = true
+    )
+    List<String> findDistinctCanonicalPublicVenues();
+
+    @Query(
+            value = """
+                    SELECT DISTINCT team_name FROM (
+                        SELECT TRIM(m.team_a) AS team_name
+                        FROM matches m
+                        WHERE m.canonical_archive = TRUE
+                          AND UPPER(COALESCE(m.source, '')) <> 'MANUAL'
+                          AND m.visibility = 'PUBLIC'
+                        UNION
+                        SELECT TRIM(m.team_b) AS team_name
+                        FROM matches m
+                        WHERE m.canonical_archive = TRUE
+                          AND UPPER(COALESCE(m.source, '')) <> 'MANUAL'
+                          AND m.visibility = 'PUBLIC'
+                    ) t
+                    WHERE team_name IS NOT NULL AND team_name <> ''
+                    ORDER BY team_name ASC
+                    LIMIT 500
+                    """,
+            nativeQuery = true
+    )
+    List<String> findDistinctCanonicalPublicTeams();
 }

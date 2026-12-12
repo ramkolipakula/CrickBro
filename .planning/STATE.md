@@ -2,13 +2,13 @@
 gsd_state_version: '1.0'
 milestone: v3.0
 milestone_name: Stage 3 — Complete Cricket Analytics Product
-status: active
+status: phase_11_complete
 progress:
   total_phases: 6
-  completed_phases: 1
-  total_plans: 2
-  completed_plans: 2
-  percent: 17
+  completed_phases: 2
+  total_plans: 5
+  completed_plans: 5
+  percent: 33
 ---
 # Project State
 
@@ -17,23 +17,26 @@ progress:
 See: .planning/PROJECT.md (updated 2026-12-12)
 
 **Core value:** Every cricket match score, analytical statistic, tactical insight, and prediction surfaced to users must be backed by verified domain rules, honest error states, strict user-level security boundaries, and reproducible empirical data.
-**Current focus:** Phase 10 Complete (10-01 & 10-02 verified); ready for Phase 11 planning/approval
+**Current focus:** Phase 11 (`11-01`, `11-02`, `11-03`) finalized & security-reviewed (`PASS`, zero blockers) — Ready for commit
 
 ## Current Position
 
-Phase: 10 of 15 (Interactive Match Centre, Local Scoring & Truthful Preview)
-Plan: 2 of 2 executed and verified
-Status: Phase 10 complete (Backend 93/93, Python ML 10/10, Flutter 38/38 + web build)
-Last activity: 2026-12-12 — Executed and verified Phase 10 (`10-01-PLAN.md`, `10-02-PLAN.md`)
+Phase: 11 of 15 (Historical Cricket Explorer & In-App Cricsheet Ingestion)
+Plan: 3 of 3 complete & security-remediated (`V9` RLS, `M-04` PASS, `L-05` PASS)
+Status: Final security review PASS (zero blockers); Backend 109/109, Python ML 10/10, Flutter analyze 0 errors / test 50/50 + web build green — Phases 12–15 untouched
+Last activity: 2026-12-12 — Completed final `M-04` & `L-05` remediation, additive `V9__stage3_phase11_remediation.sql`, pre-commit security review (`PASS`, zero blockers), and `V10` roadmap update for Phase 14
 
-Progress: [██░░░░░░░░] 17%
+Progress: [███░░░░░░░] 33%
 
 ## Milestone History
 
 - **Stage 1 (`d85dfe7`):** Complete — Deterministic cricket engine (`MatchEngine`), local scoring/replay, `V1`–`V4`.
 - **Stage 1.5 (Phases 1–5):** Complete — Stabilization, bounded queries, Supabase JWT + `V5` `NOBYPASSRLS` RLS, truthful Flutter auth/errors, CI gate.
 - **Stage 2 (Phases 6–9, `daeae4b`):** **CONDITIONAL PASS** — `V6`–`V8` canonical expansion & ML registry, Python `ml/` pipeline, Spring Boot `MlInferenceClient`, honest Flutter ML UI (`91/91` backend, `10/10` Python ML, `30/30` Flutter).
-- **Stage 3 (Phases 10–15):** Phase 10 Complete; Phases 11–15 untouched and awaiting next execution approval.
+- **Stage 3 (Phases 10–15):**
+  - **Phase 10 (`a2f8ebe`):** Complete — Interactive Match Centre, Local Scoring & Truthful Preview.
+  - **Phase 11 (`Stage 3.1`):** **PASS** (zero blockers) — Hardened ingestion, historical match explorer, additive `V9` RLS & heartbeat remediation (`M-04` PASS, `L-05` PASS; Backend `109/109`, Python `10/10`, Flutter `50/50` + web build).
+  - **Phases 12–15:** Untouched.
 
 ## Accumulated Context
 
@@ -53,10 +56,12 @@ Progress: [██░░░░░░░░] 17%
 
 ### Blockers/Concerns
 
-- None for Phase 10. Phases 11–15 remain untouched awaiting explicit approval.
+- Final Phase 11 pre-commit security review: **PASS**, zero blockers (`V9` RLS, ingestion authorization, heartbeat lifecycle, and `HIST-01`–`HIST-03` verified).
+- Phase 14 planned migration updated from `V9` to `V10__stage3_user_saved_and_notifications.sql` in `.planning/ROADMAP.md`.
+- [Approved 11-01..11-03]: Fail-closed `app_metadata.role = 'admin'` in prod + explicit local `crickbro.ingestion.allowed-user-ids`; `25MB`/`50MB`/`5MB`/`500`/`250` upload limits; Flutter `file_picker`.
 
 ## Session Continuity
 
 Last session: 2026-12-12
-Stopped at: Phase 10 verified across Backend (93/93), Python ML (10/10), and Flutter (38/38 + web build).
-Resume file: .planning/ROADMAP.md
+Stopped at: Stage 3 Phase 11 (`11-01`, `11-02`, `11-03`) finalized (`PASS`, zero blockers) and ready for Phase 11 commit.
+Resume file: .planning/phases/11-historical-cricket-explorer-and-ingestion/11-VERIFICATION.md
