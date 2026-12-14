@@ -1,5 +1,6 @@
 import 'package:crickbro/core/theme/crick_theme.dart';
 import 'package:crickbro/data/models/social_ai_models.dart';
+import 'package:crickbro/features/ai_chat/chat_conversation_screen.dart';
 import 'package:crickbro/widgets/crick_card.dart';
 import 'package:flutter/material.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
@@ -27,11 +28,25 @@ class AiAnswerScreen extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 StatusPill(
-                  label: response.responseMode == 'GROUNDED_ENGINE'
-                      ? 'Grounded Engine'
-                      : 'Sample Preview',
+                  label: aiResponseModeLabel(response.responseMode),
                   crimsonSoft: response.responseMode == 'GROUNDED_ENGINE',
                 ),
+                if (aiResponseModeBanner(response.responseMode) case final banner?) ...[
+                  const SizedBox(height: CrickSpacing.sm),
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.all(CrickSpacing.sm),
+                    decoration: BoxDecoration(
+                      color: CrickColors.secondarySurface,
+                      borderRadius: BorderRadius.circular(CrickSpacing.radiusControl),
+                      border: Border.all(color: CrickColors.border),
+                    ),
+                    child: Text(
+                      banner,
+                      style: Theme.of(context).textTheme.bodySmall,
+                    ),
+                  ),
+                ],
                 const SizedBox(height: CrickSpacing.md),
                 Text(
                   response.headline,
@@ -87,6 +102,15 @@ class AiAnswerScreen extends StatelessWidget {
                       ),
                     ),
                   ),
+                ],
+                if (response.citations.isNotEmpty) ...[
+                  const SizedBox(height: CrickSpacing.lg),
+                  Text(
+                    'Verified sources',
+                    style: Theme.of(context).textTheme.titleMedium,
+                  ),
+                  const SizedBox(height: CrickSpacing.sm),
+                  ...response.citations.map((c) => AiCitationTile(citation: c)),
                 ],
                 if (response.honestyNote.isNotEmpty) ...[
                   const SizedBox(height: CrickSpacing.md),

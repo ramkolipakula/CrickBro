@@ -1,7 +1,9 @@
+import 'package:crickbro/core/network/api_client.dart';
 import 'package:crickbro/data/mock/sample_data_repository.dart';
 import 'package:crickbro/data/models/intelligence_models.dart';
 import 'package:crickbro/data/models/match_models.dart';
 import 'package:crickbro/data/models/social_ai_models.dart';
+import 'package:crickbro/data/repositories/user_engagement_repository.dart';
 import 'package:crickbro/data/services/crickbro_api_service.dart';
 import 'package:crickbro/data/services/supabase_auth_service.dart';
 import 'package:flutter/foundation.dart';
@@ -17,9 +19,14 @@ enum DataFeedStatus {
 class AppState extends ChangeNotifier {
   final CrickbroApiService api;
   final SupabaseAuthService? authService;
+  UserEngagementRepository? _engagementRepo;
+
+  UserEngagementRepository get engagementRepo =>
+      _engagementRepo ??= UserEngagementRepository(api.client);
 
   AuthSession? _authSession;
   bool authRequiredPrompt = false;
+  int _sessionEpoch = 0;
 
   AppState({
     required this.api,
@@ -32,9 +39,19 @@ class AppState extends ChangeNotifier {
   String? get currentUserEmail => _authSession?.email;
 
   void setAuthSession(AuthSession? session) {
+    final prevUserId = _authSession?.userId;
+    final nextUserId = session?.userId;
     _authSession = session;
     if (session != null) {
       authRequiredPrompt = false;
+    }
+    if (prevUserId != nextUserId) {
+      _clearUserScopedState();
+      if (session != null && session.accessToken.isNotEmpty) {
+        loadPreferences();
+        loadSavedEntities();
+        loadNotifications();
+      }
     }
     notifyListeners();
   }
@@ -42,6 +59,7 @@ class AppState extends ChangeNotifier {
   Future<void> handleUnauthorized() async {
     _authSession = null;
     authRequiredPrompt = true;
+    _clearUserScopedState();
     await authService?.signOut();
     notifyListeners();
   }
@@ -49,7 +67,17 @@ class AppState extends ChangeNotifier {
   Future<void> signOut() async {
     _authSession = null;
     authRequiredPrompt = false;
+    _clearUserScopedState();
     await authService?.signOut();
+    notifyListeners();
+  }
+
+  void _clearUserScopedState() {
+    ++_sessionEpoch;
+    ++_savedSeq;
+    ++_notificationsSeq;
+    ++_preferencesSeq;
+    ++_aiRequestSeq;
     preferences = const UserPreferenceModel(
       clientId: '',
       displayName: 'Guest',
@@ -60,7 +88,26 @@ class AppState extends ChangeNotifier {
       streamingQuality: 'Auto HD',
       dataSaver: false,
     );
-    notifyListeners();
+    preferencesError = null;
+    savedMatches = [];
+    savedPlayers = [];
+    savedEntitiesLoading = false;
+    savedEntitiesError = null;
+    engagementActionError = null;
+    notifications = [];
+    notificationsLoading = false;
+    notificationsError = null;
+    notificationsUnauthorized = false;
+    notificationsHasMore = false;
+    _notificationsPage = 0;
+    aiConversations = [];
+    activeConversationId = null;
+    activeChatMessages = [];
+    aiError = null;
+    aiErrorStatusCode = null;
+    aiHistoryError = null;
+    aiHonestyNote = null;
+    aiBusy = false;
   }
 
   DataFeedStatus feedStatus = DataFeedStatus.loading;
@@ -87,6 +134,15 @@ class AppState extends ChangeNotifier {
   List<AiMessageModel> activeChatMessages = [];
   bool aiBusy = false;
   String? aiHonestyNote;
+  String? aiError;
+  int? aiErrorStatusCode;
+  String? aiHistoryError;
+  int _aiRequestSeq = 0;
+  String? _aiLastPrompt;
+  String? _aiLastMatchId;
+  String? _aiLastMatchSource;
+  String? _aiLastPlayerName;
+  String? _aiLastBowlerName;
 
   StreamingHubModel? streamingHub;
   FanSessionModel? fanSession;
@@ -96,6 +152,19 @@ class AppState extends ChangeNotifier {
 
   List<NotificationItemModel> notifications = [];
   String? notificationsError;
+  bool notificationsLoading = false;
+  bool notificationsUnauthorized = false;
+  bool notificationsHasMore = false;
+  int _notificationsPage = 0;
+  int _notificationsSeq = 0;
+  List<SavedMatchModel> savedMatches = [];
+  List<SavedPlayerModel> savedPlayers = [];
+  bool savedEntitiesLoading = false;
+  String? savedEntitiesError;
+  String? engagementActionError;
+  int _savedSeq = 0;
+  String? preferencesError;
+  int _preferencesSeq = 0;
   String? streamingError;
   UserPreferenceModel preferences = const UserPreferenceModel(
     clientId: '',
@@ -118,6 +187,7 @@ class AppState extends ChangeNotifier {
       loadReels(),
       loadStreamingHub(),
       loadPreferences(),
+      loadSavedEntities(),
       loadNotifications(),
       loadAiConversations(),
     ]);
@@ -369,46 +439,96 @@ class AppState extends ChangeNotifier {
 
   Future<void> loadAiConversations() async {
     try {
+      aiHistoryError = null;
       aiConversations = await api.fetchAiConversations();
       notifyListeners();
-    } catch (_) {}
+    } catch (ex) {
+      aiHistoryError = _formatAiError(ex, forHistory: true);
+      notifyListeners();
+    }
   }
 
   Future<void> openAiConversation(String conversationId) async {
+    final seq = ++_aiRequestSeq;
     activeConversationId = conversationId;
+    aiError = null;
+    aiErrorStatusCode = null;
     aiBusy = true;
     notifyListeners();
     try {
-      activeChatMessages = await api.fetchAiMessages(conversationId);
-    } catch (_) {}
+      final msgs = await api.fetchAiMessages(conversationId);
+      if (seq != _aiRequestSeq) return;
+      activeChatMessages = msgs;
+    } catch (ex) {
+      if (seq != _aiRequestSeq) return;
+      aiError = _formatAiError(ex);
+      aiErrorStatusCode = ex is ApiException ? ex.statusCode : null;
+    }
     aiBusy = false;
     notifyListeners();
   }
 
   void startNewAiConversation() {
+    ++_aiRequestSeq;
     activeConversationId = null;
     activeChatMessages = [];
+    aiError = null;
+    aiErrorStatusCode = null;
+    aiHonestyNote = null;
+    aiBusy = false;
     notifyListeners();
   }
 
-  Future<AiChatResponseModel> sendAiMessage({
+  void clearAiError() {
+    if (aiError == null && aiErrorStatusCode == null) return;
+    aiError = null;
+    aiErrorStatusCode = null;
+    notifyListeners();
+  }
+
+  Future<AiChatResponseModel?> retryLastAiMessage() async {
+    final prompt = _aiLastPrompt;
+    if (prompt == null || prompt.trim().isEmpty) return null;
+    return sendAiMessage(
+      prompt: prompt,
+      matchId: _aiLastMatchId,
+      matchSource: _aiLastMatchSource,
+      playerName: _aiLastPlayerName,
+      bowlerName: _aiLastBowlerName,
+      appendUserBubble: false,
+    );
+  }
+
+  Future<AiChatResponseModel?> sendAiMessage({
     required String prompt,
     String? matchId,
     String? matchSource,
     String? playerName,
     String? bowlerName,
+    bool appendUserBubble = true,
   }) async {
+    final seq = ++_aiRequestSeq;
+    _aiLastPrompt = prompt;
+    _aiLastMatchId = matchId;
+    _aiLastMatchSource = matchSource;
+    _aiLastPlayerName = playerName;
+    _aiLastBowlerName = bowlerName;
+
     aiBusy = true;
-    activeChatMessages = [
-      ...activeChatMessages,
-      AiMessageModel(
-        id: 'u-${DateTime.now().millisecondsSinceEpoch}',
-        role: 'USER',
-        content: prompt,
-        evidenceBullets: const [],
-        responseMode: 'USER',
-      ),
-    ];
+    aiError = null;
+    aiErrorStatusCode = null;
+    if (appendUserBubble) {
+      activeChatMessages = [
+        ...activeChatMessages,
+        AiMessageModel(
+          id: 'u-${DateTime.now().millisecondsSinceEpoch}',
+          role: 'USER',
+          content: prompt,
+          evidenceBullets: const [],
+          responseMode: 'USER',
+        ),
+      ];
+    }
     notifyListeners();
 
     try {
@@ -422,6 +542,7 @@ class AppState extends ChangeNotifier {
         playerName: playerName,
         bowlerName: bowlerName,
       );
+      if (seq != _aiRequestSeq) return resp;
       activeConversationId = resp.conversationId;
       aiHonestyNote = resp.honestyNote;
       activeChatMessages = [
@@ -433,69 +554,48 @@ class AppState extends ChangeNotifier {
           content: resp.answer,
           keyFactor: resp.keyFactor,
           evidenceBullets: resp.evidenceBullets,
+          citations: resp.citations,
           responseMode: resp.responseMode,
+          isHistoricalMessage: false,
         ),
       ];
       await loadAiConversations();
+      if (seq != _aiRequestSeq) return resp;
       aiBusy = false;
       notifyListeners();
       return resp;
-    } catch (_) {
-      final fallback = _buildOfflineAiResponse(prompt, playerName);
-      aiHonestyNote = fallback.honestyNote;
-      activeChatMessages = [
-        ...activeChatMessages,
-        AiMessageModel(
-          id: 'a-${DateTime.now().millisecondsSinceEpoch}',
-          role: 'ASSISTANT',
-          headline: fallback.headline,
-          content: fallback.answer,
-          keyFactor: fallback.keyFactor,
-          evidenceBullets: fallback.evidenceBullets,
-          responseMode: fallback.responseMode,
-        ),
-      ];
+    } catch (ex) {
+      if (seq != _aiRequestSeq) return null;
+      aiError = _formatAiError(ex);
+      aiErrorStatusCode = ex is ApiException ? ex.statusCode : null;
       aiBusy = false;
       notifyListeners();
-      return fallback;
+      return null;
     }
   }
 
-  AiChatResponseModel _buildOfflineAiResponse(String prompt, String? playerName) {
-    final lower = prompt.toLowerCase();
-    if (lower.contains('why') || lower.contains('ball')) {
-      return const AiChatResponseModel(
-        conversationId: 'offline-demo',
-        title: 'Chase momentum breakdown',
-        headline: 'Keep the required rate under control',
-        answer:
-            'India need 97 runs from 104 balls (RRR 5.60 vs CRR 6.49) with 7 wickets in hand. A boundary eases pressure below 5.4 RPO while protecting against Australia holding Starc and Hazlewood for the death.',
-        keyFactor: 'Key factor · Kohli 54* (47) and Rahul 31* (28) add 68 for the 4th wicket.',
-        evidenceBullets: [
-          'Score: 212/3 in 32.4 overs',
-          'Target: 309 (Need 97 off 104 balls)',
-          'Win probability estimate: India 68% · Australia 32%',
-        ],
-        responseMode: 'OFFLINE_SAMPLE',
-        honestyNote: 'Offline sample preview; connect to Spring Boot backend for live engine analysis.',
-      );
+  String _formatAiError(Object ex, {bool forHistory = false}) {
+    if (ex is ApiException) {
+      if (ex.statusCode == 401) {
+        return 'Sign in required to access CrickBro AI.';
+      }
+      if (ex.statusCode == 403) {
+        return 'Access denied for this conversation or private match.';
+      }
+      if (ex.statusCode == 429) {
+        return 'Rate limit reached (HTTP 429). Please wait a moment and retry.';
+      }
+      if (ex.statusCode != null && ex.statusCode! >= 500) {
+        return 'CrickBro AI service is temporarily unavailable (HTTP ${ex.statusCode}).';
+      }
+      if (ex.isNetworkError) {
+        return 'Network error while contacting CrickBro AI. Check your connection and retry.';
+      }
+      return ex.message;
     }
-    return AiChatResponseModel(
-      conversationId: 'offline-demo',
-      title: 'Cricket tactical brief',
-      headline: playerName != null && playerName.isNotEmpty
-          ? '$playerName tactical overview'
-          : 'CrickBro match overview',
-      answer:
-          'When connected to the CrickBro Spring Boot backend, this companion queries live match states, WinProbabilityService, BowlingAllocationPredictor, and Cricsheet H2H archives.',
-      keyFactor: 'Sample context · India vs Australia 2nd ODI.',
-      evidenceBullets: const [
-        'RRR 5.60 vs CRR 6.49',
-        '7 wickets remaining',
-      ],
-      responseMode: 'OFFLINE_SAMPLE',
-      honestyNote: 'Offline sample preview; not generated by an external LLM.',
-    );
+    return forHistory
+        ? 'Unable to load saved conversations. Retry shortly.'
+        : 'Unable to reach CrickBro AI. Please retry.';
   }
 
   Future<void> loadStreamingHub() async {
@@ -709,34 +809,229 @@ class AppState extends ChangeNotifier {
   }
 
   Future<void> loadPreferences() async {
+    final epoch = _sessionEpoch;
+    final seq = ++_preferencesSeq;
+    preferencesError = null;
     try {
-      preferences = await api.fetchPreferences(clientId);
+      final loaded = await api.fetchPreferences(clientId);
+      if (epoch != _sessionEpoch || seq != _preferencesSeq) return;
+      preferences = loaded;
       notifyListeners();
-    } catch (_) {}
+    } catch (e) {
+      if (epoch != _sessionEpoch || seq != _preferencesSeq) return;
+      preferencesError = _formatEngagementError(e);
+      notifyListeners();
+    }
   }
 
-  Future<void> updatePreferences(UserPreferenceModel updated) async {
+  Future<bool> updatePreferences(UserPreferenceModel updated) async {
+    final epoch = _sessionEpoch;
+    final seq = ++_preferencesSeq;
+    final previous = preferences;
+    preferencesError = null;
     preferences = updated;
     notifyListeners();
     try {
-      preferences = await api.savePreferences(updated);
+      final saved = await api.savePreferences(updated);
+      if (epoch != _sessionEpoch || seq != _preferencesSeq) return false;
+      preferences = saved;
       notifyListeners();
-    } catch (_) {}
+      return true;
+    } catch (e) {
+      if (epoch != _sessionEpoch || seq != _preferencesSeq) return false;
+      preferences = previous;
+      preferencesError = _formatEngagementError(e);
+      notifyListeners();
+      return false;
+    }
   }
 
-  Future<void> loadNotifications() async {
-    notificationsError = null;
+  bool isMatchSaved(String matchId, String matchSource) {
+    final normalizedSource = matchSource.trim().toUpperCase();
+    return savedMatches.any(
+      (m) => m.matchId == matchId && m.matchSource.toUpperCase() == normalizedSource,
+    );
+  }
+
+  bool isPlayerFollowed(String playerName) {
+    final normalized = playerName.trim().toLowerCase();
+    if (normalized.isEmpty) return false;
+    return savedPlayers.any((p) => p.playerName.trim().toLowerCase() == normalized);
+  }
+
+  Future<void> loadSavedEntities() async {
+    final epoch = _sessionEpoch;
+    final seq = ++_savedSeq;
+    savedEntitiesLoading = true;
+    savedEntitiesError = null;
+    notifyListeners();
     try {
-      notifications = await api.fetchNotifications();
+      final results = await Future.wait([
+        engagementRepo.fetchSavedMatches(),
+        engagementRepo.fetchSavedPlayers(),
+      ]);
+      if (epoch != _sessionEpoch || seq != _savedSeq) return;
+      savedMatches = results[0] as List<SavedMatchModel>;
+      savedPlayers = results[1] as List<SavedPlayerModel>;
     } catch (e) {
-      notificationsError = 'Unable to load notifications: $e';
+      if (epoch != _sessionEpoch || seq != _savedSeq) return;
+      if (e is ApiException && e.statusCode == 401) {
+        savedMatches = [];
+        savedPlayers = [];
+        savedEntitiesError = 'Sign in to sync saved matches and followed players.';
+      } else {
+        savedEntitiesError = _formatEngagementError(e);
+      }
+    }
+    savedEntitiesLoading = false;
+    notifyListeners();
+  }
+
+  Future<bool> toggleSaveMatch({
+    required String matchId,
+    required String matchSource,
+    String? title,
+  }) async {
+    engagementActionError = null;
+    final normalizedSource = matchSource.trim().toUpperCase();
+    final currentlySaved = isMatchSaved(matchId, normalizedSource);
+    try {
+      if (currentlySaved) {
+        await engagementRepo.removeSavedMatch(
+          matchId: matchId,
+          matchSource: normalizedSource,
+        );
+        savedMatches = savedMatches
+            .where((m) =>
+                !(m.matchId == matchId &&
+                    m.matchSource.toUpperCase() == normalizedSource))
+            .toList();
+      } else {
+        final saved = await engagementRepo.saveMatch(
+          matchId: matchId,
+          matchSource: normalizedSource,
+          title: title,
+        );
+        savedMatches = [
+          saved,
+          ...savedMatches.where((m) =>
+              !(m.matchId == saved.matchId &&
+                  m.matchSource.toUpperCase() == saved.matchSource.toUpperCase())),
+        ];
+      }
+      notifyListeners();
+      return true;
+    } catch (e) {
+      engagementActionError = _formatEngagementError(e);
+      notifyListeners();
+      return false;
+    }
+  }
+
+  Future<bool> toggleFollowPlayer(String playerName) async {
+    engagementActionError = null;
+    final cleanName = playerName.trim();
+    if (cleanName.isEmpty) return false;
+    final currentlyFollowed = isPlayerFollowed(cleanName);
+    try {
+      if (currentlyFollowed) {
+        await engagementRepo.removeSavedPlayer(cleanName);
+        savedPlayers = savedPlayers
+            .where((p) => p.playerName.trim().toLowerCase() != cleanName.toLowerCase())
+            .toList();
+      } else {
+        final saved = await engagementRepo.savePlayer(cleanName);
+        savedPlayers = [
+          saved,
+          ...savedPlayers.where(
+              (p) => p.playerName.trim().toLowerCase() != cleanName.toLowerCase()),
+        ];
+      }
+      notifyListeners();
+      return true;
+    } catch (e) {
+      engagementActionError = _formatEngagementError(e);
+      notifyListeners();
+      return false;
+    }
+  }
+
+  Future<void> loadNotifications({bool loadMore = false}) async {
+    final epoch = _sessionEpoch;
+    final seq = ++_notificationsSeq;
+    final nextPage = loadMore ? _notificationsPage + 1 : 0;
+    notificationsLoading = true;
+    if (!loadMore) {
+      notificationsError = null;
+      notificationsUnauthorized = false;
     }
     notifyListeners();
+    try {
+      final res = await engagementRepo.fetchNotifications(page: nextPage, size: 20);
+      if (epoch != _sessionEpoch || seq != _notificationsSeq) return;
+      _notificationsPage = nextPage;
+      if (loadMore) {
+        final existingIds = notifications.map((n) => n.id).toSet();
+        final fresh = res.items.where((n) => !existingIds.contains(n.id));
+        notifications = [...notifications, ...fresh];
+      } else {
+        final seen = <String>{};
+        notifications = res.items.where((n) => seen.add(n.id)).toList();
+      }
+      notificationsHasMore = res.hasMore;
+      notificationsUnauthorized = false;
+      notificationsError = null;
+    } catch (e) {
+      if (epoch != _sessionEpoch || seq != _notificationsSeq) return;
+      if (e is ApiException && e.statusCode == 401) {
+        notificationsUnauthorized = true;
+        notificationsError = 'Sign in required to view your notifications.';
+        if (!loadMore) {
+          notifications = [];
+          notificationsHasMore = false;
+        }
+      } else {
+        notificationsError = _formatEngagementError(e);
+      }
+    }
+    notificationsLoading = false;
+    notifyListeners();
   }
 
-  void markAllNotificationsRead() {
-    notifications = notifications.map((n) => n.copyWith(read: true)).toList();
-    notifyListeners();
+  Future<bool> markAllNotificationsRead() async {
+    engagementActionError = null;
+    try {
+      await engagementRepo.markAllNotificationsRead();
+      notifications = notifications.map((n) => n.copyWith(read: true)).toList();
+      notifyListeners();
+      return true;
+    } catch (e) {
+      engagementActionError = _formatEngagementError(e);
+      notifyListeners();
+      return false;
+    }
+  }
+
+  String _formatEngagementError(Object e) {
+    if (e is ApiException) {
+      if (e.statusCode == 401) {
+        return 'Sign in required to save or manage this item.';
+      }
+      if (e.statusCode == 403) {
+        return 'You do not have permission to access this item.';
+      }
+      if (e.statusCode == 429) {
+        return 'Rate limit reached. Please wait a moment and retry.';
+      }
+      if (e.statusCode != null && e.statusCode! >= 500) {
+        return 'Server error (HTTP ${e.statusCode}). Please retry.';
+      }
+      if (e.isNetworkError) {
+        return 'Network error. Check your connection and retry.';
+      }
+      return e.message;
+    }
+    return 'Unable to complete request. Please retry.';
   }
 }
 

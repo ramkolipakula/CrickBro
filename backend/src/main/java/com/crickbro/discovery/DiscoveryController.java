@@ -3,7 +3,6 @@ package com.crickbro.discovery;
 import com.crickbro.api.PaginationHeaders;
 import com.crickbro.discovery.DiscoveryComparisonService.PlayerComparisonDto;
 import com.crickbro.discovery.DiscoveryComparisonService.TeamComparisonDto;
-import com.crickbro.discovery.DiscoveryService.NotificationItemDto;
 import com.crickbro.discovery.DiscoveryService.PlayerProfileDto;
 import com.crickbro.discovery.DiscoveryService.SearchResponseDto;
 import com.crickbro.discovery.DiscoveryService.TeamProfileDto;
@@ -11,6 +10,9 @@ import com.crickbro.discovery.DiscoveryService.UserPreferenceDto;
 import com.crickbro.discovery.MatchPreviewService.MatchPreviewDto;
 import com.crickbro.discovery.SeriesIntelligenceService.SeriesStandingsDto;
 import com.crickbro.discovery.SeriesIntelligenceService.SeriesSummaryDto;
+import com.crickbro.engagement.UserEngagementService;
+import com.crickbro.engagement.UserEngagementService.MarkReadResultDto;
+import com.crickbro.engagement.UserEngagementService.UserNotificationDto;
 import com.crickbro.historical.HistoricalRateLimiter;
 import com.crickbro.security.CurrentUserContext;
 import io.swagger.v3.oas.annotations.Operation;
@@ -21,9 +23,11 @@ import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.ResponseEntity;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -45,6 +49,7 @@ public class DiscoveryController {
     private final SeriesIntelligenceService seriesIntelligenceService;
     private final MatchPreviewService previewService;
     private final HistoricalRateLimiter historicalRateLimiter;
+    private final UserEngagementService engagementService;
 
     public DiscoveryController(
             DiscoveryService service,
@@ -53,11 +58,24 @@ public class DiscoveryController {
             MatchPreviewService previewService,
             HistoricalRateLimiter historicalRateLimiter
     ) {
+        this(service, comparisonService, seriesIntelligenceService, previewService, historicalRateLimiter, null);
+    }
+
+    @Autowired
+    public DiscoveryController(
+            DiscoveryService service,
+            DiscoveryComparisonService comparisonService,
+            SeriesIntelligenceService seriesIntelligenceService,
+            MatchPreviewService previewService,
+            HistoricalRateLimiter historicalRateLimiter,
+            UserEngagementService engagementService
+    ) {
         this.service = service;
         this.comparisonService = comparisonService;
         this.seriesIntelligenceService = seriesIntelligenceService;
         this.previewService = previewService;
         this.historicalRateLimiter = historicalRateLimiter;
+        this.engagementService = engagementService;
     }
 
     @GetMapping("/discovery/search")
@@ -178,8 +196,16 @@ public class DiscoveryController {
     }
 
     @GetMapping("/discovery/notifications")
-    public List<NotificationItemDto> getNotifications() {
-        return service.getNotifications();
+    public ResponseEntity<List<UserNotificationDto>> getNotifications(
+            @RequestParam(defaultValue = "0") @Min(0) int page,
+            @RequestParam(defaultValue = "20") @Min(1) @Max(100) int size
+    ) {
+        return PaginationHeaders.ok(engagementService.listNotifications(page, size));
+    }
+
+    @PatchMapping("/discovery/notifications/read-all")
+    public MarkReadResultDto markAllNotificationsRead() {
+        return engagementService.markAllNotificationsRead();
     }
 
     @GetMapping("/preferences")

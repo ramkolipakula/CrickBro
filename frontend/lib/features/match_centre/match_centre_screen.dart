@@ -51,6 +51,7 @@ class _MatchCentreScreenState extends State<MatchCentreScreen> {
   bool _loadInFlight = false;
   bool _loading = true;
   bool _updatingBall = false;
+  bool _saveBusy = false;
   int _tabIndex = 0;
 
   @override
@@ -354,6 +355,44 @@ class _MatchCentreScreenState extends State<MatchCentreScreen> {
             tooltip: 'Refresh match',
             onPressed: () => _load(refresh: true),
             icon: const Icon(LucideIcons.refreshCw, size: 18),
+          ),
+          Builder(
+            builder: (context) {
+              final appState = context.watch<AppState>();
+              final rawSource = (centre?.summary.dataSource ?? '').toUpperCase();
+              final matchSource = widget.isLocal
+                  ? (rawSource.contains('CRICSHEET') || rawSource.contains('HISTORICAL')
+                      ? 'HISTORICAL'
+                      : 'LOCAL')
+                  : 'LIVE';
+              final saved = appState.isMatchSaved(widget.matchId, matchSource);
+              return IconButton(
+                key: const Key('match_save_btn'),
+                tooltip: saved ? 'Remove saved match' : 'Save match',
+                onPressed: _saveBusy
+                    ? null
+                    : () async {
+                        setState(() => _saveBusy = true);
+                        final ok = await appState.toggleSaveMatch(
+                          matchId: widget.matchId,
+                          matchSource: matchSource,
+                          title: title,
+                        );
+                        if (!context.mounted) return;
+                        setState(() => _saveBusy = false);
+                        if (!ok && appState.engagementActionError != null) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(content: Text(appState.engagementActionError!)),
+                          );
+                        }
+                      },
+                icon: Icon(
+                  saved ? LucideIcons.bookmarkCheck : LucideIcons.bookmark,
+                  size: 18,
+                  color: saved ? CrickColors.crimson : null,
+                ),
+              );
+            },
           ),
         ],
       ),

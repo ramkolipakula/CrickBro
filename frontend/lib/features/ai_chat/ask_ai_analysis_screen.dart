@@ -70,6 +70,11 @@ class _AskAiAnalysisScreenState extends State<AskAiAnalysisScreen> {
     );
     if (!mounted) return;
     setState(() => _submitting = false);
+    if (resp == null) {
+      final err = state.aiError ?? 'Unable to reach CrickBro AI.';
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(err)));
+      return;
+    }
     await Navigator.of(context).push(
       MaterialPageRoute<void>(
         builder: (_) => AiAnswerScreen(

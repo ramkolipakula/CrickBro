@@ -307,6 +307,14 @@ class _HomeScreenState extends State<HomeScreen> {
                   },
                 ),
               const SizedBox(height: CrickSpacing.md),
+              const SectionHeader(title: 'Personalized for you'),
+              const SizedBox(height: CrickSpacing.md),
+              _PersonalizedSection(
+                state: state,
+                onOpenSettings: widget.onOpenSettings,
+                onOpenMatchCentre: widget.onOpenMatchCentre,
+              ),
+              const SizedBox(height: CrickSpacing.xl),
               const SectionHeader(title: 'Your cricket briefing'),
               const SizedBox(height: CrickSpacing.md),
               _BriefingCard(
@@ -831,6 +839,149 @@ class _BriefingCard extends StatelessWidget {
           Text(headline, style: Theme.of(context).textTheme.titleMedium),
           const SizedBox(height: CrickSpacing.sm),
           Text(copy, style: Theme.of(context).textTheme.bodyMedium),
+        ],
+      ),
+    );
+  }
+}
+
+class _PersonalizedSection extends StatelessWidget {
+  final AppState state;
+  final VoidCallback onOpenSettings;
+  final ValueChanged<MatchSummaryModel> onOpenMatchCentre;
+
+  const _PersonalizedSection({
+    required this.state,
+    required this.onOpenSettings,
+    required this.onOpenMatchCentre,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final prefs = state.preferences;
+    final hasAny = prefs.favoriteTeams.isNotEmpty ||
+        prefs.favoritePlayers.isNotEmpty ||
+        state.savedMatches.isNotEmpty ||
+        state.savedPlayers.isNotEmpty;
+
+    if (state.savedEntitiesLoading && !hasAny) {
+      return const CrickCard(
+        padding: EdgeInsets.all(CrickSpacing.lg),
+        child: Row(
+          children: [
+            SizedBox(
+              width: 16,
+              height: 16,
+              child: CircularProgressIndicator(
+                strokeWidth: 2,
+                color: CrickColors.crimson,
+              ),
+            ),
+            SizedBox(width: 12),
+            Text('Loading your personalized feed...'),
+          ],
+        ),
+      );
+    }
+
+    if (!hasAny) {
+      return CrickCard(
+        key: const Key('personalized_empty_card'),
+        padding: const EdgeInsets.all(CrickSpacing.lg),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'Set your favorites in Settings',
+              style: Theme.of(context).textTheme.titleMedium,
+            ),
+            const SizedBox(height: CrickSpacing.xs),
+            Text(
+              state.savedEntitiesError ??
+                  'Pick favorite teams or players in Settings, or follow players and save matches to see them here.',
+              style: Theme.of(context).textTheme.bodyMedium,
+            ),
+            const SizedBox(height: CrickSpacing.md),
+            OutlinedButton(
+              onPressed: onOpenSettings,
+              child: const Text('Open Settings'),
+            ),
+          ],
+        ),
+      );
+    }
+
+    return CrickCard(
+      key: const Key('personalized_content_card'),
+      padding: const EdgeInsets.all(CrickSpacing.lg),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (state.savedEntitiesError != null) ...[
+            Text(
+              state.savedEntitiesError!,
+              style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                    color: CrickColors.inkMuted,
+                  ),
+            ),
+            const SizedBox(height: CrickSpacing.sm),
+          ],
+          if (prefs.favoriteTeams.isNotEmpty) ...[
+            Text('Favorite teams', style: Theme.of(context).textTheme.titleSmall),
+            const SizedBox(height: 6),
+            Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              children: prefs.favoriteTeams
+                  .map((t) => StatusPill(label: t, crimsonSoft: true))
+                  .toList(),
+            ),
+            const SizedBox(height: CrickSpacing.md),
+          ],
+          if (prefs.favoritePlayers.isNotEmpty || state.savedPlayers.isNotEmpty) ...[
+            Text('Followed & favorite players', style: Theme.of(context).textTheme.titleSmall),
+            const SizedBox(height: 6),
+            Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              children: {
+                ...prefs.favoritePlayers,
+                ...state.savedPlayers.map((p) => p.playerName),
+              }.map((p) => StatusPill(label: p)).toList(),
+            ),
+            const SizedBox(height: CrickSpacing.md),
+          ],
+          if (state.savedMatches.isNotEmpty) ...[
+            Text('Saved matches', style: Theme.of(context).textTheme.titleSmall),
+            const SizedBox(height: 6),
+            ...state.savedMatches.take(5).map((sm) {
+              final existing = state.allMatches.where((m) => m.matchId == sm.matchId);
+              final targetSummary = existing.isNotEmpty
+                  ? existing.first
+                  : MatchSummaryModel(
+                      matchId: sm.matchId,
+                      name: sm.title ?? sm.matchId,
+                      format: 'T20',
+                      seriesName: 'Saved Match',
+                      category: 'LIVE',
+                      statusText: sm.matchSource,
+                      scores: const [],
+                      matchStarted: true,
+                      matchEnded: false,
+                      dataSource: sm.matchSource,
+                      isLocal: sm.matchSource.toUpperCase() == 'LOCAL' ||
+                          sm.matchSource.toUpperCase() == 'HISTORICAL',
+                      teams: const [],
+                    );
+              return ListTile(
+                contentPadding: EdgeInsets.zero,
+                dense: true,
+                title: Text(sm.title ?? sm.matchId),
+                trailing: StatusPill(label: sm.matchSource),
+                onTap: () => onOpenMatchCentre(targetSummary),
+              );
+            }),
+          ],
         ],
       ),
     );

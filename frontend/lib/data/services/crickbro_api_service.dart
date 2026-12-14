@@ -29,6 +29,8 @@ class CrickbroApiService {
 
   const CrickbroApiService(this._client);
 
+  ApiClient get client => _client;
+
   Future<LiveDashboardModel> fetchLiveDashboard({bool refresh = false}) async {
     final json = await _client.getJson(
       '/api/live-matches/dashboard',

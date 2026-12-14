@@ -164,6 +164,32 @@ class CreatorProfileModel {
   }
 }
 
+class AiCitationModel {
+  final String dataSource;
+  final String entityType;
+  final String entityName;
+  final int? sampleSize;
+  final String? coverageNote;
+
+  const AiCitationModel({
+    required this.dataSource,
+    required this.entityType,
+    required this.entityName,
+    this.sampleSize,
+    this.coverageNote,
+  });
+
+  factory AiCitationModel.fromJson(Map<String, dynamic> json) {
+    return AiCitationModel(
+      dataSource: (json['dataSource'] ?? '').toString(),
+      entityType: (json['entityType'] ?? '').toString(),
+      entityName: (json['entityName'] ?? '').toString(),
+      sampleSize: (json['sampleSize'] as num?)?.toInt(),
+      coverageNote: json['coverageNote'] as String?,
+    );
+  }
+}
+
 class AiMessageModel {
   final String id;
   final String role;
@@ -171,7 +197,9 @@ class AiMessageModel {
   final String content;
   final String? keyFactor;
   final List<String> evidenceBullets;
+  final List<AiCitationModel> citations;
   final String responseMode;
+  final bool isHistoricalMessage;
   final DateTime? createdAt;
 
   const AiMessageModel({
@@ -181,7 +209,9 @@ class AiMessageModel {
     required this.content,
     this.keyFactor,
     required this.evidenceBullets,
+    this.citations = const [],
     required this.responseMode,
+    this.isHistoricalMessage = false,
     this.createdAt,
   });
 
@@ -195,7 +225,12 @@ class AiMessageModel {
       evidenceBullets: (json['evidenceBullets'] as List<dynamic>? ?? const [])
           .map((e) => e.toString())
           .toList(),
+      citations: (json['citations'] as List<dynamic>? ?? const [])
+          .whereType<Map<String, dynamic>>()
+          .map(AiCitationModel.fromJson)
+          .toList(),
       responseMode: (json['responseMode'] ?? 'GROUNDED_ENGINE').toString(),
+      isHistoricalMessage: true,
       createdAt: json['createdAt'] != null
           ? DateTime.tryParse(json['createdAt'].toString())
           : null,
@@ -241,6 +276,7 @@ class AiChatResponseModel {
   final String answer;
   final String keyFactor;
   final List<String> evidenceBullets;
+  final List<AiCitationModel> citations;
   final String responseMode;
   final String honestyNote;
 
@@ -251,6 +287,7 @@ class AiChatResponseModel {
     required this.answer,
     required this.keyFactor,
     required this.evidenceBullets,
+    this.citations = const [],
     required this.responseMode,
     required this.honestyNote,
   });
@@ -264,6 +301,10 @@ class AiChatResponseModel {
       keyFactor: (json['keyFactor'] ?? '').toString(),
       evidenceBullets: (json['evidenceBullets'] as List<dynamic>? ?? const [])
           .map((e) => e.toString())
+          .toList(),
+      citations: (json['citations'] as List<dynamic>? ?? const [])
+          .whereType<Map<String, dynamic>>()
+          .map(AiCitationModel.fromJson)
           .toList(),
       responseMode: (json['responseMode'] ?? 'GROUNDED_ENGINE').toString(),
       honestyNote: (json['honestyNote'] ?? '').toString(),
@@ -572,13 +613,72 @@ class NotificationItemModel {
       );
 
   factory NotificationItemModel.fromJson(Map<String, dynamic> json) {
+    final createdAtRaw = json['createdAt']?.toString();
+    final createdAt = createdAtRaw != null ? DateTime.tryParse(createdAtRaw) : null;
+    final rawTime = (json['timeLabel'] ?? '').toString();
+    final timeLabel = rawTime.isNotEmpty
+        ? rawTime
+        : (createdAt != null
+            ? '${createdAt.month}/${createdAt.day} ${createdAt.hour.toString().padLeft(2, '0')}:${createdAt.minute.toString().padLeft(2, '0')}'
+            : '');
     return NotificationItemModel(
       id: (json['id'] ?? '').toString(),
       title: (json['title'] ?? '').toString(),
-      subtitle: (json['subtitle'] ?? '').toString(),
-      timeLabel: (json['timeLabel'] ?? '').toString(),
-      type: (json['type'] ?? 'INFO').toString(),
+      subtitle: (json['body'] ?? json['subtitle'] ?? '').toString(),
+      timeLabel: timeLabel,
+      type: (json['category'] ?? json['type'] ?? 'INFO').toString(),
       matchId: json['matchId'] as String?,
+      read: json['read'] as bool? ?? false,
+    );
+  }
+}
+
+class SavedMatchModel {
+  final String id;
+  final String matchId;
+  final String matchSource;
+  final String? title;
+  final DateTime? createdAt;
+
+  const SavedMatchModel({
+    required this.id,
+    required this.matchId,
+    required this.matchSource,
+    this.title,
+    this.createdAt,
+  });
+
+  factory SavedMatchModel.fromJson(Map<String, dynamic> json) {
+    return SavedMatchModel(
+      id: (json['id'] ?? '').toString(),
+      matchId: (json['matchId'] ?? '').toString(),
+      matchSource: (json['matchSource'] ?? 'LIVE').toString().toUpperCase(),
+      title: json['title'] as String?,
+      createdAt: json['createdAt'] != null
+          ? DateTime.tryParse(json['createdAt'].toString())
+          : null,
+    );
+  }
+}
+
+class SavedPlayerModel {
+  final String id;
+  final String playerName;
+  final DateTime? createdAt;
+
+  const SavedPlayerModel({
+    required this.id,
+    required this.playerName,
+    this.createdAt,
+  });
+
+  factory SavedPlayerModel.fromJson(Map<String, dynamic> json) {
+    return SavedPlayerModel(
+      id: (json['id'] ?? '').toString(),
+      playerName: (json['playerName'] ?? '').toString(),
+      createdAt: json['createdAt'] != null
+          ? DateTime.tryParse(json['createdAt'].toString())
+          : null,
     );
   }
 }

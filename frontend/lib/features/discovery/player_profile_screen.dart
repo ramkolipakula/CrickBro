@@ -37,7 +37,7 @@ class _PlayerProfileScreenState extends State<PlayerProfileScreen> {
   PlayerProfileData? _profile;
   bool _loading = true;
   String? _error;
-  bool _following = false;
+  bool _followBusy = false;
   int _tabIndex = 0;
   int _loadSeq = 0;
 
@@ -339,9 +339,32 @@ class _PlayerProfileScreenState extends State<PlayerProfileScreen> {
                       attribution: p.attribution,
                     ),
                     const SizedBox(height: CrickSpacing.lg),
-                    FilledButton(
-                      onPressed: () => setState(() => _following = !_following),
-                      child: Text(_following ? 'Following player' : 'Follow player'),
+                    Builder(
+                      builder: (context) {
+                        final state = context.watch<AppState>();
+                        final followName =
+                            (p.canonicalName != null && p.canonicalName!.isNotEmpty)
+                                ? p.canonicalName!
+                                : p.name;
+                        final isFollowed = state.isPlayerFollowed(followName);
+                        return FilledButton(
+                          key: const Key('follow_player_btn'),
+                          onPressed: _followBusy
+                              ? null
+                              : () async {
+                                  setState(() => _followBusy = true);
+                                  final ok = await state.toggleFollowPlayer(followName);
+                                  if (!context.mounted) return;
+                                  setState(() => _followBusy = false);
+                                  if (!ok && state.engagementActionError != null) {
+                                    ScaffoldMessenger.of(context).showSnackBar(
+                                      SnackBar(content: Text(state.engagementActionError!)),
+                                    );
+                                  }
+                                },
+                          child: Text(isFollowed ? 'Following player' : 'Follow player'),
+                        );
+                      },
                     ),
                   ],
                 ),

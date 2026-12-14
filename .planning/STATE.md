@@ -2,13 +2,13 @@
 gsd_state_version: '1.0'
 milestone: v3.0
 milestone_name: Stage 3 — Complete Cricket Analytics Product
-status: phase_13_complete
+status: phase_14_complete
 progress:
   total_phases: 6
-  completed_phases: 4
-  total_plans: 13
-  completed_plans: 13
-  percent: 67
+  completed_phases: 5
+  total_plans: 17
+  completed_plans: 17
+  percent: 83
 ---
 # Project State
 
@@ -17,16 +17,16 @@ progress:
 See: .planning/PROJECT.md (updated 2026-12-12)
 
 **Core value:** Every cricket match score, analytical statistic, tactical insight, and prediction surfaced to users must be backed by verified domain rules, honest error states, strict user-level security boundaries, and reproducible empirical data.
-**Current focus:** Phase 13 (`13-01`..`13-04`) complete & verified (`133/133` backend, `76/76` Flutter, web build, `flutter analyze`, `git diff --check` exit `0`) — Stopped after `13-04` awaiting review before commit/Phase 14
+**Current focus:** Phase 15 planning complete (`15-01`..`15-04`) — Awaiting approval before implementing `15-01` (Phase 14 `14-01`..`14-04` verified `148/148` backend, `88/88` Flutter, `flutter build web`, uncommitted awaiting review)
 
 ## Current Position
 
-Phase: 13 of 15 (Advanced Cricket Analytics — Phases, Venues, Partnerships & Model Calibration)
-Plan: 4 of 4 complete (`13-01`..`13-04` implemented; Phase 14–15 untouched)
-Status: Phase 13 (`13-01`..`13-04`) complete & verified (`133/133` backend, `76/76` Flutter, web build); uncommitted awaiting review
-Last activity: 2026-12-14 — Executed Phase 13 Plan `13-04` (Flutter Model Calibration Dashboard & Cross-Stack Exit Gate) preserving `MatchEngine`, `V1`–`V9`, and `crickbro.ml.enabled=false`
+Phase: 15 of 15 (Production Readiness, Observability & Stage 3 Verification Gate)
+Plan: 0 of 4 executed (`15-01`..`15-04` planned; Wave 1: `15-01` + `15-02` → Wave 2: `15-03` → Wave 3: `15-04`)
+Status: Phase 15 planned (`15-01`..`15-04`); Phase 14 (`14-01`..`14-04` + M1/M2 remediation) complete & verified, uncommitted awaiting review
+Last activity: 2026-12-14 — Planned Phase 15 (`15-01`..`15-04`) with dependencies, verification commands, and Stage 3 Exit Gate criteria preserving `MatchEngine`, `V1`–`V10`, and `crickbro.ml.enabled=false`
 
-Progress: [███████░░░] 67%
+Progress: [████████░░] 83%
 
 ## Milestone History
 
@@ -37,7 +37,9 @@ Progress: [███████░░░] 67%
   - **Phase 10 (`a2f8ebe`):** Complete — Interactive Match Centre, Local Scoring & Truthful Preview.
   - **Phase 11 (`2fd5824`):** Complete — Hardened ingestion, historical match explorer, additive `V9` RLS & heartbeat remediation (`M-04` PASS, `L-05` PASS; Backend `109/109`, Python `10/10`, Flutter `50/50` + web build).
   - **Phase 12 (`Stage 3.2`):** Complete & Verified (`12-01`..`12-04` + final `M-1`/`L-1`/`L-2`/`L-3` remediation; uncommitted awaiting review — Backend `124/124`, Python ML `10/10`, Flutter `68/68` + web build; `V1`–`V9`, `MatchEngine`, and `crickbro.ml.enabled=false` untouched).
-  - **Phases 13–15:** Untouched.
+  - **Phase 13 (`b3b3d63`):** Complete — Advanced Cricket Analytics (`13-01`..`13-04` verified: `133/133` backend, `76/76` Flutter + web build).
+  - **Phase 14:** Complete & Verified (`14-01`..`14-04` + M1/M2 remediation; uncommitted awaiting review — `148/148` backend, `88/88` Flutter + web build; `V10` additive RLS; `MatchEngine`, `V1`–`V9`, `crickbro.ml.enabled=false` untouched).
+  - **Phase 15:** Planned (`15-01`..`15-04`; awaiting approval before `15-01` execution).
 
 ## Accumulated Context
 
@@ -64,5 +66,5 @@ Progress: [███████░░░] 67%
 ## Session Continuity
 
 Last session: 2026-12-14
-Stopped at: Stage 3 Phase 13 planning (`13-01`–`13-04` + `13-ARCHITECTURE-AND-RISKS.md`) complete — awaiting explicit approval before execution.
-Resume file: .planning/phases/13-advanced-cricket-analytics/13-01-PLAN.md
+Stopped at: Stage 3 Phase 15 planning (`15-01`–`15-04`) complete — awaiting explicit approval before executing `15-01`.
+Resume file: .planning/phases/15-production-readiness-and-stage3-gate/15-01-PLAN.md

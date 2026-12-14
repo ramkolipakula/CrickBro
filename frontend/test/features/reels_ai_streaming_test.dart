@@ -87,7 +87,7 @@ void main() {
     expect(find.text('The perfect cover drive, frame by frame'), findsOneWidget);
   });
 
-  testWidgets('AiChatScreen supports context selectors, prompt submit, voice mic, and TTS toggle',
+  testWidgets('AiChatScreen has no mocked voice controls and shows honest error + retry when offline',
       (tester) async {
     tester.view.physicalSize = const Size(430, 932);
     tester.view.devicePixelRatio = 1.0;
@@ -109,25 +109,17 @@ void main() {
 
     expect(find.text('CrickBro AI'), findsOneWidget);
     expect(find.text('Why does this ball matter?'), findsOneWidget);
+    expect(find.byTooltip('Voice input'), findsNothing);
+    expect(find.text('Use sample voice'), findsNothing);
 
-    // Toggle voice microphone interface
-    await tester.tap(find.byTooltip('Voice input'));
-    await tester.pumpAndSettle();
-    expect(find.textContaining('Listening'), findsOneWidget);
-    await tester.tap(find.byTooltip('Voice input'));
-    await tester.pumpAndSettle();
-
-    // Submit suggested prompt
+    // Submit suggested prompt when backend returns 503
     await tester.tap(find.text('Why does this ball matter?'));
     await tester.pumpAndSettle();
 
-    expect(find.text('Keep the required rate under control'), findsOneWidget);
-    expect(find.byTooltip('Read answer aloud'), findsWidgets);
-
-    // Toggle voice playback state on answer
-    await tester.tap(find.byTooltip('Read answer aloud').first);
-    await tester.pumpAndSettle();
-    expect(find.textContaining('Speaking'), findsOneWidget);
+    expect(find.byKey(const Key('ai_error_banner')), findsOneWidget);
+    expect(find.byKey(const Key('ai_retry_button')), findsOneWidget);
+    expect(find.text('Keep the required rate under control'), findsNothing);
+    expect(find.byTooltip('Read answer aloud'), findsNothing);
   });
 
   testWidgets('StreamingScreen supports Anonymous Fan Connect lifecycle and Watch Live tab',

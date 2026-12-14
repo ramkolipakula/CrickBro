@@ -14,16 +14,12 @@ class AiChatScreen extends StatefulWidget {
   State<AiChatScreen> createState() => _AiChatScreenState();
 }
 
-enum _VoicePhase { idle, listening, speaking }
-
 class _AiChatScreenState extends State<AiChatScreen> {
   final _inputController = TextEditingController();
   final _scrollController = ScrollController();
 
   String? _selectedMatchId;
   String? _selectedPlayer;
-  _VoicePhase _voicePhase = _VoicePhase.idle;
-  String? _speakingMessageId;
 
   static const _suggestedPrompts = [
     'Why does this ball matter?',
@@ -60,7 +56,6 @@ class _AiChatScreenState extends State<AiChatScreen> {
         source = matches.first.isLocal ? 'LOCAL' : 'LIVE';
       }
     }
-    setState(() => _voicePhase = _VoicePhase.idle);
     await state.sendAiMessage(
       prompt: text,
       matchId: _selectedMatchId,
@@ -74,29 +69,6 @@ class _AiChatScreenState extends State<AiChatScreen> {
         curve: Curves.easeOut,
       );
     }
-  }
-
-  void _toggleMic() {
-    setState(() {
-      if (_voicePhase == _VoicePhase.listening) {
-        _voicePhase = _VoicePhase.idle;
-      } else {
-        _voicePhase = _VoicePhase.listening;
-        _speakingMessageId = null;
-      }
-    });
-  }
-
-  void _toggleSpeakMessage(String id) {
-    setState(() {
-      if (_voicePhase == _VoicePhase.speaking && _speakingMessageId == id) {
-        _voicePhase = _VoicePhase.idle;
-        _speakingMessageId = null;
-      } else {
-        _voicePhase = _VoicePhase.speaking;
-        _speakingMessageId = id;
-      }
-    });
   }
 
   Future<void> _openHistorySheet() async {
@@ -127,7 +99,17 @@ class _AiChatScreenState extends State<AiChatScreen> {
                 ],
               ),
               const SizedBox(height: CrickSpacing.sm),
-              if (state.aiConversations.isEmpty)
+              if (state.aiHistoryError != null)
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: CrickSpacing.md),
+                  child: Text(
+                    state.aiHistoryError!,
+                    style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                          color: CrickColors.crimson,
+                        ),
+                  ),
+                )
+              else if (state.aiConversations.isEmpty)
                 Padding(
                   padding: const EdgeInsets.symmetric(vertical: CrickSpacing.lg),
                   child: Text(
@@ -331,52 +313,6 @@ class _AiChatScreenState extends State<AiChatScreen> {
               ],
             ),
           ),
-          if (_voicePhase != _VoicePhase.idle)
-            Container(
-              width: double.infinity,
-              padding: const EdgeInsets.symmetric(
-                horizontal: CrickSpacing.lg,
-                vertical: CrickSpacing.sm,
-              ),
-              color: CrickColors.crimsonTint,
-              child: Row(
-                children: [
-                  Icon(
-                    _voicePhase == _VoicePhase.listening
-                        ? LucideIcons.mic
-                        : LucideIcons.volume2,
-                    size: 16,
-                    color: CrickColors.crimson,
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      _voicePhase == _VoicePhase.listening
-                          ? 'Listening for voice query... tap Send or pick a prompt.'
-                          : 'Speaking voice summary... tap Stop anytime.',
-                      style: const TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w600,
-                        color: CrickColors.crimsonTintText,
-                      ),
-                    ),
-                  ),
-                  if (_voicePhase == _VoicePhase.listening)
-                    TextButton(
-                      onPressed: () => _send('Why does this ball matter?'),
-                      child: const Text('Use sample voice'),
-                    )
-                  else
-                    TextButton(
-                      onPressed: () => setState(() {
-                        _voicePhase = _VoicePhase.idle;
-                        _speakingMessageId = null;
-                      }),
-                      child: const Text('Stop'),
-                    ),
-                ],
-              ),
-            ),
           Expanded(
             child: messages.isEmpty
                 ? ListView(
@@ -466,13 +402,45 @@ class _AiChatScreenState extends State<AiChatScreen> {
                       return AiAssistantMessageBubble(
                         message: m,
                         isUser: m.role == 'USER',
-                        isSpeaking: _voicePhase == _VoicePhase.speaking &&
-                            _speakingMessageId == m.id,
-                        onToggleSpeak: () => _toggleSpeakMessage(m.id),
                       );
                     },
                   ),
           ),
+          if (state.aiError != null)
+            Container(
+              key: const Key('ai_error_banner'),
+              width: double.infinity,
+              padding: const EdgeInsets.symmetric(
+                horizontal: CrickSpacing.lg,
+                vertical: CrickSpacing.sm,
+              ),
+              color: CrickColors.crimsonTint,
+              child: Row(
+                children: [
+                  const Icon(
+                    LucideIcons.triangleAlert,
+                    size: 16,
+                    color: CrickColors.crimson,
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      state.aiError!,
+                      style: const TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                        color: CrickColors.crimsonTintText,
+                      ),
+                    ),
+                  ),
+                  TextButton(
+                    key: const Key('ai_retry_button'),
+                    onPressed: state.aiBusy ? null : state.retryLastAiMessage,
+                    child: const Text('Retry'),
+                  ),
+                ],
+              ),
+            ),
           if (state.aiHonestyNote != null && state.aiHonestyNote!.isNotEmpty)
             Container(
               width: double.infinity,
@@ -499,25 +467,6 @@ class _AiChatScreenState extends State<AiChatScreen> {
             ),
             child: Row(
               children: [
-                IconButton(
-                  tooltip: 'Voice input',
-                  onPressed: _toggleMic,
-                  style: IconButton.styleFrom(
-                    backgroundColor: _voicePhase == _VoicePhase.listening
-                        ? CrickColors.crimson
-                        : CrickColors.secondarySurface,
-                    foregroundColor: _voicePhase == _VoicePhase.listening
-                        ? CrickColors.white
-                        : CrickColors.inkPrimary,
-                  ),
-                  icon: Icon(
-                    _voicePhase == _VoicePhase.listening
-                        ? LucideIcons.micOff
-                        : LucideIcons.mic,
-                    size: 18,
-                  ),
-                ),
-                const SizedBox(width: 8),
                 Expanded(
                   child: TextField(
                     key: const Key('ai_chat_input'),

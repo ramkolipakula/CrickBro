@@ -132,6 +132,28 @@ class ApiClient {
         ));
   }
 
+  Future<dynamic> patchJson(
+    String path, {
+    Object? body,
+    Map<String, String>? query,
+  }) async {
+    return _send(() => _http.patch(
+          config.uri(path, query),
+          headers: _authHeaders({'Content-Type': 'application/json'}),
+          body: body != null ? jsonEncode(body) : null,
+        ));
+  }
+
+  Future<dynamic> deleteJson(
+    String path, {
+    Map<String, String>? query,
+  }) async {
+    return _send(() => _http.delete(
+          config.uri(path, query),
+          headers: _authHeaders(),
+        ));
+  }
+
   Future<dynamic> postMultipart(
     String path, {
     required List<http.MultipartFile> files,

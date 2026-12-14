@@ -181,9 +181,9 @@ Stage 3 evolves CrickBro from a verified deterministic scoring & ML-ready founda
 - [x] **Phase 10: Interactive Match Centre, Local Scoring & Truthful Preview (`Stage 3.0`)** — *P0*
 - [x] **Phase 11: Historical Cricket Explorer & In-App Cricsheet Ingestion (`Stage 3.1`)** — *P0/P1* *(Committed `2fd5824` & verified with `V9` RLS)*
 - [x] **Phase 12: Player & Team Intelligence, Matchups & Series Hub (`Stage 3.2`)** — *P0/P1* *(Plans `12-01`..`12-04` complete & verified; uncommitted pending review)*
-- [ ] **Phase 13: Advanced Cricket Analytics — Phases, Venues, Partnerships & Model Calibration (`Stage 3.3`)** — *P1*
-- [ ] **Phase 14: Grounded AI Cricket Assistant & Personalized User Experience (`Stage 3.4`)** — *P1*
-- [ ] **Phase 15: Production Readiness, Observability & Stage 3 Verification Gate (`Stage 3.5`)** — *P0/P1*
+- [x] **Phase 13: Advanced Cricket Analytics — Phases, Venues, Partnerships & Model Calibration (`Stage 3.3`)** — *P1* *(Committed `b3b3d63` & verified)*
+- [x] **Phase 14: Grounded AI Cricket Assistant & Personalized User Experience (`Stage 3.4`)** — *P1* *(Plans `14-01`..`14-04` complete & verified; uncommitted awaiting review)*
+- [ ] **Phase 15: Production Readiness, Observability & Stage 3 Verification Gate (`Stage 3.5`)** — *P0/P1* *(Planned: `15-01`..`15-04`; awaiting approval)*
 
 ---
 
@@ -333,8 +333,13 @@ Stage 3 evolves CrickBro from a verified deterministic scoring & ML-ready founda
 - **ML Requirements:** `crickbro.ml.enabled` remains `false`; verify `/health` contract & `X-Correlation-Id` logging in FastAPI `app.py` (no model training/promotion in this phase).
 - **API Contracts:** `429` `ApiErrorResponse`, `/actuator/health`, `X-Correlation-Id` header.
 - **Security Implications:** Rate limiting prevents DoS on heavy archive/search queries; preflight script verifies `NOBYPASSRLS` and PostgREST lockdown before live cutover.
-- **Dependencies:** Phases 10–14.
+- **Dependencies:** Phases 10–14 (`15-01` & `15-02` run in Wave 1; `15-03` depends on `15-01` & `15-02` in Wave 2; `15-04` depends on `15-01`..`15-03` in Wave 3).
+- **Plans:**
+  - [ ] `15-01` (Wave 1): Production Security & Supabase Preflight (`docs/SUPABASE_PREFLIGHT.md`, `scripts/supabase_preflight.sql`, `scripts/supabase_preflight.ps1`, query/statement timeout safety, `ProductionSecurityPreflightTest`)
+  - [ ] `15-02` (Wave 1): Observability, Reliability & Operational Health (`MlInferenceClient` + FastAPI `X-Correlation-Id`, `MlHealthIndicator`, AI chat `429` rate limiting, Flutter `Retry-After` handling, `docs/DEPLOYMENT_RUNBOOK.md`, `ObservabilityAndRateLimitTest`)
+  - [ ] `15-03` (Wave 2, depends on `15-01`, `15-02`): Cross-Stack Release Candidate Verification (`mvnw clean verify`, `pytest -v`, `flutter analyze`/`test --coverage`/`build web`, CI parity, workflow smoke-test matrix, `15-RC-VERIFICATION.md`)
+  - [ ] `15-04` (Wave 3, depends on `15-01`..`15-03`): Stage 3 Exit Gate (24-requirement traceability, 4-gate evaluation, `15-VERIFICATION.md` separating Stage 3 dev completion from live deployment & ML promotion)
 - **Testing:**
-  - *Unit & Integration:* Rate-limit filter tests (`429`), correlation ID propagation test, `V1`–`V10` Flyway + `NOBYPASSRLS` full suite.
-  - *Cross-Stack Exit Gate:* `cd backend; .\mvnw.cmd clean verify`, `cd ml; py -m pytest -v`, `cd frontend; flutter analyze --no-fatal-infos --no-fatal-warnings --no-pub; flutter test --coverage --no-pub; flutter build web --no-pub`, and `.github/workflows/ci.yml` parity.
-- **Acceptance Criteria & DoD:** All cross-stack suites 100% green, Stage 3 exit checklist signed off, `crickbro.ml.enabled=false` preserved until operational ML promotion.
+  - *Unit & Integration:* `ProductionSecurityPreflightTest`, `ObservabilityAndRateLimitTest`, `V1`–`V10` Flyway + `NOBYPASSRLS` full suite, `ml/tests/test_inference_api.py` correlation-ID test, `frontend/test/api_client_observability_test.dart`.
+  - *Cross-Stack Exit Gate:* `cd backend; .\mvnw.cmd clean verify`, `cd ml; py -m pytest -v`, `cd frontend; C:\src\flutter\bin\flutter.bat analyze --no-fatal-infos --no-fatal-warnings --no-pub`, `cd frontend; C:\src\flutter\bin\flutter.bat test --coverage --no-pub`, `cd frontend; C:\src\flutter\bin\flutter.bat build web --no-pub`, and `.github/workflows/ci.yml` parity.
+- **Acceptance Criteria & DoD:** All cross-stack suites 100% green, Stage 3 exit checklist signed off (`PASS` / `CONDITIONAL PASS` / `FAIL` separating Stage 3 dev completion from live deployment), `crickbro.ml.enabled=false` preserved until operational ML promotion.
