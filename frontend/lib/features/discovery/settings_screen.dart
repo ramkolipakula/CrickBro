@@ -8,8 +8,13 @@ import 'package:provider/provider.dart';
 
 class SettingsScreen extends StatelessWidget {
   final VoidCallback? onOpenArchive;
+  final VoidCallback? onOpenCalibration;
 
-  const SettingsScreen({super.key, this.onOpenArchive});
+  const SettingsScreen({
+    super.key,
+    this.onOpenArchive,
+    this.onOpenCalibration,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -164,6 +169,14 @@ class SettingsScreen extends StatelessWidget {
                     title: const Text('Cricsheet archive & scenario search'),
                     trailing: const Icon(LucideIcons.chevronRight, size: 16),
                     onTap: onOpenArchive,
+                  ),
+                  const Divider(),
+                ],
+                if (onOpenCalibration != null) ...[
+                  ListTile(
+                    title: const Text('Model calibration & reliability'),
+                    trailing: const Icon(LucideIcons.chevronRight, size: 16),
+                    onTap: onOpenCalibration,
                   ),
                   const Divider(),
                 ],

@@ -19,6 +19,8 @@ class ArchiveExplorerScreen extends StatefulWidget {
   final Future<List<SelectedArchiveFile>?> Function()? onPickFiles;
   final VoidCallback? onOpenMatchups;
   final VoidCallback? onOpenCompare;
+  final VoidCallback? onOpenVenues;
+  final VoidCallback? onOpenPhasePartnerships;
 
   const ArchiveExplorerScreen({
     super.key,
@@ -27,6 +29,8 @@ class ArchiveExplorerScreen extends StatefulWidget {
     this.onPickFiles,
     this.onOpenMatchups,
     this.onOpenCompare,
+    this.onOpenVenues,
+    this.onOpenPhasePartnerships,
   });
 
   @override
@@ -597,6 +601,31 @@ class _ArchiveExplorerScreenState extends State<ArchiveExplorerScreen> {
                       onPressed: widget.onOpenCompare,
                       icon: const Icon(LucideIcons.scale, size: 16),
                       label: const Text('Compare'),
+                    ),
+                  ),
+              ],
+            ),
+            const SizedBox(height: CrickSpacing.md),
+          ],
+          if (widget.onOpenVenues != null || widget.onOpenPhasePartnerships != null) ...[
+            Row(
+              children: [
+                if (widget.onOpenVenues != null)
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      onPressed: widget.onOpenVenues,
+                      icon: const Icon(LucideIcons.mapPin, size: 16),
+                      label: const Text('Venues'),
+                    ),
+                  ),
+                if (widget.onOpenVenues != null && widget.onOpenPhasePartnerships != null)
+                  const SizedBox(width: CrickSpacing.sm),
+                if (widget.onOpenPhasePartnerships != null)
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      onPressed: widget.onOpenPhasePartnerships,
+                      icon: const Icon(LucideIcons.barChart3, size: 16),
+                      label: const Text('Phases & Stands'),
                     ),
                   ),
               ],

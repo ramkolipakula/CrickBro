@@ -1,5 +1,6 @@
 package com.crickbro.intelligence;
 
+import com.crickbro.analytics.PartnershipAnalyticsService;
 import com.crickbro.cricketdata.CricketDataCacheService;
 import com.crickbro.cricketdata.MatchFormat;
 import com.crickbro.cricketdata.NormalizedMatchModels.NormalizedFallOfWicket;
@@ -39,8 +40,8 @@ public class BallInsightService {
     private final BowlingAllocationPredictor allocationPredictor;
     private final KeyOverAnalyzer keyOverAnalyzer;
     private final WinProbabilityService winProbabilityService;
+    private final PartnershipAnalyticsService partnershipAnalyticsService;
 
-    @Autowired
     public BallInsightService(
             CricketDataCacheService cricketDataCacheService,
             MatchService matchService,
@@ -49,12 +50,27 @@ public class BallInsightService {
             BowlingAllocationPredictor allocationPredictor,
             KeyOverAnalyzer keyOverAnalyzer
     ) {
+        this(cricketDataCacheService, matchService, quotaCalculator, winProbabilityService,
+                allocationPredictor, keyOverAnalyzer, null);
+    }
+
+    @Autowired
+    public BallInsightService(
+            CricketDataCacheService cricketDataCacheService,
+            MatchService matchService,
+            BowlingQuotaCalculator quotaCalculator,
+            WinProbabilityService winProbabilityService,
+            BowlingAllocationPredictor allocationPredictor,
+            KeyOverAnalyzer keyOverAnalyzer,
+            @Autowired(required = false) PartnershipAnalyticsService partnershipAnalyticsService
+    ) {
         this.cricketDataCacheService = cricketDataCacheService;
         this.matchService = matchService;
         this.quotaCalculator = quotaCalculator;
         this.winProbabilityService = winProbabilityService;
         this.allocationPredictor = allocationPredictor;
         this.keyOverAnalyzer = keyOverAnalyzer;
+        this.partnershipAnalyticsService = partnershipAnalyticsService;
     }
 
     public BallInsightReport analyzeLiveMatch(
@@ -239,6 +255,20 @@ public class BallInsightService {
 
     private List<PartnershipDto> extractPartnerships(List<BallEvent> deliveries, String currentStriker, String currentNonStriker) {
         if (deliveries.isEmpty()) return List.of();
+        if (partnershipAnalyticsService != null) {
+            return partnershipAnalyticsService.reconstructInningsPartnerships(deliveries, currentStriker, currentNonStriker)
+                    .partnerships()
+                    .stream()
+                    .map(p -> new PartnershipDto(
+                            p.wicketNumber(),
+                            p.batterA() != null ? p.batterA() : "Unknown",
+                            p.batterB() != null ? p.batterB() : "Unknown",
+                            p.runs(),
+                            p.ballsFaced(),
+                            p.unbroken()
+                    ))
+                    .toList();
+        }
         List<PartnershipDto> list = new ArrayList<>();
         int standRuns = 0;
         int standBalls = 0;

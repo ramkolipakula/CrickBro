@@ -26,6 +26,8 @@ public class IntelligenceController {
     private final WinProbabilityEvaluator winProbabilityEvaluator;
     private final BallInsightService ballInsightService;
     private final MlPredictionPersistenceService mlPredictionPersistenceService;
+    @Autowired(required = false)
+    private ModelCalibrationService modelCalibrationService;
 
     public IntelligenceController(
             MatchIntelligenceService intelligenceService,
@@ -101,5 +103,32 @@ public class IntelligenceController {
     @Operation(summary = "List persisted Stage 2 Python ML model versions and out-of-sample evaluation benchmarks")
     public List<Map<String, Object>> getMlEvaluations() {
         return mlPredictionPersistenceService != null ? mlPredictionPersistenceService.listModelEvaluations() : List.of();
+    }
+
+    @GetMapping("/intelligence/calibration")
+    @Operation(summary = "Evaluate persisted ML predictions against decided public canonical matches with strict heuristic separation")
+    public ModelCalibrationService.ModelCalibrationReport getModelCalibration(
+            @RequestParam(required = false) String format,
+            @RequestParam(defaultValue = "false") boolean includeHeuristicBacktest
+    ) {
+        if (modelCalibrationService == null) {
+            return new ModelCalibrationService.ModelCalibrationReport(
+                    "INSUFFICIENT_DATA",
+                    "ModelCalibrationService unavailable.",
+                    false,
+                    "NOT_VERIFIABLE",
+                    "V1-V9 matches schema lacks result_finalized_at / completed_at.",
+                    false,
+                    0,
+                    null,
+                    new ModelCalibrationService.PredictionCoverageDto(0, 0, 0, 0.0),
+                    new ModelCalibrationService.ExclusionBreakdownDto(0, 0, 0, 0, 0, 0, 0, 0),
+                    null,
+                    List.of(),
+                    null,
+                    "Persisted ML calibration and heuristic backtests are strictly separated."
+            );
+        }
+        return modelCalibrationService.getCalibrationReport(format, includeHeuristicBacktest);
     }
 }

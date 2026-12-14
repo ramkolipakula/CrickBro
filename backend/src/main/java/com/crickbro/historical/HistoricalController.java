@@ -53,6 +53,8 @@ public class HistoricalController {
     private final PlayerDirectoryService playerDirectoryService;
     private final PlayerMatchupService playerMatchupService;
     private final HistoricalTacticalService historicalTacticalService;
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private VenueAnalyticsService venueAnalyticsService;
 
     public HistoricalController(
             HistoricalScenarioService historicalScenarioService,
@@ -208,5 +210,42 @@ public class HistoricalController {
     @Operation(summary = "Find historical matches with a similar situation to a local/replayed match")
     public HistoricalScenarioSearchResponse findSimilarForLocalMatch(@PathVariable UUID matchId) {
         return historicalScenarioService.findSimilarForLocalMatch(matchId);
+    }
+
+    @GetMapping("/historical/venues")
+    @Operation(summary = "List canonical venues with archived public match counts")
+    public ResponseEntity<VenueAnalyticsService.VenueDirectoryPage> listVenues(
+            @RequestParam(required = false) @Size(max = 120) String q,
+            @RequestParam(required = false) @Size(max = 16) String format,
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "20") int size,
+            HttpServletRequest request
+    ) {
+        historicalRateLimiter.checkBrowseAllowed(request.getRemoteAddr());
+        VenueAnalyticsService.VenueDirectoryPage res = venueAnalyticsService != null
+                ? venueAnalyticsService.listVenues(q, format, page, size)
+                : new VenueAnalyticsService.VenueDirectoryPage(List.of(), 0, 20, 0L, 0);
+        org.springframework.http.HttpHeaders headers = new org.springframework.http.HttpHeaders();
+        headers.set("X-Page", String.valueOf(res.page()));
+        headers.set("X-Size", String.valueOf(res.size()));
+        headers.set("X-Total-Elements", String.valueOf(res.totalElements()));
+        headers.set("X-Total-Pages", String.valueOf(res.totalPages()));
+        return ResponseEntity.ok().headers(headers).body(res);
+    }
+
+    @GetMapping("/historical/venues/{venueKey}/analytics")
+    @Operation(summary = "Get exact-identity venue intelligence and scoring trends")
+    public VenueAnalyticsService.VenueAnalyticsReport getVenueAnalytics(
+            @PathVariable @jakarta.validation.constraints.NotBlank @Size(max = 200) String venueKey,
+            @RequestParam(required = false) @Size(max = 16) String format,
+            @RequestParam(required = false) @Size(max = 32) String season,
+            @RequestParam(defaultValue = "10") int matchLimit,
+            HttpServletRequest request
+    ) {
+        historicalRateLimiter.checkBrowseAllowed(request.getRemoteAddr());
+        if (venueAnalyticsService == null) {
+            throw new IllegalStateException("VenueAnalyticsService unavailable");
+        }
+        return venueAnalyticsService.getVenueAnalytics(venueKey, format, season, matchLimit);
     }
 }

@@ -60,7 +60,7 @@ import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
-import java.util.function.Consumer;
+import java.util.function.BiConsumer;
 import java.util.regex.Pattern;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipException;
@@ -100,7 +100,7 @@ public class HistoricalIngestionService {
     private final Clock clock;
     private final Duration staleRunningJobThreshold;
     private final Duration heartbeatInterval;
-    private final Consumer<UUID> heartbeatListener;
+    private final BiConsumer<UUID, OffsetDateTime> heartbeatListener;
     private final ScheduledExecutorService heartbeatExecutor;
 
     public HistoricalIngestionService(
@@ -171,7 +171,7 @@ public class HistoricalIngestionService {
             Clock clock,
             Duration staleRunningJobThreshold,
             Duration heartbeatInterval,
-            Consumer<UUID> heartbeatListener
+            BiConsumer<UUID, OffsetDateTime> heartbeatListener
     ) {
         this.cricsheetParser = cricsheetParser;
         this.matchRepository = matchRepository;
@@ -436,7 +436,7 @@ public class HistoricalIngestionService {
         );
         boolean renewed = updated != null && updated > 0;
         if (renewed && heartbeatListener != null) {
-            heartbeatListener.accept(jobId);
+            heartbeatListener.accept(jobId, now);
         }
         return renewed;
     }

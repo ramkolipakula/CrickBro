@@ -278,9 +278,14 @@ Stage 3 evolves CrickBro from a verified deterministic scoring & ML-ready founda
   - Phase-breakdown charts in `MatchCentreScreen` / `TeamProfileScreen`, `VenueProfileScreen`, enhanced Partnership breakdown view, and **Model Calibration & Evaluation** screen wired to `GET /api/intelligence/win-probability/evaluation` and `GET /api/intelligence/ml/evaluations`.
 - **Database Requirements:** None (uses `V6` `venues` + indexed `ball_events`).
 - **ML Requirements:** Read-only surfacing of `ml_model_versions` / `ml_evaluations` + Stage 1 heuristic evaluation; `crickbro.ml.enabled` remains `false`.
-- **API Contracts:** `GET /api/analytics/phases`, `GET /api/historical/venues`, `GET /api/historical/venues/{id}/analytics`, `GET /api/matches/{id}/partnerships`.
-- **Security Implications:** Respect match visibility (`PUBLIC`/`canonical_archive`/owner) on match-level phase & partnership endpoints.
+- **API Contracts:** `GET /api/analytics/phases`, `GET /api/matches/{matchId}/phases`, `GET /api/live-matches/{matchId}/phases`, `GET /api/analytics/partnerships`, `GET /api/matches/{matchId}/partnerships`, `GET /api/live-matches/{matchId}/partnerships`, `GET /api/historical/venues`, `GET /api/historical/venues/{venueKey}/analytics`, `GET /api/intelligence/calibration`.
+- **Security Implications:** Respect match visibility (`PUBLIC`/`canonical_archive`/owner) on match-level phase & partnership endpoints; all archive analytics enforce `canonical_archive = TRUE AND visibility = 'PUBLIC' AND UPPER(COALESCE(source, '')) <> 'MANUAL'` under `V9` `crickbro_app` `NOBYPASSRLS`.
 - **Dependencies:** Phase 12 (Team/Player profiles & `V6` aggregations).
+- **Plans:**
+  - [x] `13-01` (Wave 1): Backend Match Phase Analytics (`PhaseAnalyticsService`) & Partnership Analytics (`PartnershipAnalyticsService`) + `PhaseAndPartnershipUnitTest` + `AdvancedAnalyticsIntegrationTest`
+  - [x] `13-02` (Wave 1): Backend Venue Intelligence (`VenueAnalyticsService`) & Model Calibration (`ModelCalibrationService`) + `VenueAnalyticsIntegrationTest` + `ModelCalibrationIntegrationTest`
+  - [x] `13-03` (Wave 2): Flutter Phase, Partnership & Venue Intelligence UI (`VenueProfileScreen`, `PhaseAndPartnershipExplorerScreen`, `InsightsTab`) + Widget Tests
+  - [x] `13-04` (Wave 3): Flutter Model Calibration Dashboard (`ModelCalibrationScreen`) & Cross-Stack Exit Gate (`13-VERIFICATION.md`)
 - **Testing:**
   - *Unit:* `PhaseAnalyticsServiceTest`, `VenueAnalyticsServiceTest`.
   - *Integration:* `AdvancedAnalyticsIntegrationTest` (T20/ODI phase boundaries, venue aggregation).

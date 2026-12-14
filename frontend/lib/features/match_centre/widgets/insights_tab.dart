@@ -29,8 +29,11 @@ class _InsightsTabState extends State<InsightsTab> {
   PlayerMatchupReportModel? _matchup;
   HistoricalScenarioSearchResponseModel? _similar;
   TacticalPrecedentsResponseModel? _precedents;
+  PhaseAnalyticsReportModel? _matchPhases;
+  MatchPartnershipsReportModel? _matchPartnerships;
   bool _loadingAnalytics = false;
   String? _analyticsError;
+  int _loadSeq = 0;
 
   @override
   void initState() {
@@ -46,6 +49,7 @@ class _InsightsTabState extends State<InsightsTab> {
   }
 
   Future<void> _loadAnalyticalPanels() async {
+    final seq = ++_loadSeq;
     setState(() {
       _loadingAnalytics = true;
       _analyticsError = null;
@@ -55,6 +59,8 @@ class _InsightsTabState extends State<InsightsTab> {
     PlayerMatchupReportModel? h2h;
     HistoricalScenarioSearchResponseModel? sim;
     TacticalPrecedentsResponseModel? precedents;
+    PhaseAnalyticsReportModel? matchPhases;
+    MatchPartnershipsReportModel? matchPartnerships;
 
     if (!isSample) {
       try {
@@ -72,8 +78,20 @@ class _InsightsTabState extends State<InsightsTab> {
           matchId: widget.centre.summary.matchId,
           isLocal: widget.centre.summary.isLocal,
         );
+        try {
+          matchPhases = await api.fetchMatchPhases(
+            matchId: widget.centre.summary.matchId,
+            isLocal: widget.centre.summary.isLocal,
+          );
+        } catch (_) {}
+        try {
+          matchPartnerships = await api.fetchMatchPartnerships(
+            matchId: widget.centre.summary.matchId,
+            isLocal: widget.centre.summary.isLocal,
+          );
+        } catch (_) {}
       } catch (e) {
-        if (mounted) {
+        if (mounted && seq == _loadSeq) {
           setState(() {
             _analyticsError = 'Unable to load match analytics: $e';
             _loadingAnalytics = false;
@@ -115,14 +133,15 @@ class _InsightsTabState extends State<InsightsTab> {
       );
     }
 
-    if (mounted) {
-      setState(() {
-        _matchup = h2h;
-        _similar = sim;
-        _precedents = precedents;
-        _loadingAnalytics = false;
-      });
-    }
+    if (!mounted || seq != _loadSeq) return;
+    setState(() {
+      _matchup = h2h;
+      _similar = sim;
+      _precedents = precedents;
+      _matchPhases = matchPhases;
+      _matchPartnerships = matchPartnerships;
+      _loadingAnalytics = false;
+    });
   }
 
   @override
@@ -461,6 +480,56 @@ class _InsightsTabState extends State<InsightsTab> {
             ],
           ),
         ),
+        if (_matchPhases != null && _matchPhases!.phases.isNotEmpty) ...[
+          const SizedBox(height: CrickSpacing.md),
+          CrickCard(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('Match Phase Splits', style: Theme.of(context).textTheme.titleMedium),
+                const SizedBox(height: 6),
+                ..._matchPhases!.phases.map((p) => Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 4),
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Text('${p.phaseLabel} (${p.overRangeLabel})'),
+                          Text(
+                            '${p.runs}/${p.wickets} · RR ${p.runRate.toStringAsFixed(2)}',
+                            style: CrickTextStyles.tabularStyle(Theme.of(context).textTheme.bodyMedium!),
+                          ),
+                        ],
+                      ),
+                    )),
+              ],
+            ),
+          ),
+        ],
+        if (_matchPartnerships != null && _matchPartnerships!.innings.isNotEmpty) ...[
+          const SizedBox(height: CrickSpacing.md),
+          CrickCard(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('Reconstructed Partnerships', style: Theme.of(context).textTheme.titleMedium),
+                const SizedBox(height: 6),
+                ..._matchPartnerships!.innings.expand((inn) => [
+                      Text('Innings ${inn.inningsNumber} · ${inn.battingTeam}', style: Theme.of(context).textTheme.labelLarge),
+                      ...inn.partnerships.map((p) => Padding(
+                            padding: const EdgeInsets.symmetric(vertical: 3),
+                            child: Row(
+                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                              children: [
+                                Expanded(child: Text('${p.wicketNumber}. ${p.displayPair}${p.unbroken ? '*' : ''} (${p.endReason})')),
+                                Text('${p.runs} (${p.legalBalls}b)', style: CrickTextStyles.tabularStyle(Theme.of(context).textTheme.bodyMedium!)),
+                              ],
+                            ),
+                          )),
+                    ]),
+              ],
+            ),
+          ),
+        ],
       ],
     );
   }

@@ -5,13 +5,16 @@ import 'package:crickbro/features/ai_chat/ai_chat_screen.dart';
 import 'package:crickbro/features/discovery/archive_explorer_screen.dart';
 import 'package:crickbro/features/discovery/comparison_screen.dart';
 import 'package:crickbro/features/discovery/matchup_explorer_screen.dart';
+import 'package:crickbro/features/discovery/model_calibration_screen.dart';
 import 'package:crickbro/features/discovery/notifications_screen.dart';
+import 'package:crickbro/features/discovery/phase_partnership_screen.dart';
 import 'package:crickbro/features/discovery/player_profile_screen.dart';
 import 'package:crickbro/features/discovery/points_table_screen.dart';
 import 'package:crickbro/features/discovery/search_screen.dart';
 import 'package:crickbro/features/discovery/series_hub_screen.dart';
 import 'package:crickbro/features/discovery/settings_screen.dart';
 import 'package:crickbro/features/discovery/team_profile_screen.dart';
+import 'package:crickbro/features/discovery/venue_profile_screen.dart';
 import 'package:crickbro/features/home/fixtures_screen.dart';
 import 'package:crickbro/features/home/home_screen.dart';
 import 'package:crickbro/features/match_centre/match_centre_screen.dart';
@@ -73,6 +76,8 @@ GoRouter createCrickBroRouter({String initialLocation = '/opening'}) {
                   onOpenArchive: () => context.push('/archive'),
                   onOpenMatchups: () => context.push('/matchups'),
                   onOpenCompare: () => context.push('/compare'),
+                  onOpenVenues: () => context.push('/venues'),
+                  onOpenPhasePartnerships: () => context.push('/analytics/phases-partnerships'),
                 ),
               ),
             ],
@@ -167,6 +172,7 @@ GoRouter createCrickBroRouter({String initialLocation = '/opening'}) {
         path: '/settings',
         builder: (context, _) => SettingsScreen(
           onOpenArchive: () => context.push('/archive'),
+          onOpenCalibration: () => context.push('/intelligence/calibration'),
         ),
       ),
       GoRoute(
@@ -177,6 +183,8 @@ GoRouter createCrickBroRouter({String initialLocation = '/opening'}) {
           onOpenAuth: () => context.push('/auth'),
           onOpenMatchups: () => context.push('/matchups'),
           onOpenCompare: () => context.push('/compare'),
+          onOpenVenues: () => context.push('/venues'),
+          onOpenPhasePartnerships: () => context.push('/analytics/phases-partnerships'),
         ),
       ),
       GoRoute(
@@ -297,6 +305,43 @@ GoRouter createCrickBroRouter({String initialLocation = '/opening'}) {
         parentNavigatorKey: rootNavigatorKey,
         path: '/highlights',
         builder: (context, _) => const MatchHighlightsScreen(),
+      ),
+      GoRoute(
+        parentNavigatorKey: rootNavigatorKey,
+        path: '/venues',
+        builder: (context, _) => VenueProfileScreen(
+          onOpenMatch: (matchId, isLocal) =>
+              openMatchCentre(context, matchId, isLocal: isLocal),
+          onOpenPlayer: (player) =>
+              context.push('/player/${Uri.encodeComponent(player)}'),
+        ),
+      ),
+      GoRoute(
+        parentNavigatorKey: rootNavigatorKey,
+        path: '/venues/:venueKey',
+        builder: (context, state) {
+          final key = Uri.decodeComponent(state.pathParameters['venueKey'] ?? '');
+          return VenueProfileScreen(
+            initialVenueKey: key,
+            onOpenMatch: (matchId, isLocal) =>
+                openMatchCentre(context, matchId, isLocal: isLocal),
+            onOpenPlayer: (player) =>
+                context.push('/player/${Uri.encodeComponent(player)}'),
+          );
+        },
+      ),
+      GoRoute(
+        parentNavigatorKey: rootNavigatorKey,
+        path: '/analytics/phases-partnerships',
+        builder: (context, _) => PhaseAndPartnershipExplorerScreen(
+          onOpenMatch: (matchId, isLocal) =>
+              openMatchCentre(context, matchId, isLocal: isLocal),
+        ),
+      ),
+      GoRoute(
+        parentNavigatorKey: rootNavigatorKey,
+        path: '/intelligence/calibration',
+        builder: (context, _) => const ModelCalibrationScreen(),
       ),
     ],
   );

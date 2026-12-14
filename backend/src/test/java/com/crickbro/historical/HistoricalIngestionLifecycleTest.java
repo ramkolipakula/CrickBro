@@ -42,7 +42,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
-import java.util.function.Consumer;
+import java.util.function.BiConsumer;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -179,9 +179,9 @@ class HistoricalIngestionLifecycleTest extends PostgresIntegrationTestSupport {
             }
         };
 
-        Consumer<UUID> onHeartbeat = jobId -> {
+        BiConsumer<UUID, OffsetDateTime> onHeartbeat = (jobId, persistedHeartbeatAt) -> {
             activeJobIdRef.compareAndSet(null, jobId);
-            if (!clock.instant().isBefore(t0.plus(Duration.ofMinutes(20)))) {
+            if (!persistedHeartbeatAt.toInstant().isBefore(t0.plus(Duration.ofMinutes(20)))) {
                 renewedAfterAdvance.countDown();
             }
         };
@@ -489,12 +489,78 @@ class HistoricalIngestionLifecycleTest extends PostgresIntegrationTestSupport {
         });
     }
 
+    @Test
+    void heartbeatListenerReportsPersistedTimestampEvenIfClockAdvancesBeforeCallback() {
+        Instant t0 = Instant.parse("2026-12-12T15:00:00Z");
+        MutableClock clock = new MutableClock(t0);
+        AtomicReference<OffsetDateTime> observedPersistedTs = new AtomicReference<>();
+        CountDownLatch enteredRenewal = new CountDownLatch(1);
+
+        HistoricalIngestionService service = newService(
+                clock, Duration.ofMinutes(30), Duration.ofHours(2), analyticsSyncService,
+                (jobId, persistedAt) -> observedPersistedTs.set(persistedAt)
+        );
+        try {
+            UUID jobId = UUID.randomUUID();
+            OffsetDateTime initialTs = OffsetDateTime.ofInstant(t0, ZoneOffset.UTC);
+            new TransactionTemplate(transactionManager).executeWithoutResult(st -> jdbcTemplate.update(
+                    """
+                    INSERT INTO ingestion_jobs (
+                        id, dataset_version_id, status, source_name, files_processed,
+                        matches_ingested, matches_skipped, error_message, started_at, last_heartbeat_at, completed_at
+                    ) VALUES (?, NULL, 'RUNNING', 'CRICSHEET:toctou', 1, 0, 0, NULL, ?, ?, NULL)
+                    """,
+                    jobId, initialTs, initialTs
+            ));
+
+            // Simulate clock advancing after renewal captures t0
+            Clock advanceDuringUpdateClock = new Clock() {
+                private int calls = 0;
+
+                @Override
+                public ZoneId getZone() {
+                    return clock.getZone();
+                }
+
+                @Override
+                public Clock withZone(ZoneId zone) {
+                    return clock.withZone(zone);
+                }
+
+                @Override
+                public Instant instant() {
+                    Instant snap = clock.instant();
+                    if (calls++ == 0) {
+                        clock.advance(Duration.ofMinutes(20));
+                    }
+                    enteredRenewal.countDown();
+                    return snap;
+                }
+            };
+
+            HistoricalIngestionService racingService = newService(
+                    advanceDuringUpdateClock, Duration.ofMinutes(30), Duration.ofHours(2), analyticsSyncService,
+                    (id, persistedAt) -> observedPersistedTs.set(persistedAt)
+            );
+            try {
+                boolean renewed = racingService.renewJobHeartbeat(jobId, JwtTestHelper.DEFAULT_USER_ID);
+                assertThat(renewed).isTrue();
+                assertThat(observedPersistedTs.get()).isEqualTo(initialTs);
+                assertThat(clock.instant()).isEqualTo(t0.plus(Duration.ofMinutes(20)));
+            } finally {
+                racingService.shutdown();
+            }
+        } finally {
+            service.shutdown();
+        }
+    }
+
     private HistoricalIngestionService newService(
             Clock clock,
             Duration staleThreshold,
             Duration heartbeatInterval,
             MatchAnalyticsSyncService syncService,
-            Consumer<UUID> heartbeatListener
+            BiConsumer<UUID, OffsetDateTime> heartbeatListener
     ) {
         return new HistoricalIngestionService(
                 cricsheetParser,

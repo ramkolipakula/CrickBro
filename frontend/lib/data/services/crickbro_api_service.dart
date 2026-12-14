@@ -906,6 +906,122 @@ class CrickbroApiService {
     return TacticalPrecedentsResponseModel.fromJson(json as Map<String, dynamic>);
   }
 
+  Future<PhaseAnalyticsReportModel> fetchPhaseAnalytics({
+    String? format,
+    String? season,
+    String? team,
+    String? player,
+    int? ppEndOver,
+    int? middleEndOver,
+  }) async {
+    final query = <String, String>{};
+    if (format != null && format.isNotEmpty && format != 'ALL') query['format'] = format;
+    if (season != null && season.trim().isNotEmpty) query['season'] = season.trim();
+    if (team != null && team.trim().isNotEmpty) query['team'] = team.trim();
+    if (player != null && player.trim().isNotEmpty) query['player'] = player.trim();
+    if (ppEndOver != null) query['ppEndOver'] = '$ppEndOver';
+    if (middleEndOver != null) query['middleEndOver'] = '$middleEndOver';
+    final json = await _client.getJson('/api/analytics/phases', query: query.isEmpty ? null : query);
+    return PhaseAnalyticsReportModel.fromJson(json as Map<String, dynamic>);
+  }
+
+  Future<PhaseAnalyticsReportModel> fetchMatchPhases({
+    required String matchId,
+    required bool isLocal,
+    int? ppEndOver,
+    int? middleEndOver,
+  }) async {
+    final path = isLocal
+        ? '/api/matches/${Uri.encodeComponent(matchId)}/phases'
+        : '/api/live-matches/${Uri.encodeComponent(matchId)}/phases';
+    final query = <String, String>{};
+    if (ppEndOver != null) query['ppEndOver'] = '$ppEndOver';
+    if (middleEndOver != null) query['middleEndOver'] = '$middleEndOver';
+    final json = await _client.getJson(path, query: query.isEmpty ? null : query);
+    return PhaseAnalyticsReportModel.fromJson(json as Map<String, dynamic>);
+  }
+
+  Future<MatchPartnershipsReportModel> fetchMatchPartnerships({
+    required String matchId,
+    required bool isLocal,
+  }) async {
+    final path = isLocal
+        ? '/api/matches/${Uri.encodeComponent(matchId)}/partnerships'
+        : '/api/live-matches/${Uri.encodeComponent(matchId)}/partnerships';
+    final json = await _client.getJson(path);
+    return MatchPartnershipsReportModel.fromJson(json as Map<String, dynamic>);
+  }
+
+  Future<ArchivePartnershipsReportModel> fetchArchivePartnerships({
+    String? format,
+    String? season,
+    String? team,
+    String? player,
+    int? wicketNumber,
+    int page = 0,
+    int size = 20,
+  }) async {
+    final query = <String, String>{'page': '$page', 'size': '$size'};
+    if (format != null && format.isNotEmpty && format != 'ALL') query['format'] = format;
+    if (season != null && season.trim().isNotEmpty) query['season'] = season.trim();
+    if (team != null && team.trim().isNotEmpty) query['team'] = team.trim();
+    if (player != null && player.trim().isNotEmpty) query['player'] = player.trim();
+    if (wicketNumber != null) query['wicketNumber'] = '$wicketNumber';
+    final json = await _client.getJson('/api/analytics/partnerships', query: query);
+    return ArchivePartnershipsReportModel.fromJson(json as Map<String, dynamic>);
+  }
+
+  Future<PagedResult<VenueDirectoryItemModel>> fetchVenues({
+    String? query,
+    String? format,
+    int page = 0,
+    int size = 20,
+  }) async {
+    final params = <String, String>{'page': '$page', 'size': '$size'};
+    if (query != null && query.trim().isNotEmpty) params['q'] = query.trim();
+    if (format != null && format.isNotEmpty && format != 'ALL') params['format'] = format;
+    final res = await _client.getJsonWithHeaders('/api/historical/venues', query: params);
+    final body = res.data as Map<String, dynamic>? ?? const {};
+    final list = body['items'] as List<dynamic>? ?? const [];
+    final items = list.map((e) => VenueDirectoryItemModel.fromJson(e as Map<String, dynamic>)).toList();
+    final h = res.headers;
+    return PagedResult<VenueDirectoryItemModel>(
+      items: items,
+      page: int.tryParse(h['x-page'] ?? '') ?? (body['page'] as num?)?.toInt() ?? page,
+      size: int.tryParse(h['x-size'] ?? '') ?? (body['size'] as num?)?.toInt() ?? size,
+      totalElements: int.tryParse(h['x-total-elements'] ?? '') ?? (body['totalElements'] as num?)?.toInt() ?? items.length,
+      totalPages: int.tryParse(h['x-total-pages'] ?? '') ?? (body['totalPages'] as num?)?.toInt() ?? 1,
+    );
+  }
+
+  Future<VenueAnalyticsReportModel> fetchVenueAnalytics(
+    String venueKey, {
+    String? format,
+    String? season,
+    int matchLimit = 10,
+  }) async {
+    final encoded = Uri.encodeComponent(venueKey.trim());
+    final query = <String, String>{'matchLimit': '$matchLimit'};
+    if (format != null && format.isNotEmpty && format != 'ALL') query['format'] = format;
+    if (season != null && season.trim().isNotEmpty) query['season'] = season.trim();
+    final json = await _client.getJson('/api/historical/venues/$encoded/analytics', query: query);
+    return VenueAnalyticsReportModel.fromJson(json as Map<String, dynamic>);
+  }
+
+  Future<ModelCalibrationReportModel> fetchModelCalibration({
+    String? format,
+    bool includeHeuristicBacktest = false,
+  }) async {
+    final query = <String, String>{
+      'includeHeuristicBacktest': '$includeHeuristicBacktest',
+    };
+    if (format != null && format.isNotEmpty && format != 'ALL') {
+      query['format'] = format;
+    }
+    final json = await _client.getJson('/api/intelligence/calibration', query: query);
+    return ModelCalibrationReportModel.fromJson(json as Map<String, dynamic>);
+  }
+
   static String newIdempotencyKey() {
     final rng = math.Random.secure();
     final bytes = List<int>.generate(16, (_) => rng.nextInt(256));

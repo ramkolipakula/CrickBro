@@ -2260,3 +2260,958 @@ class SeriesStandingsModel {
     );
   }
 }
+
+class PhaseBreakdownModel {
+  final String phaseCode;
+  final String phaseLabel;
+  final String overRangeLabel;
+  final int runs;
+  final int wickets;
+  final int legalBalls;
+  final int ballsFaced;
+  final String oversFormatted;
+  final double runRate;
+  final int boundaryCount;
+  final double boundaryPercentage;
+  final int dotBalls;
+  final double dotBallPercentage;
+  final int extras;
+  final int wides;
+  final int noBalls;
+
+  const PhaseBreakdownModel({
+    required this.phaseCode,
+    required this.phaseLabel,
+    required this.overRangeLabel,
+    required this.runs,
+    required this.wickets,
+    required this.legalBalls,
+    required this.ballsFaced,
+    required this.oversFormatted,
+    required this.runRate,
+    required this.boundaryCount,
+    required this.boundaryPercentage,
+    required this.dotBalls,
+    required this.dotBallPercentage,
+    required this.extras,
+    required this.wides,
+    required this.noBalls,
+  });
+
+  factory PhaseBreakdownModel.fromJson(Map<String, dynamic> json) {
+    return PhaseBreakdownModel(
+      phaseCode: (json['phaseCode'] ?? '').toString(),
+      phaseLabel: (json['phaseLabel'] ?? '').toString(),
+      overRangeLabel: (json['overRangeLabel'] ?? '').toString(),
+      runs: (json['runs'] as num?)?.toInt() ?? 0,
+      wickets: (json['wickets'] as num?)?.toInt() ?? 0,
+      legalBalls: (json['legalBalls'] as num?)?.toInt() ?? 0,
+      ballsFaced: (json['ballsFaced'] as num?)?.toInt() ?? 0,
+      oversFormatted: (json['oversFormatted'] ?? '0.0').toString(),
+      runRate: (json['runRate'] as num?)?.toDouble() ?? 0.0,
+      boundaryCount: (json['boundaryCount'] as num?)?.toInt() ?? 0,
+      boundaryPercentage: (json['boundaryPercentage'] as num?)?.toDouble() ?? 0.0,
+      dotBalls: (json['dotBalls'] as num?)?.toInt() ?? 0,
+      dotBallPercentage: (json['dotBallPercentage'] as num?)?.toDouble() ?? 0.0,
+      extras: (json['extras'] as num?)?.toInt() ?? 0,
+      wides: (json['wides'] as num?)?.toInt() ?? 0,
+      noBalls: (json['noBalls'] as num?)?.toInt() ?? 0,
+    );
+  }
+}
+
+class BattingBowlingComparisonModel {
+  final int battingRuns;
+  final int bowlingRunsConceded;
+  final double battingStrikeRate;
+  final double bowlingEconomy;
+  final int wicketsTaken;
+
+  const BattingBowlingComparisonModel({
+    required this.battingRuns,
+    required this.bowlingRunsConceded,
+    required this.battingStrikeRate,
+    required this.bowlingEconomy,
+    required this.wicketsTaken,
+  });
+
+  factory BattingBowlingComparisonModel.fromJson(Map<String, dynamic> json) {
+    return BattingBowlingComparisonModel(
+      battingRuns: (json['battingRuns'] as num?)?.toInt() ?? 0,
+      bowlingRunsConceded: (json['bowlingRunsConceded'] as num?)?.toInt() ?? 0,
+      battingStrikeRate: (json['battingStrikeRate'] as num?)?.toDouble() ?? 0.0,
+      bowlingEconomy: (json['bowlingEconomy'] as num?)?.toDouble() ?? 0.0,
+      wicketsTaken: (json['wicketsTaken'] as num?)?.toInt() ?? 0,
+    );
+  }
+}
+
+class PhaseAnalyticsReportModel {
+  final String status;
+  final String statusMessage;
+  final String scopeLabel;
+  final int matchesEvaluated;
+  final List<PhaseBreakdownModel> phases;
+  final BattingBowlingComparisonModel? battingVsBowling;
+  final bool sessionAnalyticsAvailable;
+  final String sessionAnalyticsNote;
+  final String testPhaseBasis;
+  final bool superOversExcluded;
+  final String dataSource;
+  final String attribution;
+
+  const PhaseAnalyticsReportModel({
+    required this.status,
+    required this.statusMessage,
+    required this.scopeLabel,
+    required this.matchesEvaluated,
+    required this.phases,
+    this.battingVsBowling,
+    required this.sessionAnalyticsAvailable,
+    required this.sessionAnalyticsNote,
+    required this.testPhaseBasis,
+    required this.superOversExcluded,
+    required this.dataSource,
+    required this.attribution,
+  });
+
+  factory PhaseAnalyticsReportModel.fromJson(Map<String, dynamic> json) {
+    final compMap = json['battingVsBowling'] as Map<String, dynamic>?;
+    return PhaseAnalyticsReportModel(
+      status: (json['status'] ?? 'INSUFFICIENT_DATA').toString(),
+      statusMessage: (json['statusMessage'] ?? '').toString(),
+      scopeLabel: (json['scopeLabel'] ?? '').toString(),
+      matchesEvaluated: (json['matchesEvaluated'] as num?)?.toInt() ?? 0,
+      phases: (json['phases'] as List<dynamic>? ?? const [])
+          .map((e) => PhaseBreakdownModel.fromJson(e as Map<String, dynamic>))
+          .toList(),
+      battingVsBowling: compMap != null
+          ? BattingBowlingComparisonModel.fromJson(compMap)
+          : null,
+      sessionAnalyticsAvailable: json['sessionAnalyticsAvailable'] as bool? ?? false,
+      sessionAnalyticsNote: (json['sessionAnalyticsNote'] ?? '').toString(),
+      testPhaseBasis: (json['testPhaseBasis'] ?? 'FORMAT_OVER_PHASES').toString(),
+      superOversExcluded: json['superOversExcluded'] as bool? ?? true,
+      dataSource: (json['dataSource'] ?? 'NO_ARCHIVE_DATA').toString(),
+      attribution: (json['attribution'] ?? '').toString(),
+    );
+  }
+}
+
+class PartnershipDetailModel {
+  final int wicketNumber;
+  final String? batterA;
+  final String? batterB;
+  final int runs;
+  final int legalBalls;
+  final int ballsFaced;
+  final double runRate;
+  final int extras;
+  final bool unbroken;
+  final String endReason;
+
+  const PartnershipDetailModel({
+    required this.wicketNumber,
+    this.batterA,
+    this.batterB,
+    required this.runs,
+    required this.legalBalls,
+    required this.ballsFaced,
+    required this.runRate,
+    required this.extras,
+    required this.unbroken,
+    required this.endReason,
+  });
+
+  String get displayPair =>
+      '${batterA ?? 'Unknown batter'} & ${batterB ?? 'Unknown batter'}';
+
+  factory PartnershipDetailModel.fromJson(Map<String, dynamic> json) {
+    return PartnershipDetailModel(
+      wicketNumber: (json['wicketNumber'] as num?)?.toInt() ?? 1,
+      batterA: json['batterA']?.toString(),
+      batterB: json['batterB']?.toString(),
+      runs: (json['runs'] as num?)?.toInt() ?? 0,
+      legalBalls: (json['legalBalls'] as num?)?.toInt() ?? 0,
+      ballsFaced: (json['ballsFaced'] as num?)?.toInt() ?? 0,
+      runRate: (json['runRate'] as num?)?.toDouble() ?? 0.0,
+      extras: (json['extras'] as num?)?.toInt() ?? 0,
+      unbroken: json['unbroken'] as bool? ?? false,
+      endReason: (json['endReason'] ?? 'WICKET').toString(),
+    );
+  }
+}
+
+class InningsPartnershipsModel {
+  final int inningsNumber;
+  final String battingTeam;
+  final List<PartnershipDetailModel> partnerships;
+
+  const InningsPartnershipsModel({
+    required this.inningsNumber,
+    required this.battingTeam,
+    required this.partnerships,
+  });
+
+  factory InningsPartnershipsModel.fromJson(Map<String, dynamic> json) {
+    return InningsPartnershipsModel(
+      inningsNumber: (json['inningsNumber'] as num?)?.toInt() ?? 1,
+      battingTeam: (json['battingTeam'] ?? '').toString(),
+      partnerships: (json['partnerships'] as List<dynamic>? ?? const [])
+          .map((e) => PartnershipDetailModel.fromJson(e as Map<String, dynamic>))
+          .toList(),
+    );
+  }
+}
+
+class MatchPartnershipsReportModel {
+  final String matchId;
+  final String status;
+  final String statusMessage;
+  final List<InningsPartnershipsModel> innings;
+  final String dataSource;
+  final String attribution;
+
+  const MatchPartnershipsReportModel({
+    required this.matchId,
+    required this.status,
+    required this.statusMessage,
+    required this.innings,
+    required this.dataSource,
+    required this.attribution,
+  });
+
+  factory MatchPartnershipsReportModel.fromJson(Map<String, dynamic> json) {
+    return MatchPartnershipsReportModel(
+      matchId: (json['matchId'] ?? '').toString(),
+      status: (json['status'] ?? 'INSUFFICIENT_DATA').toString(),
+      statusMessage: (json['statusMessage'] ?? '').toString(),
+      innings: (json['innings'] as List<dynamic>? ?? const [])
+          .map((e) => InningsPartnershipsModel.fromJson(e as Map<String, dynamic>))
+          .toList(),
+      dataSource: (json['dataSource'] ?? 'NO_ARCHIVE_DATA').toString(),
+      attribution: (json['attribution'] ?? '').toString(),
+    );
+  }
+}
+
+class WicketWisePartnershipModel {
+  final int wicketNumber;
+  final int standsCount;
+  final double averageRuns;
+  final double averageBalls;
+  final int highestRuns;
+
+  const WicketWisePartnershipModel({
+    required this.wicketNumber,
+    required this.standsCount,
+    required this.averageRuns,
+    required this.averageBalls,
+    required this.highestRuns,
+  });
+
+  factory WicketWisePartnershipModel.fromJson(Map<String, dynamic> json) {
+    return WicketWisePartnershipModel(
+      wicketNumber: (json['wicketNumber'] as num?)?.toInt() ?? 1,
+      standsCount: (json['standsCount'] as num?)?.toInt() ?? 0,
+      averageRuns: (json['averageRuns'] as num?)?.toDouble() ?? 0.0,
+      averageBalls: (json['averageBalls'] as num?)?.toDouble() ?? 0.0,
+      highestRuns: (json['highestRuns'] as num?)?.toInt() ?? 0,
+    );
+  }
+}
+
+class ArchivePartnershipRecordModel {
+  final String matchId;
+  final String format;
+  final String fixture;
+  final int inningsNumber;
+  final int wicketNumber;
+  final String? batterA;
+  final String? batterB;
+  final int runs;
+  final int legalBalls;
+  final int ballsFaced;
+  final double runRate;
+  final bool unbroken;
+
+  const ArchivePartnershipRecordModel({
+    required this.matchId,
+    required this.format,
+    required this.fixture,
+    required this.inningsNumber,
+    required this.wicketNumber,
+    this.batterA,
+    this.batterB,
+    required this.runs,
+    required this.legalBalls,
+    required this.ballsFaced,
+    required this.runRate,
+    required this.unbroken,
+  });
+
+  factory ArchivePartnershipRecordModel.fromJson(Map<String, dynamic> json) {
+    return ArchivePartnershipRecordModel(
+      matchId: (json['matchId'] ?? '').toString(),
+      format: (json['format'] ?? '').toString(),
+      fixture: (json['fixture'] ?? '').toString(),
+      inningsNumber: (json['inningsNumber'] as num?)?.toInt() ?? 1,
+      wicketNumber: (json['wicketNumber'] as num?)?.toInt() ?? 1,
+      batterA: json['batterA']?.toString(),
+      batterB: json['batterB']?.toString(),
+      runs: (json['runs'] as num?)?.toInt() ?? 0,
+      legalBalls: (json['legalBalls'] as num?)?.toInt() ?? 0,
+      ballsFaced: (json['ballsFaced'] as num?)?.toInt() ?? 0,
+      runRate: (json['runRate'] as num?)?.toDouble() ?? 0.0,
+      unbroken: json['unbroken'] as bool? ?? false,
+    );
+  }
+}
+
+class BatterPairComparisonModel {
+  final String batterA;
+  final String batterB;
+  final int standsCount;
+  final int totalRuns;
+  final double averageRuns;
+  final int highestStand;
+
+  const BatterPairComparisonModel({
+    required this.batterA,
+    required this.batterB,
+    required this.standsCount,
+    required this.totalRuns,
+    required this.averageRuns,
+    required this.highestStand,
+  });
+
+  factory BatterPairComparisonModel.fromJson(Map<String, dynamic> json) {
+    return BatterPairComparisonModel(
+      batterA: (json['batterA'] ?? '').toString(),
+      batterB: (json['batterB'] ?? '').toString(),
+      standsCount: (json['standsCount'] as num?)?.toInt() ?? 0,
+      totalRuns: (json['totalRuns'] as num?)?.toInt() ?? 0,
+      averageRuns: (json['averageRuns'] as num?)?.toDouble() ?? 0.0,
+      highestStand: (json['highestStand'] as num?)?.toInt() ?? 0,
+    );
+  }
+}
+
+class ArchivePartnershipsReportModel {
+  final String status;
+  final String statusMessage;
+  final int matchesEvaluated;
+  final int totalPartnerships;
+  final double? averagePartnershipRuns;
+  final double? averagePartnershipBalls;
+  final List<WicketWisePartnershipModel> wicketWiseBreakdown;
+  final List<ArchivePartnershipRecordModel> highestPartnerships;
+  final List<BatterPairComparisonModel> topBatterPairs;
+  final int page;
+  final int size;
+  final int totalElements;
+  final int totalPages;
+  final String dataSource;
+  final String attribution;
+
+  const ArchivePartnershipsReportModel({
+    required this.status,
+    required this.statusMessage,
+    required this.matchesEvaluated,
+    required this.totalPartnerships,
+    this.averagePartnershipRuns,
+    this.averagePartnershipBalls,
+    required this.wicketWiseBreakdown,
+    required this.highestPartnerships,
+    required this.topBatterPairs,
+    required this.page,
+    required this.size,
+    required this.totalElements,
+    required this.totalPages,
+    required this.dataSource,
+    required this.attribution,
+  });
+
+  factory ArchivePartnershipsReportModel.fromJson(Map<String, dynamic> json) {
+    return ArchivePartnershipsReportModel(
+      status: (json['status'] ?? 'INSUFFICIENT_DATA').toString(),
+      statusMessage: (json['statusMessage'] ?? '').toString(),
+      matchesEvaluated: (json['matchesEvaluated'] as num?)?.toInt() ?? 0,
+      totalPartnerships: (json['totalPartnerships'] as num?)?.toInt() ?? 0,
+      averagePartnershipRuns: (json['averagePartnershipRuns'] as num?)?.toDouble(),
+      averagePartnershipBalls: (json['averagePartnershipBalls'] as num?)?.toDouble(),
+      wicketWiseBreakdown: (json['wicketWiseBreakdown'] as List<dynamic>? ?? const [])
+          .map((e) => WicketWisePartnershipModel.fromJson(e as Map<String, dynamic>))
+          .toList(),
+      highestPartnerships: (json['highestPartnerships'] as List<dynamic>? ?? const [])
+          .map((e) => ArchivePartnershipRecordModel.fromJson(e as Map<String, dynamic>))
+          .toList(),
+      topBatterPairs: (json['topBatterPairs'] as List<dynamic>? ?? const [])
+          .map((e) => BatterPairComparisonModel.fromJson(e as Map<String, dynamic>))
+          .toList(),
+      page: (json['page'] as num?)?.toInt() ?? 0,
+      size: (json['size'] as num?)?.toInt() ?? 20,
+      totalElements: (json['totalElements'] as num?)?.toInt() ?? 0,
+      totalPages: (json['totalPages'] as num?)?.toInt() ?? 0,
+      dataSource: (json['dataSource'] ?? 'NO_ARCHIVE_DATA').toString(),
+      attribution: (json['attribution'] ?? '').toString(),
+    );
+  }
+}
+
+class VenueDirectoryItemModel {
+  final String venueId;
+  final String name;
+  final String normalizedName;
+  final String? city;
+  final String? country;
+  final int matchesCount;
+  final String? latestMatchDate;
+
+  const VenueDirectoryItemModel({
+    required this.venueId,
+    required this.name,
+    required this.normalizedName,
+    this.city,
+    this.country,
+    required this.matchesCount,
+    this.latestMatchDate,
+  });
+
+  factory VenueDirectoryItemModel.fromJson(Map<String, dynamic> json) {
+    return VenueDirectoryItemModel(
+      venueId: (json['venueId'] ?? '').toString(),
+      name: (json['name'] ?? '').toString(),
+      normalizedName: (json['normalizedName'] ?? '').toString(),
+      city: json['city']?.toString(),
+      country: json['country']?.toString(),
+      matchesCount: (json['matchesCount'] as num?)?.toInt() ?? 0,
+      latestMatchDate: json['latestMatchDate']?.toString(),
+    );
+  }
+}
+
+class VenueCandidateModel {
+  final String venueId;
+  final String name;
+  final String? city;
+  final String? country;
+
+  const VenueCandidateModel({
+    required this.venueId,
+    required this.name,
+    this.city,
+    this.country,
+  });
+
+  factory VenueCandidateModel.fromJson(Map<String, dynamic> json) {
+    return VenueCandidateModel(
+      venueId: (json['venueId'] ?? '').toString(),
+      name: (json['name'] ?? '').toString(),
+      city: json['city']?.toString(),
+      country: json['country']?.toString(),
+    );
+  }
+}
+
+class TossImpactModel {
+  final int tossWinsConverted;
+  final int tossTotalWithMetadata;
+  final int batFirstAfterTossCount;
+  final int fieldFirstAfterTossCount;
+  final int batFirstAfterTossWins;
+  final int fieldFirstAfterTossWins;
+
+  const TossImpactModel({
+    required this.tossWinsConverted,
+    required this.tossTotalWithMetadata,
+    required this.batFirstAfterTossCount,
+    required this.fieldFirstAfterTossCount,
+    required this.batFirstAfterTossWins,
+    required this.fieldFirstAfterTossWins,
+  });
+
+  factory TossImpactModel.fromJson(Map<String, dynamic> json) {
+    return TossImpactModel(
+      tossWinsConverted: (json['tossWinsConverted'] as num?)?.toInt() ?? 0,
+      tossTotalWithMetadata: (json['tossTotalWithMetadata'] as num?)?.toInt() ?? 0,
+      batFirstAfterTossCount: (json['batFirstAfterTossCount'] as num?)?.toInt() ?? 0,
+      fieldFirstAfterTossCount: (json['fieldFirstAfterTossCount'] as num?)?.toInt() ?? 0,
+      batFirstAfterTossWins: (json['batFirstAfterTossWins'] as num?)?.toInt() ?? 0,
+      fieldFirstAfterTossWins: (json['fieldFirstAfterTossWins'] as num?)?.toInt() ?? 0,
+    );
+  }
+}
+
+class VenueLeaderModel {
+  final String playerName;
+  final int primaryValue;
+  final int matches;
+
+  const VenueLeaderModel({
+    required this.playerName,
+    required this.primaryValue,
+    required this.matches,
+  });
+
+  factory VenueLeaderModel.fromJson(Map<String, dynamic> json) {
+    return VenueLeaderModel(
+      playerName: (json['playerName'] ?? '').toString(),
+      primaryValue: (json['primaryValue'] as num?)?.toInt() ?? 0,
+      matches: (json['matches'] as num?)?.toInt() ?? 0,
+    );
+  }
+}
+
+class VenueFormatSplitModel {
+  final String format;
+  final int matchesCount;
+
+  const VenueFormatSplitModel({required this.format, required this.matchesCount});
+
+  factory VenueFormatSplitModel.fromJson(Map<String, dynamic> json) {
+    return VenueFormatSplitModel(
+      format: (json['format'] ?? '').toString(),
+      matchesCount: (json['matchesCount'] as num?)?.toInt() ?? 0,
+    );
+  }
+}
+
+class VenueSeasonSplitModel {
+  final String season;
+  final int matchesCount;
+
+  const VenueSeasonSplitModel({required this.season, required this.matchesCount});
+
+  factory VenueSeasonSplitModel.fromJson(Map<String, dynamic> json) {
+    return VenueSeasonSplitModel(
+      season: (json['season'] ?? '').toString(),
+      matchesCount: (json['matchesCount'] as num?)?.toInt() ?? 0,
+    );
+  }
+}
+
+class VenueMatchSummaryModel {
+  final String matchId;
+  final String format;
+  final String? matchDate;
+  final String teamA;
+  final String teamB;
+  final String outcomeType;
+  final String? winnerTeam;
+  final String? resultSummary;
+
+  const VenueMatchSummaryModel({
+    required this.matchId,
+    required this.format,
+    this.matchDate,
+    required this.teamA,
+    required this.teamB,
+    required this.outcomeType,
+    this.winnerTeam,
+    this.resultSummary,
+  });
+
+  factory VenueMatchSummaryModel.fromJson(Map<String, dynamic> json) {
+    return VenueMatchSummaryModel(
+      matchId: (json['matchId'] ?? '').toString(),
+      format: (json['format'] ?? '').toString(),
+      matchDate: json['matchDate']?.toString(),
+      teamA: (json['teamA'] ?? '').toString(),
+      teamB: (json['teamB'] ?? '').toString(),
+      outcomeType: (json['outcomeType'] ?? '').toString(),
+      winnerTeam: json['winnerTeam']?.toString(),
+      resultSummary: json['resultSummary']?.toString(),
+    );
+  }
+}
+
+class VenueAnalyticsReportModel {
+  final String? venueId;
+  final String name;
+  final String? city;
+  final String? country;
+  final String status;
+  final String statusMessage;
+  final int earlyDescriptiveThreshold;
+  final int comparativeThreshold;
+  final int matchesEvaluated;
+  final int decidedMatches;
+  final int completedNonDecidedMatches;
+  final String coverageSummary;
+  final double? avgFirstInningsScore;
+  final double? avgSecondInningsScore;
+  final int? highestTeamTotal;
+  final int? lowestTeamTotal;
+  final int battingFirstWins;
+  final int chasingWins;
+  final int ties;
+  final int draws;
+  final int noResults;
+  final TossImpactModel? tossImpact;
+  final String venueCharacterLabel;
+  final bool paceVsSpinAvailable;
+  final String paceVsSpinNote;
+  final List<VenueLeaderModel> topBatters;
+  final List<VenueLeaderModel> topBowlers;
+  final List<VenueFormatSplitModel> byFormat;
+  final List<VenueSeasonSplitModel> bySeason;
+  final List<VenueMatchSummaryModel> recentMatches;
+  final List<VenueCandidateModel> ambiguousVenueCandidates;
+  final String dataSource;
+  final String attribution;
+
+  const VenueAnalyticsReportModel({
+    this.venueId,
+    required this.name,
+    this.city,
+    this.country,
+    required this.status,
+    required this.statusMessage,
+    required this.earlyDescriptiveThreshold,
+    required this.comparativeThreshold,
+    required this.matchesEvaluated,
+    required this.decidedMatches,
+    required this.completedNonDecidedMatches,
+    required this.coverageSummary,
+    this.avgFirstInningsScore,
+    this.avgSecondInningsScore,
+    this.highestTeamTotal,
+    this.lowestTeamTotal,
+    required this.battingFirstWins,
+    required this.chasingWins,
+    required this.ties,
+    required this.draws,
+    required this.noResults,
+    this.tossImpact,
+    required this.venueCharacterLabel,
+    required this.paceVsSpinAvailable,
+    required this.paceVsSpinNote,
+    required this.topBatters,
+    required this.topBowlers,
+    required this.byFormat,
+    required this.bySeason,
+    required this.recentMatches,
+    required this.ambiguousVenueCandidates,
+    required this.dataSource,
+    required this.attribution,
+  });
+
+  factory VenueAnalyticsReportModel.fromJson(Map<String, dynamic> json) {
+    final tossMap = json['tossImpact'] as Map<String, dynamic>?;
+    return VenueAnalyticsReportModel(
+      venueId: json['venueId']?.toString(),
+      name: (json['name'] ?? '').toString(),
+      city: json['city']?.toString(),
+      country: json['country']?.toString(),
+      status: (json['status'] ?? 'INSUFFICIENT_DATA').toString(),
+      statusMessage: (json['statusMessage'] ?? '').toString(),
+      earlyDescriptiveThreshold: (json['earlyDescriptiveThreshold'] as num?)?.toInt() ?? 5,
+      comparativeThreshold: (json['comparativeThreshold'] as num?)?.toInt() ?? 15,
+      matchesEvaluated: (json['matchesEvaluated'] as num?)?.toInt() ?? 0,
+      decidedMatches: (json['decidedMatches'] as num?)?.toInt() ?? 0,
+      completedNonDecidedMatches: (json['completedNonDecidedMatches'] as num?)?.toInt() ?? 0,
+      coverageSummary: (json['coverageSummary'] ?? '').toString(),
+      avgFirstInningsScore: (json['avgFirstInningsScore'] as num?)?.toDouble(),
+      avgSecondInningsScore: (json['avgSecondInningsScore'] as num?)?.toDouble(),
+      highestTeamTotal: (json['highestTeamTotal'] as num?)?.toInt(),
+      lowestTeamTotal: (json['lowestTeamTotal'] as num?)?.toInt(),
+      battingFirstWins: (json['battingFirstWins'] as num?)?.toInt() ?? 0,
+      chasingWins: (json['chasingWins'] as num?)?.toInt() ?? 0,
+      ties: (json['ties'] as num?)?.toInt() ?? 0,
+      draws: (json['draws'] as num?)?.toInt() ?? 0,
+      noResults: (json['noResults'] as num?)?.toInt() ?? 0,
+      tossImpact: tossMap != null ? TossImpactModel.fromJson(tossMap) : null,
+      venueCharacterLabel: (json['venueCharacterLabel'] ?? '').toString(),
+      paceVsSpinAvailable: json['paceVsSpinAvailable'] as bool? ?? false,
+      paceVsSpinNote: (json['paceVsSpinNote'] ?? '').toString(),
+      topBatters: (json['topBatters'] as List<dynamic>? ?? const [])
+          .map((e) => VenueLeaderModel.fromJson(e as Map<String, dynamic>))
+          .toList(),
+      topBowlers: (json['topBowlers'] as List<dynamic>? ?? const [])
+          .map((e) => VenueLeaderModel.fromJson(e as Map<String, dynamic>))
+          .toList(),
+      byFormat: (json['byFormat'] as List<dynamic>? ?? const [])
+          .map((e) => VenueFormatSplitModel.fromJson(e as Map<String, dynamic>))
+          .toList(),
+      bySeason: (json['bySeason'] as List<dynamic>? ?? const [])
+          .map((e) => VenueSeasonSplitModel.fromJson(e as Map<String, dynamic>))
+          .toList(),
+      recentMatches: (json['recentMatches'] as List<dynamic>? ?? const [])
+          .map((e) => VenueMatchSummaryModel.fromJson(e as Map<String, dynamic>))
+          .toList(),
+      ambiguousVenueCandidates: (json['ambiguousVenueCandidates'] as List<dynamic>? ?? const [])
+          .map((e) => VenueCandidateModel.fromJson(e as Map<String, dynamic>))
+          .toList(),
+      dataSource: (json['dataSource'] ?? 'NO_ARCHIVE_DATA').toString(),
+      attribution: (json['attribution'] ?? '').toString(),
+    );
+  }
+}
+
+class PredictionCoverageModel {
+  final int totalDecidedCanonicalMatches;
+  final int matchesWithPredictions;
+  final int totalPredictions;
+  final double coveragePercentage;
+
+  const PredictionCoverageModel({
+    required this.totalDecidedCanonicalMatches,
+    required this.matchesWithPredictions,
+    required this.totalPredictions,
+    required this.coveragePercentage,
+  });
+
+  factory PredictionCoverageModel.fromJson(Map<String, dynamic> json) {
+    return PredictionCoverageModel(
+      totalDecidedCanonicalMatches: (json['totalDecidedCanonicalMatches'] as num?)?.toInt() ?? 0,
+      matchesWithPredictions: (json['matchesWithPredictions'] as num?)?.toInt() ?? 0,
+      totalPredictions: (json['totalPredictions'] as num?)?.toInt() ?? 0,
+      coveragePercentage: (json['coveragePercentage'] as num?)?.toDouble() ?? 0.0,
+    );
+  }
+}
+
+class ExclusionBreakdownModel {
+  final int totalExamined;
+  final int eligibleSnapshots;
+  final int distinctMatches;
+  final int excludedSnapshots;
+  final int missingProbability;
+  final int invalidProbability;
+  final int unsupportedOutcome;
+  final int missingActualResult;
+
+  const ExclusionBreakdownModel({
+    required this.totalExamined,
+    required this.eligibleSnapshots,
+    required this.distinctMatches,
+    required this.excludedSnapshots,
+    required this.missingProbability,
+    required this.invalidProbability,
+    required this.unsupportedOutcome,
+    required this.missingActualResult,
+  });
+
+  factory ExclusionBreakdownModel.fromJson(Map<String, dynamic> json) {
+    return ExclusionBreakdownModel(
+      totalExamined: (json['totalExamined'] as num?)?.toInt() ?? 0,
+      eligibleSnapshots: (json['eligibleSnapshots'] as num?)?.toInt() ?? 0,
+      distinctMatches: (json['distinctMatches'] as num?)?.toInt() ?? 0,
+      excludedSnapshots: (json['excludedSnapshots'] as num?)?.toInt() ?? 0,
+      missingProbability: (json['missingProbability'] as num?)?.toInt() ?? 0,
+      invalidProbability: (json['invalidProbability'] as num?)?.toInt() ?? 0,
+      unsupportedOutcome: (json['unsupportedOutcome'] as num?)?.toInt() ?? 0,
+      missingActualResult: (json['missingActualResult'] as num?)?.toInt() ?? 0,
+    );
+  }
+}
+
+class CalibrationBinModel {
+  final String rangeLabel;
+  final double lowerBound;
+  final double upperBound;
+  final int count;
+  final double meanPredictedProbability;
+  final double actualWinRate;
+
+  const CalibrationBinModel({
+    required this.rangeLabel,
+    required this.lowerBound,
+    required this.upperBound,
+    required this.count,
+    required this.meanPredictedProbability,
+    required this.actualWinRate,
+  });
+
+  factory CalibrationBinModel.fromJson(Map<String, dynamic> json) {
+    return CalibrationBinModel(
+      rangeLabel: (json['rangeLabel'] ?? '').toString(),
+      lowerBound: (json['lowerBound'] as num?)?.toDouble() ?? 0.0,
+      upperBound: (json['upperBound'] as num?)?.toDouble() ?? 0.0,
+      count: (json['count'] as num?)?.toInt() ?? 0,
+      meanPredictedProbability: (json['meanPredictedProbability'] as num?)?.toDouble() ?? 0.0,
+      actualWinRate: (json['actualWinRate'] as num?)?.toDouble() ?? 0.0,
+    );
+  }
+}
+
+class CalibrationSliceModel {
+  final String key;
+  final int matchesCount;
+  final int predictionsCount;
+  final double brierScore;
+  final double logLoss;
+
+  const CalibrationSliceModel({
+    required this.key,
+    required this.matchesCount,
+    required this.predictionsCount,
+    required this.brierScore,
+    required this.logLoss,
+  });
+
+  factory CalibrationSliceModel.fromJson(Map<String, dynamic> json) {
+    return CalibrationSliceModel(
+      key: (json['key'] ?? '').toString(),
+      matchesCount: (json['matchesCount'] as num?)?.toInt() ?? 0,
+      predictionsCount: (json['predictionsCount'] as num?)?.toInt() ?? 0,
+      brierScore: (json['brierScore'] as num?)?.toDouble() ?? 0.0,
+      logLoss: (json['logLoss'] as num?)?.toDouble() ?? 0.0,
+    );
+  }
+}
+
+class PersistedCalibrationMetricsModel {
+  final String weightingMethodology;
+  final int distinctMatches;
+  final int eligibleSnapshots;
+  final double brierScore;
+  final double logLoss;
+  final double expectedCalibrationError;
+  final double accuracyAt50Percent;
+  final double snapshotWeightedBrierScore;
+  final double snapshotWeightedLogLoss;
+  final List<CalibrationBinModel> calibrationBins;
+  final List<CalibrationSliceModel> byModelSource;
+  final List<CalibrationSliceModel> byFormat;
+
+  const PersistedCalibrationMetricsModel({
+    required this.weightingMethodology,
+    required this.distinctMatches,
+    required this.eligibleSnapshots,
+    required this.brierScore,
+    required this.logLoss,
+    required this.expectedCalibrationError,
+    required this.accuracyAt50Percent,
+    required this.snapshotWeightedBrierScore,
+    required this.snapshotWeightedLogLoss,
+    required this.calibrationBins,
+    required this.byModelSource,
+    required this.byFormat,
+  });
+
+  factory PersistedCalibrationMetricsModel.fromJson(Map<String, dynamic> json) {
+    return PersistedCalibrationMetricsModel(
+      weightingMethodology: (json['weightingMethodology'] ?? 'EQUAL_PER_MATCH').toString(),
+      distinctMatches: (json['distinctMatches'] as num?)?.toInt() ?? 0,
+      eligibleSnapshots: (json['eligibleSnapshots'] as num?)?.toInt() ?? 0,
+      brierScore: (json['brierScore'] as num?)?.toDouble() ?? 0.0,
+      logLoss: (json['logLoss'] as num?)?.toDouble() ?? 0.0,
+      expectedCalibrationError: (json['expectedCalibrationError'] as num?)?.toDouble() ?? 0.0,
+      accuracyAt50Percent: (json['accuracyAt50Percent'] as num?)?.toDouble() ?? 0.0,
+      snapshotWeightedBrierScore: (json['snapshotWeightedBrierScore'] as num?)?.toDouble() ?? 0.0,
+      snapshotWeightedLogLoss: (json['snapshotWeightedLogLoss'] as num?)?.toDouble() ?? 0.0,
+      calibrationBins: (json['calibrationBins'] as List<dynamic>? ?? const [])
+          .map((e) => CalibrationBinModel.fromJson(e as Map<String, dynamic>))
+          .toList(),
+      byModelSource: (json['byModelSource'] as List<dynamic>? ?? const [])
+          .map((e) => CalibrationSliceModel.fromJson(e as Map<String, dynamic>))
+          .toList(),
+      byFormat: (json['byFormat'] as List<dynamic>? ?? const [])
+          .map((e) => CalibrationSliceModel.fromJson(e as Map<String, dynamic>))
+          .toList(),
+    );
+  }
+}
+
+class HeuristicBacktestSummaryModel {
+  final int totalMatchesEvaluated;
+  final int totalSnapshotsEvaluated;
+  final double brierScore;
+  final double logLoss;
+  final double accuracyAt50Percent;
+  final double expectedCalibrationError;
+  final List<CalibrationBinModel> calibrationBins;
+  final String datasetSource;
+  final String honestyDisclaimer;
+
+  const HeuristicBacktestSummaryModel({
+    required this.totalMatchesEvaluated,
+    required this.totalSnapshotsEvaluated,
+    required this.brierScore,
+    required this.logLoss,
+    required this.accuracyAt50Percent,
+    required this.expectedCalibrationError,
+    required this.calibrationBins,
+    required this.datasetSource,
+    required this.honestyDisclaimer,
+  });
+
+  factory HeuristicBacktestSummaryModel.fromJson(Map<String, dynamic> json) {
+    return HeuristicBacktestSummaryModel(
+      totalMatchesEvaluated: (json['totalMatchesEvaluated'] as num?)?.toInt() ?? 0,
+      totalSnapshotsEvaluated: (json['totalSnapshotsEvaluated'] as num?)?.toInt() ?? 0,
+      brierScore: (json['brierScore'] as num?)?.toDouble() ?? 0.0,
+      logLoss: (json['logLoss'] as num?)?.toDouble() ?? 0.0,
+      accuracyAt50Percent: (json['accuracyAt50Percent'] as num?)?.toDouble() ?? 0.0,
+      expectedCalibrationError: (json['expectedCalibrationError'] as num?)?.toDouble() ?? 0.0,
+      calibrationBins: (json['calibrationBins'] as List<dynamic>? ?? const [])
+          .map((e) => CalibrationBinModel.fromJson(e as Map<String, dynamic>))
+          .toList(),
+      datasetSource: (json['datasetSource'] ?? '').toString(),
+      honestyDisclaimer: (json['honestyDisclaimer'] ?? '').toString(),
+    );
+  }
+}
+
+class ModelCalibrationReportModel {
+  final String status;
+  final String statusMessage;
+  final bool predictionTimingVerified;
+  final String predictionTimingStatus;
+  final String predictionTimingNote;
+  final bool mlEnabled;
+  final int promotedModelCount;
+  final String? promotedModelVersion;
+  final PredictionCoverageModel persistedPredictionCoverage;
+  final ExclusionBreakdownModel exclusionBreakdown;
+  final PersistedCalibrationMetricsModel? persistedCalibration;
+  final List<Map<String, dynamic>> offlineEvaluations;
+  final HeuristicBacktestSummaryModel? heuristicBacktest;
+  final String honestyDisclaimer;
+
+  const ModelCalibrationReportModel({
+    required this.status,
+    required this.statusMessage,
+    required this.predictionTimingVerified,
+    required this.predictionTimingStatus,
+    required this.predictionTimingNote,
+    required this.mlEnabled,
+    required this.promotedModelCount,
+    this.promotedModelVersion,
+    required this.persistedPredictionCoverage,
+    required this.exclusionBreakdown,
+    this.persistedCalibration,
+    required this.offlineEvaluations,
+    this.heuristicBacktest,
+    required this.honestyDisclaimer,
+  });
+
+  factory ModelCalibrationReportModel.fromJson(Map<String, dynamic> json) {
+    final calMap = json['persistedCalibration'] as Map<String, dynamic>?;
+    final heurMap = json['heuristicBacktest'] as Map<String, dynamic>?;
+    return ModelCalibrationReportModel(
+      status: (json['status'] ?? 'INSUFFICIENT_DATA').toString(),
+      statusMessage: (json['statusMessage'] ?? '').toString(),
+      predictionTimingVerified: json['predictionTimingVerified'] as bool? ?? false,
+      predictionTimingStatus: (json['predictionTimingStatus'] ?? 'NOT_VERIFIABLE').toString(),
+      predictionTimingNote: (json['predictionTimingNote'] ?? '').toString(),
+      mlEnabled: json['mlEnabled'] as bool? ?? false,
+      promotedModelCount: (json['promotedModelCount'] as num?)?.toInt() ?? 0,
+      promotedModelVersion: json['promotedModelVersion']?.toString(),
+      persistedPredictionCoverage: PredictionCoverageModel.fromJson(
+        (json['persistedPredictionCoverage'] as Map<String, dynamic>?) ?? const {},
+      ),
+      exclusionBreakdown: ExclusionBreakdownModel.fromJson(
+        (json['exclusionBreakdown'] as Map<String, dynamic>?) ?? const {},
+      ),
+      persistedCalibration: calMap != null ? PersistedCalibrationMetricsModel.fromJson(calMap) : null,
+      offlineEvaluations: (json['offlineEvaluations'] as List<dynamic>? ?? const [])
+          .map((e) => Map<String, dynamic>.from(e as Map))
+          .toList(),
+      heuristicBacktest: heurMap != null ? HeuristicBacktestSummaryModel.fromJson(heurMap) : null,
+      honestyDisclaimer: (json['honestyDisclaimer'] ?? '').toString(),
+    );
+  }
+}

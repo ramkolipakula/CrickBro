@@ -22,6 +22,8 @@ class HomeScreen extends StatefulWidget {
   final VoidCallback? onOpenArchive;
   final VoidCallback? onOpenMatchups;
   final VoidCallback? onOpenCompare;
+  final VoidCallback? onOpenVenues;
+  final VoidCallback? onOpenPhasePartnerships;
 
   const HomeScreen({
     super.key,
@@ -36,6 +38,8 @@ class HomeScreen extends StatefulWidget {
     this.onOpenArchive,
     this.onOpenMatchups,
     this.onOpenCompare,
+    this.onOpenVenues,
+    this.onOpenPhasePartnerships,
   });
 
   @override
@@ -361,6 +365,31 @@ class _HomeScreenState extends State<HomeScreen> {
                           onPressed: widget.onOpenCompare,
                           icon: const Icon(LucideIcons.scale, size: 16),
                           label: const Text('Compare'),
+                        ),
+                      ),
+                  ],
+                ),
+              ],
+              if (widget.onOpenVenues != null || widget.onOpenPhasePartnerships != null) ...[
+                const SizedBox(height: CrickSpacing.sm),
+                Row(
+                  children: [
+                    if (widget.onOpenVenues != null)
+                      Expanded(
+                        child: OutlinedButton.icon(
+                          onPressed: widget.onOpenVenues,
+                          icon: const Icon(LucideIcons.mapPin, size: 16),
+                          label: const Text('Venues'),
+                        ),
+                      ),
+                    if (widget.onOpenVenues != null && widget.onOpenPhasePartnerships != null)
+                      const SizedBox(width: CrickSpacing.md),
+                    if (widget.onOpenPhasePartnerships != null)
+                      Expanded(
+                        child: OutlinedButton.icon(
+                          onPressed: widget.onOpenPhasePartnerships,
+                          icon: const Icon(LucideIcons.barChart3, size: 16),
+                          label: const Text('Phases & Stands'),
                         ),
                       ),
                   ],
