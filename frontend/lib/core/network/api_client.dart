@@ -9,11 +9,13 @@ class ApiException implements Exception {
   final int? statusCode;
   final String message;
   final bool isNetworkError;
+  final Duration? retryAfter;
 
   const ApiException({
     this.statusCode,
     required this.message,
     this.isNetworkError = false,
+    this.retryAfter,
   });
 
   @override
@@ -91,9 +93,11 @@ class ApiClient {
       if (response.statusCode == 401) {
         onUnauthorized?.call();
       }
+      final retryAfter = response.statusCode == 429 ? parseRetryAfter(response.headers) : null;
       throw ApiException(
         statusCode: response.statusCode,
-        message: _extractErrorMessage(response.statusCode, bodyText),
+        message: _extractErrorMessage(response.statusCode, bodyText, retryAfter: retryAfter),
+        retryAfter: retryAfter,
       );
     } on TimeoutException {
       throw const ApiException(message: 'Request timed out', isNetworkError: true);
@@ -174,9 +178,11 @@ class ApiClient {
       if (response.statusCode == 401) {
         onUnauthorized?.call();
       }
+      final retryAfter = response.statusCode == 429 ? parseRetryAfter(response.headers) : null;
       throw ApiException(
         statusCode: response.statusCode,
-        message: _extractErrorMessage(response.statusCode, bodyText),
+        message: _extractErrorMessage(response.statusCode, bodyText, retryAfter: retryAfter),
+        retryAfter: retryAfter,
       );
     } on TimeoutException {
       throw const ApiException(
@@ -196,17 +202,55 @@ class ApiClient {
     }
   }
 
-  String _extractErrorMessage(int statusCode, String bodyText) {
+  /// Maximum Retry-After delay honored by the client (15 minutes) to prevent
+  /// unreasonable or maliciously large server-supplied wait durations.
+  static const Duration maxRetryAfter = Duration(minutes: 15);
+
+  static Duration? parseRetryAfter(Map<String, String> headers) {
+    String? raw;
+    for (final entry in headers.entries) {
+      if (entry.key.toLowerCase() == 'retry-after') {
+        raw = entry.value.trim();
+        break;
+      }
+    }
+    if (raw == null || raw.isEmpty) return null;
+    final seconds = int.tryParse(raw);
+    if (seconds != null) {
+      if (seconds <= 0) return Duration.zero;
+      final parsed = Duration(seconds: seconds);
+      return parsed > maxRetryAfter ? maxRetryAfter : parsed;
+    }
+    try {
+      final target = HttpDate.parse(raw);
+      final diff = target.difference(DateTime.now().toUtc());
+      if (diff.isNegative) return Duration.zero;
+      return diff > maxRetryAfter ? maxRetryAfter : diff;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  String _extractErrorMessage(int statusCode, String bodyText, {Duration? retryAfter}) {
     try {
       final parsed = jsonDecode(bodyText);
       if (parsed is Map && parsed['message'] is String && (parsed['message'] as String).trim().isNotEmpty) {
-        return parsed['message'] as String;
+        final msg = (parsed['message'] as String).trim();
+        if (statusCode == 429 && retryAfter != null && retryAfter.inSeconds > 0 && !msg.contains('retry in')) {
+          return '$msg (retry in ${retryAfter.inSeconds}s)';
+        }
+        return msg;
       }
     } catch (_) {}
     if (statusCode == 401) return 'Authentication required';
     if (statusCode == 403) return 'Operator authorization required for this action';
     if (statusCode == 413) return 'Uploaded archive exceeds the 25MB limit';
-    if (statusCode == 429) return 'Rate limit exceeded. Please wait before retrying.';
+    if (statusCode == 429) {
+      if (retryAfter != null && retryAfter.inSeconds > 0) {
+        return 'Rate limit exceeded. Please retry in ${retryAfter.inSeconds}s.';
+      }
+      return 'Rate limit exceeded. Please wait before retrying.';
+    }
     return 'Server responded with $statusCode';
   }
 
@@ -221,9 +265,11 @@ class ApiClient {
       if (response.statusCode == 401) {
         onUnauthorized?.call();
       }
+      final retryAfter = response.statusCode == 429 ? parseRetryAfter(response.headers) : null;
       throw ApiException(
         statusCode: response.statusCode,
-        message: _extractErrorMessage(response.statusCode, bodyText),
+        message: _extractErrorMessage(response.statusCode, bodyText, retryAfter: retryAfter),
+        retryAfter: retryAfter,
       );
     } on TimeoutException {
       throw const ApiException(

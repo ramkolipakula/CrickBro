@@ -1,3 +1,7 @@
+# Production / Supabase profile.
+# For PgBouncer transaction pooling (port 6543), set SUPABASE_DB_URL with
+# ?prepareThreshold=0&sslmode=require and configure role-level timeout:
+#   ALTER ROLE crickbro_app SET statement_timeout = '15s';
 spring:
   datasource:
     url: ${SUPABASE_DB_URL}
@@ -10,10 +14,16 @@ spring:
       connection-timeout: ${DB_POOL_CONNECTION_TIMEOUT_MS:20000}
       idle-timeout: ${DB_POOL_IDLE_TIMEOUT_MS:300000}
       max-lifetime: ${DB_POOL_MAX_LIFETIME_MS:1200000}
+      validation-timeout: 5000
+      connection-init-sql: "SET statement_timeout = ${DB_STATEMENT_TIMEOUT_MS:15000}"
       data-source-properties:
         sslmode: ${SUPABASE_DB_SSLMODE:require}
   jpa:
     properties:
+      jakarta:
+        persistence:
+          query:
+            timeout: ${DB_QUERY_TIMEOUT_MS:10000}
       hibernate:
         default_schema: ${CRICKBRO_DB_SCHEMA:crickbro}
   flyway:

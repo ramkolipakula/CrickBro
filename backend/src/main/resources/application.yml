@@ -28,11 +28,16 @@ spring:
       idle-timeout: ${DB_POOL_IDLE_TIMEOUT_MS:300000}
       max-lifetime: ${DB_POOL_MAX_LIFETIME_MS:1200000}
       validation-timeout: 5000
+      connection-init-sql: "SET statement_timeout = ${DB_STATEMENT_TIMEOUT_MS:15000}"
   jpa:
     hibernate:
       ddl-auto: validate
     open-in-view: false
     properties:
+      jakarta:
+        persistence:
+          query:
+            timeout: ${DB_QUERY_TIMEOUT_MS:10000}
       hibernate:
         default_schema: ${CRICKBRO_DB_SCHEMA:public}
         jdbc:

@@ -1,18 +1,24 @@
 package com.crickbro.historical;
 
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayDeque;
-import java.util.LinkedHashMap;
+import java.util.HashMap;
 import java.util.Map;
 import java.util.UUID;
 
 /**
- * Instance-local sliding-window rate limiter with separated, bounded LRU bucket stores
- * for ingestion vs. historical browsing.
+ * Instance-local sliding-window rate limiter with separated, bounded bucket stores
+ * for ingestion, historical browsing, and AI companion chat.
+ *
+ * <p><strong>Bounded Capacity &amp; Overflow:</strong> Each store tracks up to {@code maxKeys}
+ * distinct identities. Once capacity is reached, existing active buckets are never evicted;
+ * additional new identities share a single bounded overflow bucket so identity churn cannot
+ * reset an active user's quota.
  *
  * <p><strong>Limitations:</strong> Rate-limit counters are stored in local JVM memory and are not
  * shared across horizontal replicas or persisted across restarts. In multi-instance deployments,
@@ -23,23 +29,38 @@ public class HistoricalRateLimiter {
 
     private static final int MAX_IMPORT_KEYS = 2048;
     private static final int MAX_BROWSE_KEYS = 4096;
+    private static final int MAX_AI_CHAT_KEYS = 4096;
 
     private final int importMaxRequests;
     private final int browseMaxRequests;
+    private final int aiChatMaxRequests;
     private final Duration windowDuration;
     private final RateBucketStore importStore;
     private final RateBucketStore browseStore;
+    private final RateBucketStore aiChatStore;
 
+    public HistoricalRateLimiter(
+            int importMaxRequests,
+            int browseMaxRequests,
+            long windowSeconds
+    ) {
+        this(importMaxRequests, browseMaxRequests, 30, windowSeconds);
+    }
+
+    @Autowired
     public HistoricalRateLimiter(
             @Value("${crickbro.historical.rate-limit.import-max-requests:20}") int importMaxRequests,
             @Value("${crickbro.historical.rate-limit.browse-max-requests:120}") int browseMaxRequests,
+            @Value("${crickbro.historical.rate-limit.ai-chat-max-requests:30}") int aiChatMaxRequests,
             @Value("${crickbro.historical.rate-limit.window-seconds:60}") long windowSeconds
     ) {
         this.importMaxRequests = Math.max(1, importMaxRequests);
         this.browseMaxRequests = Math.max(1, browseMaxRequests);
+        this.aiChatMaxRequests = Math.max(1, aiChatMaxRequests);
         this.windowDuration = Duration.ofSeconds(Math.max(1L, windowSeconds));
         this.importStore = new RateBucketStore(MAX_IMPORT_KEYS, this.importMaxRequests, this.windowDuration);
         this.browseStore = new RateBucketStore(MAX_BROWSE_KEYS, this.browseMaxRequests, this.windowDuration);
+        this.aiChatStore = new RateBucketStore(MAX_AI_CHAT_KEYS, this.aiChatMaxRequests, this.windowDuration);
     }
 
     public void checkImportAllowed(UUID operatorId, String clientIp) {
@@ -66,6 +87,16 @@ public class HistoricalRateLimiter {
         );
     }
 
+    public void checkAiChatAllowed(UUID authenticatedUserId, String clientIp) {
+        String key = authenticatedUserId != null
+                ? "ai-chat:user:" + authenticatedUserId
+                : "ai-chat:ip:" + normalizeIp(clientIp);
+        aiChatStore.checkAndRecord(
+                key,
+                "AI chat rate limit exceeded (" + aiChatMaxRequests + " requests per " + windowDuration.toSeconds() + "s)"
+        );
+    }
+
     private static String normalizeIp(String clientIp) {
         return (clientIp != null && !clientIp.isBlank()) ? clientIp.trim() : "unknown";
     }
@@ -75,23 +106,28 @@ public class HistoricalRateLimiter {
         private final int maxRequests;
         private final Duration windowDuration;
         private final Map<String, ArrayDeque<Instant>> buckets;
+        private final ArrayDeque<Instant> overflowBucket;
 
         private RateBucketStore(int maxKeys, int maxRequests, Duration windowDuration) {
             this.maxKeys = maxKeys;
             this.maxRequests = maxRequests;
             this.windowDuration = windowDuration;
-            this.buckets = new LinkedHashMap<>(256, 0.75f, true) {
-                @Override
-                protected boolean removeEldestEntry(Map.Entry<String, ArrayDeque<Instant>> eldest) {
-                    return size() > RateBucketStore.this.maxKeys;
-                }
-            };
+            this.buckets = new HashMap<>(256);
+            this.overflowBucket = new ArrayDeque<>();
         }
 
         private synchronized void checkAndRecord(String key, String message) {
             Instant now = Instant.now();
             Instant cutoff = now.minus(windowDuration);
-            ArrayDeque<Instant> timestamps = buckets.computeIfAbsent(key, ignored -> new ArrayDeque<>());
+            ArrayDeque<Instant> timestamps = buckets.get(key);
+            if (timestamps == null) {
+                if (buckets.size() < maxKeys) {
+                    timestamps = new ArrayDeque<>();
+                    buckets.put(key, timestamps);
+                } else {
+                    timestamps = overflowBucket;
+                }
+            }
             while (!timestamps.isEmpty() && timestamps.peekFirst().isBefore(cutoff)) {
                 timestamps.pollFirst();
             }

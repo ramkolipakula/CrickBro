@@ -526,21 +526,26 @@ class HistoricalIngestionHardeningTest extends PostgresIntegrationTestSupport {
 
         // Flood 5000 distinct browse IPs (> MAX_BROWSE_KEYS=4096); must NEVER clear active import buckets
         for (int i = 0; i < 5000; i++) {
-            isolatedLimiter.checkBrowseAllowed(null, "172.16." + (i / 256) + "." + (i % 256));
+            try {
+                isolatedLimiter.checkBrowseAllowed(null, "172.16." + (i / 256) + "." + (i % 256));
+            } catch (RateLimitExceededException ignored) {
+                // Expected once browse store reaches capacity and spills into shared overflow
+            }
         }
 
         assertThatThrownBy(() -> isolatedLimiter.checkImportAllowed(operatorId, "10.0.0.1"))
                 .isInstanceOf(RateLimitExceededException.class);
 
         // Authenticated browse uses user identity independently from shared client IP
+        HistoricalRateLimiter userScopedLimiter = new HistoricalRateLimiter(2, 5, 60);
         UUID viewerA = UUID.randomUUID();
         UUID viewerB = UUID.randomUUID();
         for (int i = 0; i < 5; i++) {
-            isolatedLimiter.checkBrowseAllowed(viewerA, "203.0.113.10");
+            userScopedLimiter.checkBrowseAllowed(viewerA, "203.0.113.10");
         }
-        assertThatThrownBy(() -> isolatedLimiter.checkBrowseAllowed(viewerA, "203.0.113.10"))
+        assertThatThrownBy(() -> userScopedLimiter.checkBrowseAllowed(viewerA, "203.0.113.10"))
                 .isInstanceOf(RateLimitExceededException.class);
-        isolatedLimiter.checkBrowseAllowed(viewerB, "203.0.113.10");
+        userScopedLimiter.checkBrowseAllowed(viewerB, "203.0.113.10");
     }
 
     @Test

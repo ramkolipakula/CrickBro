@@ -6,7 +6,10 @@ import com.crickbro.ai.AiCompanionService.AiConversationDetailDto;
 import com.crickbro.ai.AiCompanionService.AiConversationSummaryDto;
 import com.crickbro.ai.AiCompanionService.CreateConversationRequest;
 import com.crickbro.api.PaginationHeaders;
+import com.crickbro.historical.HistoricalRateLimiter;
+import com.crickbro.security.CurrentUserContext;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
@@ -30,9 +33,11 @@ import java.util.UUID;
 public class AiCompanionController {
 
     private final AiCompanionService service;
+    private final HistoricalRateLimiter rateLimiter;
 
-    public AiCompanionController(AiCompanionService service) {
+    public AiCompanionController(AiCompanionService service, HistoricalRateLimiter rateLimiter) {
         this.service = service;
+        this.rateLimiter = rateLimiter;
     }
 
     @GetMapping("/conversations")
@@ -54,7 +59,8 @@ public class AiCompanionController {
     }
 
     @PostMapping("/chat")
-    public AiChatResponseDto chat(@Valid @RequestBody AiChatRequest request) {
+    public AiChatResponseDto chat(@Valid @RequestBody AiChatRequest request, HttpServletRequest httpRequest) {
+        rateLimiter.checkAiChatAllowed(CurrentUserContext.currentUserId().orElse(null), httpRequest.getRemoteAddr());
         return service.chat(request);
     }
 }

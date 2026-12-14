@@ -102,6 +102,26 @@ def test_predict_returns_ok_with_promoted_model_and_rejects_unbacked_format(tmp_
     )
     assert no_target.status_code == 200
     assert no_target.json()["status"] == "INSUFFICIENT_DATA"
+
+
+def test_health_and_correlation_id_validation():
+    model_store.clear()
+    valid_id = "req-123.abc:456_xyz"
+    resp = client.get("/health", headers={"X-Correlation-Id": valid_id})
+    assert resp.status_code == 200
+    assert resp.headers.get("X-Correlation-Id") == valid_id
+    body = resp.json()
+    assert body["status"] == "ok"
+    assert body["model_loaded"] is False
+    assert body["promoted"] is False
+
+    # Malformed or oversized correlation ID must be replaced with a generated UUID
+    bad_resp = client.get("/health", headers={"X-Correlation-Id": "bad id with spaces\n<script>"})
+    assert bad_resp.status_code == 200
+    echoed = bad_resp.headers.get("X-Correlation-Id")
+    assert echoed is not None
+    assert echoed != "bad id with spaces\n<script>"
+    assert len(echoed) == 36
     model_store.clear()
 
 

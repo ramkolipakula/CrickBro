@@ -2,18 +2,50 @@
 
 from __future__ import annotations
 
+import contextvars
+import logging
 import os
+import re
+import time
+import uuid
 from pathlib import Path
 from typing import Any
 
 import joblib
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 
 from crickbro_ml.features import FEATURE_SCHEMA_VERSION, PointInTimeState
 from crickbro_ml.schemas import WinProbabilityRequest, WinProbabilityResponse
 from crickbro_ml.train_win_prob import compute_file_sha256
 
 app = FastAPI(title="CrickBro ML Inference Service", version="0.1.0")
+
+logger = logging.getLogger("crickbro_ml.api")
+_correlation_id_ctx: contextvars.ContextVar[str] = contextvars.ContextVar("correlation_id", default="none")
+_SAFE_CORRELATION_RE = re.compile(r"^[A-Za-z0-9._:-]{1,128}$")
+
+
+@app.middleware("http")
+async def correlation_id_middleware(request: Request, call_next):
+    incoming = request.headers.get("X-Correlation-Id", "").strip()
+    correlation_id = incoming if _SAFE_CORRELATION_RE.match(incoming) else str(uuid.uuid4())
+    token = _correlation_id_ctx.set(correlation_id)
+    start = time.perf_counter()
+    try:
+        response = await call_next(request)
+        duration_ms = round((time.perf_counter() - start) * 1000.0, 2)
+        response.headers["X-Correlation-Id"] = correlation_id
+        logger.info(
+            "method=%s path=%s status=%s duration_ms=%s correlation_id=%s",
+            request.method,
+            request.url.path,
+            response.status_code,
+            duration_ms,
+            correlation_id,
+        )
+        return response
+    finally:
+        _correlation_id_ctx.reset(token)
 
 
 class ModelStore:

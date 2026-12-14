@@ -5,6 +5,7 @@ import com.crickbro.intelligence.IntelligenceModels.MatchSituation;
 import com.crickbro.intelligence.IntelligenceModels.ModelSource;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import org.slf4j.MDC;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
@@ -91,6 +92,26 @@ public class MlInferenceClient {
         return true;
     }
 
+    public boolean probeHealth() {
+        if (!isEnabled()) {
+            return false;
+        }
+        try {
+            HttpRequest.Builder reqBuilder = HttpRequest.newBuilder()
+                    .uri(URI.create(baseUrl + "/health"))
+                    .timeout(Duration.ofMillis(Math.min(readTimeoutMs, 2000L)))
+                    .GET();
+            String correlationId = MDC.get("correlationId");
+            if (correlationId != null && !correlationId.isBlank()) {
+                reqBuilder.header("X-Correlation-Id", correlationId);
+            }
+            HttpResponse<String> response = httpClient.send(reqBuilder.build(), HttpResponse.BodyHandlers.ofString());
+            return response.statusCode() >= 200 && response.statusCode() < 300;
+        } catch (Exception ex) {
+            return false;
+        }
+    }
+
     private boolean tryAcquireInferenceSlot() {
         long openedAt = circuitOpenedAtMs.get();
         if (openedAt == 0L) {
@@ -122,10 +143,15 @@ public class MlInferenceClient {
             payload.put("prior_lead", priorLead);
 
             String jsonBody = objectMapper.writeValueAsString(payload);
-            HttpRequest request = HttpRequest.newBuilder()
+            HttpRequest.Builder reqBuilder = HttpRequest.newBuilder()
                     .uri(URI.create(baseUrl + "/predict/win-probability"))
                     .timeout(Duration.ofMillis(readTimeoutMs))
-                    .header("Content-Type", "application/json")
+                    .header("Content-Type", "application/json");
+            String correlationId = MDC.get("correlationId");
+            if (correlationId != null && !correlationId.isBlank()) {
+                reqBuilder.header("X-Correlation-Id", correlationId);
+            }
+            HttpRequest request = reqBuilder
                     .POST(HttpRequest.BodyPublishers.ofString(jsonBody))
                     .build();
 
