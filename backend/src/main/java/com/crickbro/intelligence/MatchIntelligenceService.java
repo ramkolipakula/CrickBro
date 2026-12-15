@@ -5,11 +5,13 @@ import com.crickbro.cricketdata.MatchFormat;
 import com.crickbro.cricketdata.NormalizedMatchModels.NormalizedMatchCentre;
 import com.crickbro.domain.MatchState;
 import com.crickbro.intelligence.BowlingAllocationPredictor.AllocationPredictionResult;
+import com.crickbro.intelligence.IntelligenceModels.BowlingMlSummary;
 import com.crickbro.intelligence.IntelligenceModels.MatchSituation;
 import com.crickbro.intelligence.IntelligenceModels.ModelSource;
 import com.crickbro.intelligence.IntelligenceModels.TacticalIntelligenceReport;
 import com.crickbro.intelligence.IntelligenceModels.WinProbabilityReport;
 import com.crickbro.intelligence.KeyOverAnalyzer.KeyOverAnalysisResult;
+import com.crickbro.intelligence.MlInferenceClient.BowlingAllocationMlOutcome;
 import com.crickbro.intelligence.MlInferenceClient.MlInferenceOutcome;
 import com.crickbro.service.MatchService;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -86,6 +88,7 @@ public class MatchIntelligenceService {
             predictionPersistenceService.persistPrediction(situation.matchId(), situation.inningsNumber(), winProb);
         }
         AllocationPredictionResult allocation = allocationPredictor.predict(situation);
+        BowlingMlSummary bowlingMl = resolveBowlingMlSummary(situation);
         KeyOverAnalysisResult keyOverResult = keyOverAnalyzer.analyze(situation, allocation);
 
         return new TacticalIntelligenceReport(
@@ -103,7 +106,28 @@ public class MatchIntelligenceService {
                 Instant.now(),
                 winProb.modelSource(),
                 winProb.modelVersion(),
-                winProb.fallbackUsed()
+                winProb.fallbackUsed(),
+                bowlingMl
+        );
+    }
+
+    private BowlingMlSummary resolveBowlingMlSummary(MatchSituation situation) {
+        if (mlInferenceClient == null || !mlInferenceClient.isEnabled()) {
+            return null;
+        }
+        BowlingAllocationMlOutcome outcome = mlInferenceClient.predictBowlingAllocation(situation);
+        boolean fallbackUsed = outcome.source() != ModelSource.PYTHON_ML;
+        return new BowlingMlSummary(
+                outcome.source(),
+                outcome.imitationStatus(),
+                outcome.imitationTopRole(),
+                outcome.imitationEntropy(),
+                outcome.imitationModelVersion(),
+                outcome.outcomeStatus(),
+                outcome.outcomeEstimates(),
+                outcome.outcomeModelVersion(),
+                fallbackUsed,
+                outcome.message()
         );
     }
 

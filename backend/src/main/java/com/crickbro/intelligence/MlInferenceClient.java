@@ -1,6 +1,7 @@
 package com.crickbro.intelligence;
 
 import com.crickbro.cricketdata.MatchFormat;
+import com.crickbro.intelligence.IntelligenceModels.BowlerQuotaState;
 import com.crickbro.intelligence.IntelligenceModels.MatchSituation;
 import com.crickbro.intelligence.IntelligenceModels.ModelSource;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -17,6 +18,7 @@ import java.net.http.HttpResponse;
 import java.time.Clock;
 import java.time.Duration;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -260,6 +262,151 @@ public class MlInferenceClient {
 
         public static MlInferenceOutcome serviceUnavailable(String reason) {
             return new MlInferenceOutcome(ModelSource.SERVICE_UNAVAILABLE, null, null, null, null, null, reason);
+        }
+    }
+
+    public BowlingAllocationMlOutcome predictBowlingAllocation(MatchSituation situation) {
+        if (!isEnabled()) {
+            return BowlingAllocationMlOutcome.serviceUnavailable("Python ML integration is disabled.");
+        }
+        if (!tryAcquireInferenceSlot()) {
+            return BowlingAllocationMlOutcome.serviceUnavailable("Python ML circuit breaker is OPEN.");
+        }
+
+        try {
+            MatchFormat fmt = situation.format() != null ? situation.format() : MatchFormat.T20;
+            int legalBalls = Math.max(0, situation.legalBalls());
+            int overNumber = legalBalls / 6;
+
+            List<Map<String, Object>> candidates = new java.util.ArrayList<>();
+            if (situation.bowlers() != null) {
+                for (BowlerQuotaState b : situation.bowlers()) {
+                    int ovBowled = b.legalBallsBowled() / 6;
+                    int remOvers = b.maxOversAllowed() != null
+                            ? Math.max(0, b.legalBallsRemaining() / 6)
+                            : 4;
+                    Map<String, Object> cand = new LinkedHashMap<>();
+                    cand.put("name", b.name());
+                    cand.put("role", "UNKNOWN");
+                    cand.put("overs_bowled", ovBowled);
+                    cand.put("remaining_overs", remOvers);
+                    cand.put("runs_conceded_prior", Math.max(0, b.runsConceded()));
+                    cand.put("wickets_prior", Math.max(0, b.wickets()));
+                    boolean bowledPrev = b.currentlyMidOver()
+                            || (situation.lastCompletedOverBowler() != null
+                            && b.name() != null
+                            && b.name().trim().equalsIgnoreCase(situation.lastCompletedOverBowler().trim()));
+                    cand.put("bowled_previous_over", bowledPrev);
+                    candidates.add(cand);
+                }
+            }
+
+            Map<String, Object> payload = new LinkedHashMap<>();
+            payload.put("format", fmt.name());
+            payload.put("innings_number", Math.max(1, Math.min(2, situation.inningsNumber())));
+            payload.put("over_number", Math.max(0, Math.min(50, overNumber)));
+            payload.put("runs_prior", Math.max(0, situation.runs()));
+            payload.put("wickets_prior", Math.max(0, Math.min(10, situation.wickets())));
+            payload.put("legal_balls_prior", legalBalls);
+            payload.put("max_overs", situation.maxOvers());
+            payload.put("target", situation.target());
+            payload.put("candidates", candidates);
+
+            String jsonBody = objectMapper.writeValueAsString(payload);
+            HttpRequest.Builder reqBuilder = HttpRequest.newBuilder()
+                    .uri(URI.create(baseUrl + "/predict/bowling-allocation"))
+                    .timeout(Duration.ofMillis(readTimeoutMs))
+                    .header("Content-Type", "application/json");
+            String correlationId = MDC.get("correlationId");
+            if (correlationId != null && !correlationId.isBlank()) {
+                reqBuilder.header("X-Correlation-Id", correlationId);
+            }
+            HttpRequest request = reqBuilder
+                    .POST(HttpRequest.BodyPublishers.ofString(jsonBody))
+                    .build();
+
+            HttpResponse<String> response = httpClient.send(request, HttpResponse.BodyHandlers.ofString());
+            if (response.statusCode() < 200 || response.statusCode() >= 300) {
+                recordFailure();
+                return BowlingAllocationMlOutcome.serviceUnavailable("Python ML HTTP " + response.statusCode());
+            }
+
+            JsonNode root = objectMapper.readTree(response.body());
+            String status = root.path("status").asText("");
+            JsonNode imNode = root.path("historical_decision_imitation");
+            JsonNode outNode = root.path("tactical_outcomes");
+
+            String imStatus = imNode.path("status").asText("INSUFFICIENT_DATA");
+            String imTopRole = imNode.hasNonNull("top_role") ? imNode.get("top_role").asText() : null;
+            Double imEntropy = imNode.path("entropy").isNumber() ? imNode.get("entropy").asDouble() : null;
+            String imVersion = imNode.hasNonNull("model_version") ? imNode.get("model_version").asText() : null;
+
+            String outStatus = outNode.path("status").asText("INSUFFICIENT_DATA");
+            String outVersion = outNode.hasNonNull("model_version") ? outNode.get("model_version").asText() : null;
+            List<BowlerOutcomeEstimateDto> estimates = new java.util.ArrayList<>();
+            if (outNode.path("estimates").isArray()) {
+                for (JsonNode e : outNode.path("estimates")) {
+                    estimates.add(new BowlerOutcomeEstimateDto(
+                            e.path("bowler").asText(""),
+                            e.path("role").asText("UNKNOWN"),
+                            e.path("expected_runs").asDouble(0.0),
+                            e.path("wicket_prob").asDouble(0.0)
+                    ));
+                }
+            }
+
+            if ("INSUFFICIENT_DATA".equalsIgnoreCase(status)) {
+                resetCircuit();
+                String reason = root.hasNonNull("reason")
+                        ? root.get("reason").asText()
+                        : "Python ML bowling allocation reported INSUFFICIENT_DATA.";
+                return new BowlingAllocationMlOutcome(
+                        ModelSource.INSUFFICIENT_DATA, imStatus, imTopRole, imEntropy, imVersion,
+                        outStatus, List.copyOf(estimates), outVersion, reason
+                );
+            }
+
+            if ("OK".equalsIgnoreCase(status)) {
+                resetCircuit();
+                return new BowlingAllocationMlOutcome(
+                        ModelSource.PYTHON_ML, imStatus, imTopRole, imEntropy, imVersion,
+                        outStatus, List.copyOf(estimates), outVersion, null
+                );
+            }
+
+            recordFailure();
+            return BowlingAllocationMlOutcome.serviceUnavailable("Unexpected bowling allocation status: " + status);
+        } catch (Exception ex) {
+            recordFailure();
+            return BowlingAllocationMlOutcome.serviceUnavailable("Python ML request failed: " + ex.getClass().getSimpleName());
+        } finally {
+            halfOpenProbeInFlight.set(false);
+        }
+    }
+
+    public record BowlerOutcomeEstimateDto(
+            String bowler,
+            String role,
+            double expectedRuns,
+            double wicketProb
+    ) {}
+
+    public record BowlingAllocationMlOutcome(
+            ModelSource source,
+            String imitationStatus,
+            String imitationTopRole,
+            Double imitationEntropy,
+            String imitationModelVersion,
+            String outcomeStatus,
+            List<BowlerOutcomeEstimateDto> outcomeEstimates,
+            String outcomeModelVersion,
+            String message
+    ) {
+        public static BowlingAllocationMlOutcome serviceUnavailable(String reason) {
+            return new BowlingAllocationMlOutcome(
+                    ModelSource.SERVICE_UNAVAILABLE, "INSUFFICIENT_DATA", null, null, null,
+                    "INSUFFICIENT_DATA", List.of(), null, reason
+            );
         }
     }
 }

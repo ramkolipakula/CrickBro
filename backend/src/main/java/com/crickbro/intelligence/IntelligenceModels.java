@@ -189,6 +189,19 @@ public final class IntelligenceModels {
         }
     }
 
+    public record BowlingMlSummary(
+            ModelSource modelSource,
+            String imitationStatus,
+            String imitationTopRole,
+            Double imitationEntropy,
+            String imitationModelVersion,
+            String outcomeStatus,
+            List<MlInferenceClient.BowlerOutcomeEstimateDto> outcomeEstimates,
+            String outcomeModelVersion,
+            boolean fallbackUsed,
+            String note
+    ) {}
+
     public record TacticalIntelligenceReport(
             String matchId,
             String matchTitle,
@@ -204,8 +217,31 @@ public final class IntelligenceModels {
             Instant generatedAt,
             ModelSource modelSource,
             String modelVersion,
-            boolean fallbackUsed
+            boolean fallbackUsed,
+            BowlingMlSummary bowlingMlSummary
     ) {
+        public TacticalIntelligenceReport(
+                String matchId,
+                String matchTitle,
+                String dataSource,
+                ConfidenceLevel confidence,
+                String confidenceReason,
+                WinProbabilityReport winProbability,
+                List<BowlerQuotaState> bowlingQuotas,
+                List<BowlingAllocationOption> predictedAllocations,
+                KeyOverProjection keyOver,
+                List<KeyOverProjection> remainingOverProjections,
+                String tacticalExplanation,
+                Instant generatedAt,
+                ModelSource modelSource,
+                String modelVersion,
+                boolean fallbackUsed
+        ) {
+            this(matchId, matchTitle, dataSource, confidence, confidenceReason, winProbability,
+                    bowlingQuotas, predictedAllocations, keyOver, remainingOverProjections,
+                    tacticalExplanation, generatedAt, modelSource, modelVersion, fallbackUsed, null);
+        }
+
         public TacticalIntelligenceReport(
                 String matchId,
                 String matchTitle,

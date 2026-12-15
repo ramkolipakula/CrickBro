@@ -99,6 +99,61 @@ def fetch_canonical_ball_rows(dsn: str | None = None) -> list[dict[str, Any]]:
             return [dict(row) for row in cur.fetchall()]
 
 
+CANONICAL_BOWLING_OVER_SQL = """
+SELECT
+    m.id AS match_id,
+    m.format,
+    m.competition,
+    m.match_date,
+    m.overs_per_innings,
+    m.team_a,
+    m.team_b,
+    m.batting_first_team,
+    b.innings_number,
+    b.event_sequence,
+    b.over_number,
+    b.ball_number,
+    b.batter,
+    b.non_striker,
+    b.bowler,
+    b.total_runs,
+    b.legal_delivery,
+    b.wicket,
+    b.is_super_over,
+    i.batting_team,
+    i.bowling_team,
+    i.target_runs
+FROM ball_events b
+JOIN matches m ON m.id = b.match_id
+JOIN innings i
+  ON i.match_id = b.match_id
+ AND i.innings_number = b.innings_number
+ AND i.is_super_over = b.is_super_over
+ AND i.super_over_round = b.super_over_round
+WHERE m.canonical_archive = TRUE
+  AND m.visibility = 'PUBLIC'
+  AND UPPER(COALESCE(m.source, '')) <> 'MANUAL'
+  AND m.match_date IS NOT NULL
+  AND b.is_super_over = FALSE
+  AND m.format IN ('T20', 'ODI')
+  AND EXISTS (
+      SELECT 1
+      FROM dataset_versions dv
+      WHERE dv.coverage_json IS NOT NULL
+        AND (dv.coverage_json::jsonb -> 'reconciledMatchIds') ? m.id::text
+  )
+ORDER BY m.match_date ASC, m.id ASC, b.innings_number ASC, b.over_number ASC, b.event_sequence ASC
+"""
+
+
+def fetch_canonical_bowling_rows(dsn: str | None = None) -> list[dict[str, Any]]:
+    """Fetch canonical regulation deliveries for over-level bowling feature extraction in strict read-only mode."""
+    with read_only_connection(dsn) as conn:
+        with conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
+            cur.execute(CANONICAL_BOWLING_OVER_SQL)
+            return [dict(row) for row in cur.fetchall()]
+
+
 def compute_reconciled_snapshot_hash(match_ids: list[str] | set[str]) -> str:
     """Compute a deterministic SHA-256 provenance hash over sorted unique reconciled match IDs."""
     canonical = "\n".join(sorted({str(mid).strip() for mid in match_ids if str(mid).strip()}))
