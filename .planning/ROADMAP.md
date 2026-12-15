@@ -343,3 +343,18 @@ Stage 3 evolves CrickBro from a verified deterministic scoring & ML-ready founda
   - *Unit & Integration:* `ProductionSecurityPreflightTest`, `ObservabilityAndRateLimitTest`, `V1`–`V10` Flyway + `NOBYPASSRLS` full suite, `ml/tests/test_inference_api.py` correlation-ID test, `frontend/test/api_client_observability_test.dart`.
   - *Cross-Stack Exit Gate:* `cd backend; .\mvnw.cmd clean verify`, `cd ml; py -m pytest -v`, `cd frontend; C:\src\flutter\bin\flutter.bat analyze --no-fatal-infos --no-fatal-warnings --no-pub`, `cd frontend; C:\src\flutter\bin\flutter.bat test --coverage --no-pub`, `cd frontend; C:\src\flutter\bin\flutter.bat build web --no-pub`, and `.github/workflows/ci.yml` parity.
 - **Acceptance Criteria & DoD:** All cross-stack suites 100% green, Stage 3 exit checklist signed off (`PASS` / `CONDITIONAL PASS` / `FAIL` separating Stage 3 dev completion from live deployment), `crickbro.ml.enabled=false` preserved until operational ML promotion.
+
+---
+
+# Roadmap: CrickBro Stage 4 — Advanced Cricket Intelligence & Predictive Analytics (In Progress)
+
+*(See `.planning/STAGE4-PLANNING-SUMMARY.md` for full dependency map, risk register, and architectural questions.)*
+
+## Stage 4 Phases (`Stage 4.0`–`4.5`)
+
+- [x] **Phase 16: Real Cricsheet Bulk Ingestion & Data Quality Gate (`Stage 4.0`)** - Bulk Cricsheet archive ingestion, ball-by-ball `MatchEngine` reconciliation, excluded/duplicate/unsupported event tracking, and zero-hidden-mismatch quality gate (`16-01-SUMMARY.md`, `16-VERIFICATION.md` verified on `EmbeddedPostgres`; uncommitted awaiting review).
+- [ ] **Phase 17: Win Probability ML Training, Calibration & Promotion Gate (`Stage 4.1`)** - Chronological match-grouped training on real `V6` data (depends on Phase 16), automated leakage tests, mathematical Brier/LogLoss/ECE/95%-CI gates vs Stage 1 heuristic, and `crickbro.ml.enabled` promotion gate (`17-01-PLAN.md`, `17-02-PLAN.md` planned; awaiting Phase 16 commit & approval).
+- [ ] **Phase 18: Bowling Allocation & Tactical Prediction Intelligence (`Stage 4.2`)** - Tactical bowler-over allocation model & matchup recommendations (depends on Phase 16; independent of Phase 17), compared against Stage 1 `BowlingAllocationPredictor` priors with uncertainty & fallback.
+- [ ] **Phase 19: Player Performance Forecasting & Tournament Intelligence (`Stage 4.3`)** - Out-of-sample player form/venue forecasting with explicit horizons & minimum evidence (`< 10` innings -> `INSUFFICIENT_DATA`) + NRR/qualification simulator (depends on Phase 16; independent of Phases 17 & 18).
+- [ ] **Phase 20: Model Registry, Drift Monitoring, Rollback & Grounded AI (`Stage 4.4`)** - Separated work packages (`20-A` Registry/Versioning, `20-B` Drift Monitoring, `20-C` Governed Activation/Rollback, `20-D` Grounded AI Expansion) (depends on Phases 17–19).
+- [ ] **Phase 21: Stage 4 Cross-Stack Verification & Exit Gate (`Stage 4.5`)** - Requirement-to-test traceability matrix, full-stack regression (`mvnw clean verify`, `pytest`, `flutter test`/`build web`), latency/load benchmarks, and security/data quality sign-off (depends on Phase 20).

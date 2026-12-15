@@ -78,6 +78,11 @@ public interface MatchRepository extends JpaRepository<MatchEntity, UUID> {
 
     Optional<MatchEntity> findFirstByPayloadSha256AndCanonicalArchiveTrue(String payloadSha256);
 
+    Optional<MatchEntity> findFirstBySourceAndExternalMatchIdAndCanonicalArchiveTrue(
+            String source,
+            String externalMatchId
+    );
+
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT m FROM MatchEntity m WHERE m.id = :id")
     Optional<MatchEntity> findByIdForUpdate(@Param("id") UUID id);

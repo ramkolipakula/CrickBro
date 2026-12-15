@@ -1,14 +1,14 @@
 ---
 gsd_state_version: '1.0'
-milestone: v3.0
-milestone_name: Stage 3 — Complete Cricket Analytics Product
-status: phase_15_complete
+milestone: v4.0
+milestone_name: Stage 4 — Advanced Cricket Intelligence & Predictive Analytics
+status: phase_16_complete
 progress:
   total_phases: 6
-  completed_phases: 6
-  total_plans: 19
-  completed_plans: 19
-  percent: 100
+  completed_phases: 1
+  total_plans: 3
+  completed_plans: 1
+  percent: 17
 ---
 # Project State
 
@@ -17,16 +17,16 @@ progress:
 See: .planning/PROJECT.md (updated 2026-12-12)
 
 **Core value:** Every cricket match score, analytical statistic, tactical insight, and prediction surfaced to users must be backed by verified domain rules, honest error states, strict user-level security boundaries, and reproducible empirical data.
-**Current focus:** Phase 15 (`15-01`..`15-04`) complete — Stage 3 Exit Gate verdict: **CONDITIONAL PASS** (Stage 3 Development Complete; Live Supabase & ML Promotion Gated on External Operational Steps)
+**Current focus:** Phase 16 (`16-01`) complete & verified (`EmbeddedPostgres` 18/18 backend targeted, 14/14 Python ML; uncommitted awaiting review); Phase 17 (`17-01-PLAN.md`, `17-02-PLAN.md`) planned.
 
 ## Current Position
 
-Phase: 15 of 15 (Production Readiness, Observability & Stage 3 Verification Gate)
-Plan: 4 of 4 complete (`15-01`..`15-04` complete; `159/159` backend, `11/11` Python ML, `92/92` Flutter + web build; live Supabase NOT RUN / PENDING)
-Status: Stage 3 Exit Gate **CONDITIONAL PASS** (`15-04-VERIFICATION.md` produced; uncommitted awaiting review)
-Last activity: 2026-12-14 — Completed Plans `15-03` & `15-04` (Cross-Stack RC Verification & Stage 3 Exit Gate) preserving `MatchEngine`, `V1`–`V10`, and `crickbro.ml.enabled=false`
+Phase: 16 of 21 (Real Cricsheet Bulk Ingestion & Data Quality Gate — Stage 4.0)
+Plan: 1 of 1 complete (`16-01-SUMMARY.md` & `16-VERIFICATION.md` recorded; live Supabase & real bulk archive ingestion remain operational prerequisites)
+Status: Stage 4 In Progress — Phase 16 verified (`PASSED WITH OPERATIONAL PREREQUISITES`, uncommitted); Phase 17 planned, awaiting Phase 16 commit & execution approval.
+Last activity: 2026-12-15 — Formally verified and closed Phase 16 documentation (`16-01-SUMMARY.md`, `16-VERIFICATION.md`); refined Phase 17 plans (`17-01-PLAN.md`, `17-02-PLAN.md`).
 
-Progress: [██████████] 100%
+Progress: [██░░░░░░░░] 17%
 
 ## Milestone History
 

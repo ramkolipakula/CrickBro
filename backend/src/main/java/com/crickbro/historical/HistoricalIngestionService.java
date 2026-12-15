@@ -9,6 +9,9 @@ import com.crickbro.domain.MatchOutcomeType;
 import com.crickbro.domain.MatchState;
 import com.crickbro.domain.MatchStatus;
 import com.crickbro.domain.UnsupportedCricketRuleException;
+import com.crickbro.historical.CricsheetReconciliationAdapter.QualityReport;
+import com.crickbro.historical.CricsheetReconciliationAdapter.ReconciliationResult;
+import com.crickbro.historical.CricsheetReconciliationAdapter.RecordStatus;
 import com.crickbro.persistence.BallEventEntity;
 import com.crickbro.persistence.BallEventRepository;
 import com.crickbro.persistence.InningsRepository;
@@ -98,6 +101,7 @@ public class HistoricalIngestionService {
     private final HistoricalIngestionAuthorizationService authorizationService;
     private final ObjectMapper objectMapper;
     private final Clock clock;
+    private final CricsheetReconciliationAdapter reconciliationAdapter = new CricsheetReconciliationAdapter();
     private final Duration staleRunningJobThreshold;
     private final Duration heartbeatInterval;
     private final BiConsumer<UUID, OffsetDateTime> heartbeatListener;
@@ -288,6 +292,7 @@ public class HistoricalIngestionService {
         Map<String, Integer> formatsCount = new TreeMap<>();
         Map<String, Integer> competitionsCount = new TreeMap<>();
         Map<String, Integer> yearsCount = new TreeMap<>();
+        QualityReport qualityReport = new QualityReport();
 
         try {
             try (HeartbeatLease ignored = startHeartbeatLease(jobId, operatorId)) {
@@ -297,9 +302,18 @@ public class HistoricalIngestionService {
                                 tx -> importSingleCanonicalMatch(entry.sourceName(), entry.jsonContent())
                         );
                         if (outcome != null) {
-                            if (outcome.duplicate()) {
+                            qualityReport.record(
+                                    outcome.formatBucket(),
+                                    outcome.recordStatus(),
+                                    outcome.summary() != null ? outcome.summary().matchId() : null,
+                                    outcome.hashConflict()
+                            );
+                            if (outcome.recordStatus() == RecordStatus.DUPLICATE) {
                                 skippedDuplicates++;
-                            } else {
+                                if (outcome.hashConflict() && outcome.rejectionReason() != null) {
+                                    errors.add(outcome.rejectionReason());
+                                }
+                            } else if (outcome.recordStatus() == RecordStatus.RECONCILED) {
                                 imported++;
                                 importedContentHashes.add(CricsheetParser.computeSha256(entry.jsonContent()));
                                 ImportedMatchSummary summary = outcome.summary();
@@ -313,11 +327,20 @@ public class HistoricalIngestionService {
                                 if (outcome.seasonYear() != null) {
                                     yearsCount.merge(String.valueOf(outcome.seasonYear()), 1, Integer::sum);
                                 }
+                            } else {
+                                failed++;
+                                if (outcome.rejectionReason() != null) {
+                                    errors.add(outcome.rejectionReason());
+                                }
                             }
                         }
                     } catch (Exception ex) {
                         failed++;
                         errors.add(sanitizeEntryError(entry.sourceName(), ex));
+                        RecordStatus errStatus = ex instanceof UnsupportedCricketRuleException
+                                ? RecordStatus.UNSUPPORTED_EVENT
+                                : RecordStatus.EXCLUDED;
+                        qualityReport.record(CricsheetReconciliationAdapter.UNKNOWN_FORMAT, errStatus);
                     }
                     if (jobId != null) {
                         renewJobHeartbeat(jobId, operatorId);
@@ -345,6 +368,7 @@ public class HistoricalIngestionService {
                     formatsCount,
                     competitionsCount,
                     yearsCount,
+                    qualityReport,
                     outerTxActive && failed > 0
             );
 
@@ -505,7 +529,7 @@ public class HistoricalIngestionService {
         }
     }
 
-    private FinalizedJobResult finalizeDatasetVersionAndJob(
+    FinalizedJobResult finalizeDatasetVersionAndJob(
             UUID existingJobId,
             List<ImportEntry> entries,
             List<String> importedContentHashes,
@@ -514,6 +538,7 @@ public class HistoricalIngestionService {
             Map<String, Integer> formatsCount,
             Map<String, Integer> competitionsCount,
             Map<String, Integer> yearsCount,
+            QualityReport qualityReport,
             boolean skipDueToPoisonedOuterTx
     ) {
         if (jdbcTemplate == null || entries.isEmpty() || skipDueToPoisonedOuterTx) {
@@ -547,67 +572,77 @@ public class HistoricalIngestionService {
 
             UUID resolvedDatasetId = null;
 
-            // Only create/update dataset_versions from non-FAILED batches with at least one newly persisted canonical match.
-            // Duplicate-only retries and FAILED runs must never corrupt or overwrite existing dataset coverage_json.
-            if (!"FAILED".equals(response.jobStatus())) {
-                if (response.importedCount() > 0 && !importedContentHashes.isEmpty()) {
-                    StringBuilder manifestInput = new StringBuilder();
+            // Persist dataset_versions.coverage_json for every completed batch with imported OR rejected records
+            // (including zero-imported FAILED batches), while keeping duplicate-only retries non-mutating.
+            if (response.importedCount() > 0 || response.failedCount() > 0) {
+                StringBuilder manifestInput = new StringBuilder();
+                if (!importedContentHashes.isEmpty()) {
                     for (String sha : importedContentHashes) {
                         manifestInput.append(sha).append('|');
                     }
-                    String manifestSha = CricsheetParser.computeSha256(manifestInput.toString());
-                    String versionTag = "cricsheet-" + manifestSha.substring(0, 12);
-                    int totalEvents = response.importedMatches().stream().mapToInt(ImportedMatchSummary::deliveriesCount).sum();
-                    int totalSuperOverInnings = response.importedMatches().stream().mapToInt(ImportedMatchSummary::superOverInningsCount).sum();
+                } else {
+                    for (ImportEntry e : entries) {
+                        manifestInput.append(CricsheetParser.computeSha256(e.jsonContent())).append('|');
+                    }
+                    manifestInput.append("rejected");
+                }
+                String manifestSha = CricsheetParser.computeSha256(manifestInput.toString());
+                String versionTag = (response.importedCount() > 0 ? "cricsheet-" : "cricsheet-rej-")
+                        + manifestSha.substring(0, 12);
+                int totalEvents = response.importedMatches().stream().mapToInt(ImportedMatchSummary::deliveriesCount).sum();
+                int totalSuperOverInnings = response.importedMatches().stream().mapToInt(ImportedMatchSummary::superOverInningsCount).sum();
 
-                    Map<String, Object> coverage = new LinkedHashMap<>();
-                    coverage.put("jobId", finalJobId.toString());
-                    coverage.put("matchesCount", response.importedCount());
-                    coverage.put("eventsCount", totalEvents);
-                    coverage.put("superOverInningsCount", totalSuperOverInnings);
-                    coverage.put("formats", formatsCount);
-                    coverage.put("competitions", competitionsCount);
-                    coverage.put("years", yearsCount);
+                Map<String, Object> coverage = new LinkedHashMap<>();
+                coverage.put("jobId", finalJobId.toString());
+                coverage.put("jobStatus", response.jobStatus());
+                coverage.put("matchesCount", response.importedCount());
+                coverage.put("eventsCount", totalEvents);
+                coverage.put("superOverInningsCount", totalSuperOverInnings);
+                coverage.put("formats", formatsCount);
+                coverage.put("competitions", competitionsCount);
+                coverage.put("years", yearsCount);
+                if (qualityReport != null) {
+                    coverage.putAll(qualityReport.toCoverageJsonMap());
+                }
 
-                    String coverageJson = serializeCoverageJson(coverage);
-                    List<UUID> existingIds = jdbcTemplate.query(
+                String coverageJson = serializeCoverageJson(coverage);
+                List<UUID> existingIds = jdbcTemplate.query(
+                        "SELECT id FROM dataset_versions WHERE version_tag = ?",
+                        (rs, rowNum) -> rs.getObject("id", UUID.class),
+                        versionTag
+                );
+                if (existingIds.isEmpty()) {
+                    UUID datasetId = UUID.randomUUID();
+                    jdbcTemplate.update(
+                            """
+                            INSERT INTO dataset_versions (id, version_tag, source_name, manifest_sha256, matches_count, ball_events_count, super_over_innings_count, coverage_json, created_at)
+                            VALUES (?, ?, 'CRICSHEET', ?, ?, ?, ?, ?, ?)
+                            ON CONFLICT (version_tag) DO NOTHING
+                            """,
+                            datasetId, versionTag, manifestSha, response.importedCount(), totalEvents, totalSuperOverInnings, coverageJson, now
+                    );
+                    resolvedDatasetId = jdbcTemplate.queryForObject(
                             "SELECT id FROM dataset_versions WHERE version_tag = ?",
-                            (rs, rowNum) -> rs.getObject("id", UUID.class),
+                            UUID.class,
                             versionTag
                     );
-                    if (existingIds.isEmpty()) {
-                        UUID datasetId = UUID.randomUUID();
-                        jdbcTemplate.update(
-                                """
-                                INSERT INTO dataset_versions (id, version_tag, source_name, manifest_sha256, matches_count, ball_events_count, super_over_innings_count, coverage_json, created_at)
-                                VALUES (?, ?, 'CRICSHEET', ?, ?, ?, ?, ?, ?)
-                                ON CONFLICT (version_tag) DO NOTHING
-                                """,
-                                datasetId, versionTag, manifestSha, response.importedCount(), totalEvents, totalSuperOverInnings, coverageJson, now
-                        );
-                        resolvedDatasetId = jdbcTemplate.queryForObject(
-                                "SELECT id FROM dataset_versions WHERE version_tag = ?",
-                                UUID.class,
-                                versionTag
-                        );
-                    } else {
-                        resolvedDatasetId = existingIds.get(0);
-                    }
-                } else if (response.importedCount() == 0 && response.skippedDuplicateCount() > 0 && response.failedCount() == 0) {
-                    // Safe duplicate-only retry: link existing dataset_version if all entries share an existing tag, without mutating coverage_json.
-                    StringBuilder dupInput = new StringBuilder();
-                    for (ImportEntry e : entries) {
-                        dupInput.append(CricsheetParser.computeSha256(e.jsonContent())).append('|');
-                    }
-                    String dupVersionTag = "cricsheet-" + CricsheetParser.computeSha256(dupInput.toString()).substring(0, 12);
-                    List<UUID> existingIds = jdbcTemplate.query(
-                            "SELECT id FROM dataset_versions WHERE version_tag = ?",
-                            (rs, rowNum) -> rs.getObject("id", UUID.class),
-                            dupVersionTag
-                    );
-                    if (!existingIds.isEmpty()) {
-                        resolvedDatasetId = existingIds.get(0);
-                    }
+                } else {
+                    resolvedDatasetId = existingIds.get(0);
+                }
+            } else if (response.importedCount() == 0 && response.skippedDuplicateCount() > 0 && response.failedCount() == 0) {
+                // Safe duplicate-only retry: link existing dataset_version if all entries share an existing tag, without mutating coverage_json.
+                StringBuilder dupInput = new StringBuilder();
+                for (ImportEntry e : entries) {
+                    dupInput.append(CricsheetParser.computeSha256(e.jsonContent())).append('|');
+                }
+                String dupVersionTag = "cricsheet-" + CricsheetParser.computeSha256(dupInput.toString()).substring(0, 12);
+                List<UUID> existingIds = jdbcTemplate.query(
+                        "SELECT id FROM dataset_versions WHERE version_tag = ?",
+                        (rs, rowNum) -> rs.getObject("id", UUID.class),
+                        dupVersionTag
+                );
+                if (!existingIds.isEmpty()) {
+                    resolvedDatasetId = existingIds.get(0);
                 }
             }
 
@@ -667,7 +702,7 @@ public class HistoricalIngestionService {
         void close();
     }
 
-    private record FinalizedJobResult(UUID jobId, String jobStatus) {
+    record FinalizedJobResult(UUID jobId, String jobStatus) {
     }
 
     private static String sanitizeEntryError(String sourceName, Exception ex) {
@@ -735,7 +770,13 @@ public class HistoricalIngestionService {
         UUID tempId = UUID.randomUUID();
         ParsedCricsheetMatch parsed = cricsheetParser.parse(jsonContent, tempId);
 
+        String externalMatchId = boundExternalMatchId(sourceName, parsed.payloadSha256());
         if (jdbcTemplate != null) {
+            jdbcTemplate.query(
+                    "SELECT pg_advisory_xact_lock(hashtextextended(?, 0))",
+                    rs -> {},
+                    "CRICSHEET_ARCHIVE:" + externalMatchId
+            );
             jdbcTemplate.query(
                     "SELECT pg_advisory_xact_lock(hashtextextended(?, 0))",
                     rs -> {},
@@ -743,15 +784,38 @@ public class HistoricalIngestionService {
             );
         }
 
-        Optional<MatchEntity> existing = matchRepository.findFirstByPayloadSha256AndCanonicalArchiveTrue(parsed.payloadSha256());
-        if (existing.isPresent()) {
-            return new SingleImportOutcome(true, null, null, null);
+        String bucket = reconciliationAdapter.classifyCuratedBucket(parsed.format(), parsed.competition());
+        Optional<MatchEntity> existingByIdentity = matchRepository
+                .findFirstBySourceAndExternalMatchIdAndCanonicalArchiveTrue("CRICSHEET_ARCHIVE", externalMatchId);
+        if (existingByIdentity.isPresent()) {
+            boolean hashConflict = !parsed.payloadSha256().equals(existingByIdentity.get().getPayloadSha256());
+            String reason = hashConflict
+                    ? sourceName + ": Duplicate canonical identity (CRICSHEET_ARCHIVE, " + externalMatchId + ") with changed payload hash"
+                    : null;
+            return new SingleImportOutcome(true, RecordStatus.DUPLICATE, bucket, hashConflict, reason, null, null, null);
         }
 
-        // Validate full replayability through MatchEngine before persisting
-        replayService.dryRunParsedMatch(tempId, parsed);
+        Optional<MatchEntity> existingByHash = matchRepository.findFirstByPayloadSha256AndCanonicalArchiveTrue(parsed.payloadSha256());
+        if (existingByHash.isPresent()) {
+            return new SingleImportOutcome(true, RecordStatus.DUPLICATE, bucket, false, null, null, null, null);
+        }
 
-        String externalMatchId = boundExternalMatchId(sourceName, parsed.payloadSha256());
+        // Validate full replayability through MatchEngine and reconcile before persisting
+        MatchState replayed = replayService.dryRunParsedMatch(tempId, parsed);
+        ReconciliationResult reconciliation = reconciliationAdapter.reconcileWithReplayedState(parsed, replayed);
+        if (!reconciliation.mlEligible()) {
+            String reason = sourceName + ": " + reconciliation.status() + " - " + String.join("; ", reconciliation.reasons());
+            return new SingleImportOutcome(
+                    false,
+                    reconciliation.status(),
+                    reconciliation.curatedBucket(),
+                    false,
+                    reason,
+                    null,
+                    parsed.competition(),
+                    parsed.matchDate() != null ? parsed.matchDate().getYear() : null
+            );
+        }
 
         MatchEntity match = matchService.createMatchEntity(
                 parsed.teamA(),
@@ -868,6 +932,10 @@ public class HistoricalIngestionService {
         Integer seasonYear = parsed.matchDate() != null ? parsed.matchDate().getYear() : null;
         return new SingleImportOutcome(
                 false,
+                RecordStatus.RECONCILED,
+                bucket,
+                false,
+                null,
                 new ImportedMatchSummary(
                         match.getId(),
                         match.getTeamA() + " vs " + match.getTeamB(),
@@ -1051,6 +1119,10 @@ public class HistoricalIngestionService {
 
     private record SingleImportOutcome(
             boolean duplicate,
+            RecordStatus recordStatus,
+            String formatBucket,
+            boolean hashConflict,
+            String rejectionReason,
             ImportedMatchSummary summary,
             String competition,
             Integer seasonYear

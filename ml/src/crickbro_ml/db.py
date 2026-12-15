@@ -3,11 +3,14 @@
 from __future__ import annotations
 
 import os
+import re
 from contextlib import contextmanager
 from typing import Any, Iterator
 
 import psycopg2
 import psycopg2.extras
+
+_SAFE_SCHEMA_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 
 
 CANONICAL_SNAPSHOT_SQL = """
@@ -30,9 +33,9 @@ SELECT
     b.wicket,
     i.batting_team,
     i.target_runs
-FROM crickbro.ball_events b
-JOIN crickbro.matches m ON m.id = b.match_id
-JOIN crickbro.innings i
+FROM ball_events b
+JOIN matches m ON m.id = b.match_id
+JOIN innings i
   ON i.match_id = b.match_id
  AND i.innings_number = b.innings_number
  AND i.is_super_over = b.is_super_over
@@ -40,9 +43,20 @@ JOIN crickbro.innings i
 WHERE m.canonical_archive = TRUE
   AND m.match_date IS NOT NULL
   AND b.is_super_over = FALSE
-  AND m.outcome_type IN ('WIN_BY_RUNS', 'WIN_BY_WICKETS', 'DRAW', 'TIE', 'SUPER_OVER')
+  AND m.outcome_type IN ('WIN', 'WIN_BY_RUNS', 'WIN_BY_WICKETS', 'DRAW', 'TIE', 'SUPER_OVER')
+  AND EXISTS (
+      SELECT 1
+      FROM dataset_versions dv
+      WHERE dv.coverage_json IS NOT NULL
+        AND (dv.coverage_json::jsonb -> 'reconciledMatchIds') ? m.id::text
+  )
 ORDER BY m.match_date ASC, m.id ASC, b.innings_number ASC, b.event_sequence ASC
 """
+
+
+def is_ml_eligible_record(record_status: str | None) -> bool:
+    """ML eligibility is derived strictly from positive RECONCILED status."""
+    return str(record_status or "").strip().upper() == "RECONCILED"
 
 
 def get_read_only_dsn() -> str:
@@ -58,8 +72,13 @@ def read_only_connection(dsn: str | None = None) -> Iterator[Any]:
     conn = psycopg2.connect(dsn or get_read_only_dsn())
     try:
         conn.set_session(readonly=True, autocommit=False)
+        schema = (os.getenv("CRICKBRO_DB_SCHEMA") or "").strip()
         with conn.cursor() as cur:
             cur.execute("SET TRANSACTION READ ONLY")
+            if schema:
+                if not _SAFE_SCHEMA_RE.match(schema):
+                    raise ValueError(f"Invalid CRICKBRO_DB_SCHEMA identifier: {schema}")
+                cur.execute(f"SET LOCAL search_path TO {schema}, public")
         yield conn
     finally:
         conn.rollback()
