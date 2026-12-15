@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import hashlib
+import json
 import os
 import re
 from contextlib import contextmanager
@@ -17,6 +19,7 @@ CANONICAL_SNAPSHOT_SQL = """
 SELECT
     m.id AS match_id,
     m.format,
+    m.competition,
     m.match_date,
     m.overs_per_innings,
     m.team_a,
@@ -31,6 +34,7 @@ SELECT
     b.total_runs,
     b.legal_delivery,
     b.wicket,
+    b.is_super_over,
     i.batting_team,
     i.target_runs
 FROM ball_events b
@@ -41,6 +45,8 @@ JOIN innings i
  AND i.is_super_over = b.is_super_over
  AND i.super_over_round = b.super_over_round
 WHERE m.canonical_archive = TRUE
+  AND m.visibility = 'PUBLIC'
+  AND UPPER(COALESCE(m.source, '')) <> 'MANUAL'
   AND m.match_date IS NOT NULL
   AND b.is_super_over = FALSE
   AND m.outcome_type IN ('WIN', 'WIN_BY_RUNS', 'WIN_BY_WICKETS', 'DRAW', 'TIE', 'SUPER_OVER')
@@ -91,3 +97,38 @@ def fetch_canonical_ball_rows(dsn: str | None = None) -> list[dict[str, Any]]:
         with conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
             cur.execute(CANONICAL_SNAPSHOT_SQL)
             return [dict(row) for row in cur.fetchall()]
+
+
+def compute_reconciled_snapshot_hash(match_ids: list[str] | set[str]) -> str:
+    """Compute a deterministic SHA-256 provenance hash over sorted unique reconciled match IDs."""
+    canonical = "\n".join(sorted({str(mid).strip() for mid in match_ids if str(mid).strip()}))
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
+
+def fetch_reconciled_dataset_metadata(dsn: str | None = None) -> dict[str, Any]:
+    """Fetch dataset_version IDs, reconciled match count, and snapshot hash in read-only mode."""
+    sql = """
+    SELECT id, version_tag, coverage_json
+    FROM dataset_versions
+    WHERE coverage_json IS NOT NULL
+    ORDER BY created_at ASC, id ASC
+    """
+    dataset_version_ids: list[str] = []
+    reconciled_ids: set[str] = set()
+    with read_only_connection(dsn) as conn:
+        with conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
+            cur.execute(sql)
+            for row in cur.fetchall():
+                raw_cov = row.get("coverage_json")
+                if not raw_cov:
+                    continue
+                cov = json.loads(raw_cov) if isinstance(raw_cov, str) else dict(raw_cov)
+                ids = cov.get("reconciledMatchIds") or []
+                if ids:
+                    dataset_version_ids.append(str(row["id"]))
+                    reconciled_ids.update(str(mid) for mid in ids)
+    return {
+        "dataset_version_ids": dataset_version_ids,
+        "reconciled_match_count": len(reconciled_ids),
+        "dataset_snapshot_hash": compute_reconciled_snapshot_hash(reconciled_ids),
+    }

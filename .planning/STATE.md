@@ -2,13 +2,13 @@
 gsd_state_version: '1.0'
 milestone: v4.0
 milestone_name: Stage 4 — Advanced Cricket Intelligence & Predictive Analytics
-status: phase_16_complete
+status: phase_17_complete
 progress:
   total_phases: 6
-  completed_phases: 1
+  completed_phases: 2
   total_plans: 3
-  completed_plans: 1
-  percent: 17
+  completed_plans: 3
+  percent: 33
 ---
 # Project State
 
@@ -17,16 +17,16 @@ progress:
 See: .planning/PROJECT.md (updated 2026-12-12)
 
 **Core value:** Every cricket match score, analytical statistic, tactical insight, and prediction surfaced to users must be backed by verified domain rules, honest error states, strict user-level security boundaries, and reproducible empirical data.
-**Current focus:** Phase 16 (`16-01`) complete & verified (`EmbeddedPostgres` 18/18 backend targeted, 14/14 Python ML; uncommitted awaiting review); Phase 17 (`17-01-PLAN.md`, `17-02-PLAN.md`) planned.
+**Current focus:** Phase 17 (`17-01` & `17-02`) complete & verified (`CONDITIONAL PASS` on synthetic fixtures: `33/33` Python ML, `15/15` backend; uncommitted awaiting review). Real-data training & ML promotion blocked on curated Cricsheet bulk ingestion & explicit approval; multi-format `ModelStore` registry deferred to Phase 20.
 
 ## Current Position
 
-Phase: 16 of 21 (Real Cricsheet Bulk Ingestion & Data Quality Gate — Stage 4.0)
-Plan: 1 of 1 complete (`16-01-SUMMARY.md` & `16-VERIFICATION.md` recorded; live Supabase & real bulk archive ingestion remain operational prerequisites)
-Status: Stage 4 In Progress — Phase 16 verified (`PASSED WITH OPERATIONAL PREREQUISITES`, uncommitted); Phase 17 planned, awaiting Phase 16 commit & execution approval.
-Last activity: 2026-12-15 — Formally verified and closed Phase 16 documentation (`16-01-SUMMARY.md`, `16-VERIFICATION.md`); refined Phase 17 plans (`17-01-PLAN.md`, `17-02-PLAN.md`).
+Phase: 17 of 21 (Win Probability ML Training, Calibration & Promotion Gate — Stage 4.1)
+Plan: 2 of 2 complete (`17-SUMMARY.md` & `17-VERIFICATION.md` recorded; `crickbro.ml.enabled=false`, `MatchEngine.java` & `V1`–`V10` untouched)
+Status: Stage 4 In Progress — Phase 16 committed (`9389ae1`), Phase 17 verified (`CONDITIONAL PASS`, uncommitted); awaiting Phase 17 commit & Phase 18 kickoff approval.
+Last activity: 2026-12-15 — Completed & verified Phase 17-01, Phase 17-02, and targeted remediation (`33/33` Python ML, `15/15` backend); recorded `17-SUMMARY.md` & `17-VERIFICATION.md`.
 
-Progress: [██░░░░░░░░] 17%
+Progress: [███░░░░░░░] 33%
 
 ## Milestone History
 

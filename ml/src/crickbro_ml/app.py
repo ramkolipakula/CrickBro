@@ -14,9 +14,10 @@ from typing import Any
 import joblib
 from fastapi import FastAPI, Request
 
-from crickbro_ml.features import FEATURE_SCHEMA_VERSION, PointInTimeState
+from crickbro_ml.evaluate import clip_win_probability
+from crickbro_ml.features import PointInTimeState
 from crickbro_ml.schemas import WinProbabilityRequest, WinProbabilityResponse
-from crickbro_ml.train_win_prob import compute_file_sha256
+from crickbro_ml.train_win_prob import verify_artifact_bundle
 
 app = FastAPI(title="CrickBro ML Inference Service", version="0.1.0")
 
@@ -51,25 +52,22 @@ async def correlation_id_middleware(request: Request, call_next):
 class ModelStore:
     def __init__(self) -> None:
         self.bundle: dict[str, Any] | None = None
+        self.manifest: dict[str, Any] | None = None
         self.expected_sha256: str | None = None
 
     def load_artifact(self, artifact_path: Path, expected_sha256: str | None = None, require_checksum: bool = True) -> None:
-        if not artifact_path.exists():
-            raise FileNotFoundError(f"ML artifact not found: {artifact_path}")
-        if require_checksum and (not expected_sha256 or not expected_sha256.strip()):
-            raise ValueError("CRICKBRO_WP_SHA256 is required for fail-closed artifact integrity verification.")
-        if expected_sha256 is not None:
-            actual = compute_file_sha256(artifact_path)
-            if actual != expected_sha256.strip().lower():
-                raise ValueError(f"Artifact checksum mismatch: expected {expected_sha256}, got {actual}")
-        bundle = joblib.load(artifact_path)
-        if bundle.get("feature_schema_version") != FEATURE_SCHEMA_VERSION:
-            raise ValueError("Incompatible feature_schema_version in artifact")
+        manifest, bundle = verify_artifact_bundle(
+            artifact_path.parent,
+            expected_model_sha256=expected_sha256,
+            require_checksum=require_checksum,
+        )
+        self.manifest = manifest
         self.bundle = bundle
         self.expected_sha256 = expected_sha256
 
     def clear(self) -> None:
         self.bundle = None
+        self.manifest = None
         self.expected_sha256 = None
 
 
@@ -130,8 +128,7 @@ def predict_win_probability(req: WinProbabilityRequest) -> WinProbabilityRespons
         prior_lead=req.prior_lead,
     )
     vec = state.to_feature_vector().reshape(1, -1)
-    prob_bat = float(model_store.bundle["pipeline"].predict_proba(vec)[0, 1])
-    prob_bat = round(max(0.01, min(0.99, prob_bat)), 6)
+    prob_bat = clip_win_probability(float(model_store.bundle["pipeline"].predict_proba(vec)[0, 1]))
     prob_bowl = round(1.0 - prob_bat, 6)
 
     evals = model_store.bundle.get("evaluations") or []

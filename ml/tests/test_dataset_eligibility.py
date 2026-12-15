@@ -6,15 +6,30 @@ import sqlite3
 import pytest
 
 import crickbro_ml.db as db_mod
-from crickbro_ml.db import CANONICAL_SNAPSHOT_SQL, is_ml_eligible_record, read_only_connection
+from crickbro_ml.db import (
+    CANONICAL_SNAPSHOT_SQL,
+    compute_reconciled_snapshot_hash,
+    is_ml_eligible_record,
+    read_only_connection,
+)
 
 
 def test_canonical_snapshot_sql_uses_persisted_reconciled_match_ids() -> None:
     assert "m.canonical_archive = TRUE" in CANONICAL_SNAPSHOT_SQL
+    assert "m.visibility = 'PUBLIC'" in CANONICAL_SNAPSHOT_SQL
+    assert "UPPER(COALESCE(m.source, '')) <> 'MANUAL'" in CANONICAL_SNAPSHOT_SQL
+    assert "b.is_super_over = FALSE" in CANONICAL_SNAPSHOT_SQL
     assert "m.status = 'COMPLETED'" not in CANONICAL_SNAPSHOT_SQL
     assert "'WIN'" in CANONICAL_SNAPSHOT_SQL
     assert "dv.coverage_json IS NOT NULL" in CANONICAL_SNAPSHOT_SQL
     assert "reconciledMatchIds" in CANONICAL_SNAPSHOT_SQL
+
+
+def test_reconciled_snapshot_hash_is_order_independent_and_deterministic() -> None:
+    h1 = compute_reconciled_snapshot_hash(["m-2", "m-1", "m-1"])
+    h2 = compute_reconciled_snapshot_hash(["m-1", "m-2"])
+    assert h1 == h2
+    assert len(h1) == 64
 
 
 def test_sql_eligibility_positive_and_negative_cases_via_sqlite_simulation() -> None:

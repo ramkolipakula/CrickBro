@@ -175,8 +175,8 @@ class Phase16PostgresIntegrationTest extends PostgresIntegrationTestSupport {
             UUID unverifiedMatchId = UUID.randomUUID();
             jdbcTemplate.update(
                     """
-                    INSERT INTO matches (id, team_a, team_b, batting_first_team, format, outcome_type, winner_team, canonical_archive, match_date, created_at, updated_at, visibility)
-                    VALUES (?, 'X', 'Y', 'X', 'T20', 'WIN', 'X', TRUE, DATE '2025-04-02', NOW(), NOW(), 'PUBLIC')
+                    INSERT INTO matches (id, team_a, team_b, batting_first_team, format, outcome_type, winner_team, source, canonical_archive, match_date, created_at, updated_at, visibility)
+                    VALUES (?, 'X', 'Y', 'X', 'T20', 'WIN', 'X', 'CRICSHEET_ARCHIVE', TRUE, DATE '2025-04-02', NOW(), NOW(), 'PUBLIC')
                     """,
                     unverifiedMatchId
             );
