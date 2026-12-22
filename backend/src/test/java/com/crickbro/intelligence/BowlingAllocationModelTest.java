@@ -15,7 +15,10 @@ import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
+
+import org.springframework.test.util.ReflectionTestUtils;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -221,6 +224,107 @@ class BowlingAllocationModelTest {
             delayMs.set(300L);
             var resTimeout = timeoutClient.predictBowlingAllocation(sampleT20Situation());
             assertEquals(ModelSource.SERVICE_UNAVAILABLE, resTimeout.source());
+        } finally {
+            server.stop(0);
+        }
+    }
+
+    @Test
+    void degradedRegistryPreventsBowlingMlInferenceAndHealthyRegistryTracksVersions() throws Exception {
+        AtomicInteger bowlingPredictCalls = new AtomicInteger(0);
+        HttpServer server = HttpServer.create(new InetSocketAddress(0), 0);
+        server.createContext("/predict/win-probability", exchange -> {
+            byte[] bytes = "{\"status\":\"INSUFFICIENT_DATA\",\"reason\":\"no wp\"}".getBytes(StandardCharsets.UTF_8);
+            exchange.sendResponseHeaders(200, bytes.length);
+            try (OutputStream os = exchange.getResponseBody()) {
+                os.write(bytes);
+            }
+        });
+        server.createContext("/predict/bowling-allocation", exchange -> {
+            bowlingPredictCalls.incrementAndGet();
+            byte[] bytes = """
+                    {
+                      "status": "OK",
+                      "historical_decision_imitation": {
+                        "status": "OK",
+                        "prediction_type": "HISTORICAL_DECISION_IMITATION",
+                        "disclaimer": "historical tendencies only",
+                        "top_role": "SPIN",
+                        "entropy": 0.31,
+                        "model_version": "bi-t20-v3"
+                      },
+                      "tactical_outcomes": {
+                        "status": "OK",
+                        "prediction_type": "OBSERVATIONAL_TACTICAL_OUTCOME",
+                        "disclaimer": "observational selection bias applies",
+                        "model_version": "bo-t20-v4",
+                        "estimates": [
+                          {"bowler": "PaceA", "role": "PACE", "expected_runs": 7.5, "wicket_prob": 0.25}
+                        ]
+                      }
+                    }
+                    """.getBytes(StandardCharsets.UTF_8);
+            exchange.sendResponseHeaders(200, bytes.length);
+            try (OutputStream os = exchange.getResponseBody()) {
+                os.write(bytes);
+            }
+        });
+        server.createContext("/registry/rollback", exchange -> {
+            byte[] bytes = """
+                    {
+                      "status": "ROLLBACK_FAILED",
+                      "slot": "bowling_outcome:T20:OUTCOME:NEXT_OVER",
+                      "registry_generation": 2,
+                      "mode": "FAILED",
+                      "reason": "Simulated checksum mismatch"
+                    }
+                    """.getBytes(StandardCharsets.UTF_8);
+            exchange.sendResponseHeaders(422, bytes.length);
+            try (OutputStream os = exchange.getResponseBody()) {
+                os.write(bytes);
+            }
+        });
+        server.start();
+
+        try {
+            String baseUrl = "http://localhost:" + server.getAddress().getPort();
+            MlInferenceClient client = new MlInferenceClient(
+                    new ObjectMapper(), true, baseUrl, 300, 500, 3, 30000, Clock.systemUTC()
+            );
+            ModelRegistrySyncService syncService = new ModelRegistrySyncService(
+                    client, null, List.of(baseUrl), 1000, 20, Clock.systemUTC()
+            );
+            MatchIntelligenceService svc = new MatchIntelligenceService(
+                    null, null, new BowlingQuotaCalculator(), new BowlingAllocationPredictor(),
+                    new KeyOverAnalyzer(new WinProbabilityService()), new WinProbabilityService(), client, null
+            );
+            ReflectionTestUtils.setField(svc, "registrySyncService", syncService);
+
+            // 1. Healthy registry: invokes bowling ML and records both imitation & outcome versions
+            TacticalIntelligenceReport healthy = svc.analyzeSituation(sampleT20Situation());
+            assertEquals(1, bowlingPredictCalls.get());
+            assertNotNull(healthy.bowlingMlSummary());
+            assertEquals(ModelSource.PYTHON_ML, healthy.bowlingMlSummary().modelSource());
+            assertEquals("bi-t20-v3", syncService.resolveActiveSlotVersionOrNone("bowling_imitation", "T20", null, null));
+            assertEquals("bo-t20-v4", syncService.resolveActiveSlotVersionOrNone("bowling_outcome", "T20", null, null));
+
+            // 2. Rollback failure marks registry degraded -> must NOT call Python bowling ML and must return honest Stage 1 fallback
+            var rollbackFail = syncService.orchestrateRollback(
+                    new ModelRegistrySyncService.RollbackCommand("bowling_outcome", "T20", null, null, "bo-t20-v3")
+            );
+            assertTrue(rollbackFail.fallbackActive());
+            TacticalIntelligenceReport degraded = svc.analyzeSituation(sampleT20Situation());
+            assertEquals(1, bowlingPredictCalls.get()); // zero new Python calls!
+            assertNotNull(degraded.bowlingMlSummary());
+            assertEquals(ModelSource.HEURISTIC_FALLBACK, degraded.bowlingMlSummary().modelSource());
+            assertEquals("UNAVAILABLE", degraded.bowlingMlSummary().imitationStatus());
+            assertEquals("UNAVAILABLE", degraded.bowlingMlSummary().outcomeStatus());
+            assertNull(degraded.bowlingMlSummary().imitationTopRole());
+            assertTrue(degraded.bowlingMlSummary().outcomeEstimates().isEmpty());
+            assertNull(degraded.bowlingMlSummary().imitationModelVersion());
+            assertNull(degraded.bowlingMlSummary().outcomeModelVersion());
+            assertTrue(degraded.bowlingMlSummary().fallbackUsed());
+            assertFalse(degraded.predictedAllocations().isEmpty());
         } finally {
             server.stop(0);
         }

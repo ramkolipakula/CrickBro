@@ -266,4 +266,56 @@ void main() {
     expect(find.text('NOT_VERIFIABLE'), findsOneWidget);
     expect(find.textContaining('Stale error'), findsNothing);
   });
+
+  testWidgets(
+      'ModelCalibrationScreen loads multi-slot registry & PSI drift investigation status on demand without auto-demote',
+      (tester) async {
+    final client = MockClient((req) async {
+      if (req.url.path == '/api/intelligence/calibration') {
+        return jsonOk(notVerifiableReport());
+      }
+      if (req.url.path == '/api/intelligence/ml/drift') {
+        return jsonOk({
+          'status': 'INVESTIGATION_REQUIRED',
+          'slotKey': 'win_probability:T20:WIN_PROBABILITY:MATCH',
+          'modelVersion': 'wp-v2',
+          'mlEnabled': true,
+          'integrityStatus': 'OK',
+          'registryGeneration': 5,
+          'investigationRequired': true,
+          'autoDemote': false,
+          'sampleCount': 140,
+          'minSampleCount': 100,
+          'maxPsi': 0.275,
+          'predictionTimingStatus': 'NOT_VERIFIABLE',
+          'predictionTimingNote': 'No completed_at in V1-V10',
+          'slots': [
+            {
+              'slotKey': 'win_probability:T20:WIN_PROBABILITY:MATCH',
+              'version': 'wp-v2',
+              'promoted': true,
+              'gatesPassed': true,
+              'integrityStatus': 'OK',
+            }
+          ],
+          'reason': 'Max PSI 0.275 exceeds 0.20 investigation threshold.',
+          'honestyNote': 'No automatic demotion.'
+        });
+      }
+      return jsonOk({}, 404);
+    });
+
+    await tester.pumpWidget(wrap(buildState(client), const ModelCalibrationScreen()));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('load_drift_status_button')), findsOneWidget);
+    await tester.tap(find.byKey(const Key('load_drift_status_button')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Drift: INVESTIGATION_REQUIRED'), findsOneWidget);
+    expect(find.text('Max PSI: 0.275'), findsOneWidget);
+    expect(find.text('Investigation Required (No Auto-Demote)'), findsOneWidget);
+    expect(find.text('win_probability:T20:WIN_PROBABILITY:MATCH'), findsOneWidget);
+    expect(find.text('wp-v2 · OK'), findsOneWidget);
+  });
 }

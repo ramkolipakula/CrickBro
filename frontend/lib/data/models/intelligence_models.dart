@@ -3215,3 +3215,345 @@ class ModelCalibrationReportModel {
     );
   }
 }
+
+class PlayerForecastModel {
+  final String status;
+  final String source;
+  final String playerId;
+  final String format;
+  final String task;
+  final String horizon;
+  final int inningsCount;
+  final int ballsCount;
+  final double? pointEstimate;
+  final double? intervalLow;
+  final double? intervalHigh;
+  final String? modelVersion;
+  final bool fallbackUsed;
+  final String? reason;
+  final String disclaimer;
+
+  const PlayerForecastModel({
+    required this.status,
+    required this.source,
+    required this.playerId,
+    required this.format,
+    required this.task,
+    required this.horizon,
+    required this.inningsCount,
+    required this.ballsCount,
+    this.pointEstimate,
+    this.intervalLow,
+    this.intervalHigh,
+    this.modelVersion,
+    this.fallbackUsed = false,
+    this.reason,
+    required this.disclaimer,
+  });
+
+  bool get isMlPrediction =>
+      status == 'OK' && source == 'ML_MODEL' && pointEstimate != null;
+
+  bool get isDeterministicFallback =>
+      status == 'OK' &&
+      source == 'STAGE1_DETERMINISTIC_FALLBACK' &&
+      pointEstimate != null;
+
+  bool get isInsufficientData =>
+      status == 'INSUFFICIENT_DATA' || source == 'INSUFFICIENT_DATA';
+
+  bool get isUnavailable =>
+      status == 'UNAVAILABLE' || source == 'UNAVAILABLE';
+
+  bool get hasInterval =>
+      isMlPrediction &&
+      intervalLow != null &&
+      intervalHigh != null &&
+      intervalLow!.isFinite &&
+      intervalHigh!.isFinite &&
+      intervalLow! <= intervalHigh!;
+
+  factory PlayerForecastModel.fromJson(Map<String, dynamic> json) {
+    final point = (json['pointEstimate'] as num?)?.toDouble();
+    final low = (json['intervalLow'] as num?)?.toDouble();
+    final high = (json['intervalHigh'] as num?)?.toDouble();
+    return PlayerForecastModel(
+      status: (json['status'] ?? 'INSUFFICIENT_DATA').toString(),
+      source: (json['source'] ?? 'INSUFFICIENT_DATA').toString(),
+      playerId: (json['playerId'] ?? '').toString(),
+      format: (json['format'] ?? 'T20').toString(),
+      task: (json['task'] ?? 'BATTING').toString(),
+      horizon: (json['horizon'] ?? 'NEXT_1_MATCH').toString(),
+      inningsCount: (json['inningsCount'] as num?)?.toInt() ?? 0,
+      ballsCount: (json['ballsCount'] as num?)?.toInt() ?? 0,
+      pointEstimate: point != null && point.isFinite ? point : null,
+      intervalLow: low != null && low.isFinite ? low : null,
+      intervalHigh: high != null && high.isFinite ? high : null,
+      modelVersion: json['modelVersion']?.toString(),
+      fallbackUsed: json['fallbackUsed'] as bool? ?? false,
+      reason: json['reason']?.toString(),
+      disclaimer: (json['disclaimer'] ??
+              'Probabilistic out-of-sample projection; not a causal explanation or guarantee.')
+          .toString(),
+    );
+  }
+}
+
+class TournamentQualificationProjectionModel {
+  final String team;
+  final int currentPoints;
+  final double currentNrr;
+  final double qualificationProbability;
+  final double uncertaintyCiLow;
+  final double uncertaintyCiHigh;
+
+  const TournamentQualificationProjectionModel({
+    required this.team,
+    required this.currentPoints,
+    required this.currentNrr,
+    required this.qualificationProbability,
+    required this.uncertaintyCiLow,
+    required this.uncertaintyCiHigh,
+  });
+
+  factory TournamentQualificationProjectionModel.fromJson(
+    Map<String, dynamic> json,
+  ) {
+    return TournamentQualificationProjectionModel(
+      team: (json['team'] ?? '').toString(),
+      currentPoints: (json['currentPoints'] as num?)?.toInt() ?? 0,
+      currentNrr: (json['currentNrr'] as num?)?.toDouble() ?? 0.0,
+      qualificationProbability:
+          (json['qualificationProbability'] as num?)?.toDouble() ?? 0.0,
+      uncertaintyCiLow:
+          (json['uncertaintyCiLow'] as num?)?.toDouble() ?? 0.0,
+      uncertaintyCiHigh:
+          (json['uncertaintyCiHigh'] as num?)?.toDouble() ?? 0.0,
+    );
+  }
+}
+
+class TournamentLeaderProjectionModel {
+  final String playerId;
+  final String team;
+  final String status;
+  final double? expectedRemainingTotal;
+  final double? intervalLow;
+  final double? intervalHigh;
+  final bool isGuaranteedRanking;
+
+  const TournamentLeaderProjectionModel({
+    required this.playerId,
+    required this.team,
+    required this.status,
+    this.expectedRemainingTotal,
+    this.intervalLow,
+    this.intervalHigh,
+    this.isGuaranteedRanking = false,
+  });
+
+  factory TournamentLeaderProjectionModel.fromJson(
+    Map<String, dynamic> json,
+  ) {
+    return TournamentLeaderProjectionModel(
+      playerId: (json['playerId'] ?? '').toString(),
+      team: (json['team'] ?? '').toString(),
+      status: (json['status'] ?? 'INSUFFICIENT_DATA').toString(),
+      expectedRemainingTotal:
+          (json['expectedRemainingTotal'] as num?)?.toDouble(),
+      intervalLow: (json['intervalLow'] as num?)?.toDouble(),
+      intervalHigh: (json['intervalHigh'] as num?)?.toDouble(),
+      isGuaranteedRanking: json['isGuaranteedRanking'] as bool? ?? false,
+    );
+  }
+}
+
+class TournamentIntelligenceModel {
+  final String status;
+  final String source;
+  final String? competitionId;
+  final String? seriesName;
+  final String? format;
+  final List<TeamStandingRowModel> standings;
+  final bool pointsAvailable;
+  final bool nrrAvailable;
+  final String? pointsRuleBasis;
+  final String? standingsNote;
+  final String probabilisticStatus;
+  final String probabilisticSource;
+  final String? probabilisticReason;
+  final int? nSimulations;
+  final int? seed;
+  final List<TournamentQualificationProjectionModel> qualificationProjections;
+  final List<TournamentLeaderProjectionModel> leaderProjections;
+  final bool fallbackUsed;
+  final String disclaimer;
+
+  const TournamentIntelligenceModel({
+    required this.status,
+    required this.source,
+    this.competitionId,
+    this.seriesName,
+    this.format,
+    required this.standings,
+    this.pointsAvailable = false,
+    this.nrrAvailable = false,
+    this.pointsRuleBasis,
+    this.standingsNote,
+    required this.probabilisticStatus,
+    required this.probabilisticSource,
+    this.probabilisticReason,
+    this.nSimulations,
+    this.seed,
+    this.qualificationProjections = const [],
+    this.leaderProjections = const [],
+    this.fallbackUsed = true,
+    required this.disclaimer,
+  });
+
+  bool get hasProbabilisticProjections =>
+      probabilisticStatus == 'OK' &&
+      probabilisticSource == 'ML_MODEL' &&
+      qualificationProjections.isNotEmpty;
+
+  bool get isProbabilisticUnavailable =>
+      probabilisticStatus == 'UNAVAILABLE' ||
+      probabilisticSource == 'UNAVAILABLE';
+
+  bool get isProbabilisticInsufficientData =>
+      probabilisticStatus == 'INSUFFICIENT_DATA' ||
+      probabilisticSource == 'INSUFFICIENT_DATA';
+
+  factory TournamentIntelligenceModel.fromJson(Map<String, dynamic> json) {
+    return TournamentIntelligenceModel(
+      status: (json['status'] ?? 'INSUFFICIENT_DATA').toString(),
+      source: (json['source'] ?? 'STAGE1_DETERMINISTIC_STANDINGS').toString(),
+      competitionId: json['competitionId']?.toString(),
+      seriesName: json['seriesName']?.toString(),
+      format: json['format']?.toString(),
+      standings: (json['standings'] as List<dynamic>? ?? const [])
+          .map((e) => TeamStandingRowModel.fromJson(e as Map<String, dynamic>))
+          .toList(),
+      pointsAvailable: json['pointsAvailable'] as bool? ?? false,
+      nrrAvailable: json['nrrAvailable'] as bool? ?? false,
+      pointsRuleBasis: json['pointsRuleBasis']?.toString(),
+      standingsNote: json['standingsNote']?.toString(),
+      probabilisticStatus:
+          (json['probabilisticStatus'] ?? 'UNAVAILABLE').toString(),
+      probabilisticSource:
+          (json['probabilisticSource'] ?? 'UNAVAILABLE').toString(),
+      probabilisticReason: json['probabilisticReason']?.toString(),
+      nSimulations: (json['nSimulations'] as num?)?.toInt(),
+      seed: (json['seed'] as num?)?.toInt(),
+      qualificationProjections:
+          (json['qualificationProjections'] as List<dynamic>? ?? const [])
+              .map(
+                (e) => TournamentQualificationProjectionModel.fromJson(
+                  e as Map<String, dynamic>,
+                ),
+              )
+              .toList(),
+      leaderProjections:
+          (json['leaderProjections'] as List<dynamic>? ?? const [])
+              .map(
+                (e) => TournamentLeaderProjectionModel.fromJson(
+                  e as Map<String, dynamic>,
+                ),
+              )
+              .toList(),
+      fallbackUsed: json['fallbackUsed'] as bool? ?? true,
+      disclaimer: (json['disclaimer'] ??
+              'Stage 1 standings reflect completed matches only. Probabilistic qualification projections require verified competition rules, remaining fixtures, and enabled ML.')
+          .toString(),
+    );
+  }
+}
+
+class RegistrySlotSummaryModel {
+  final String slotKey;
+  final String? version;
+  final bool promoted;
+  final bool gatesPassed;
+  final String integrityStatus;
+
+  const RegistrySlotSummaryModel({
+    required this.slotKey,
+    this.version,
+    this.promoted = false,
+    this.gatesPassed = false,
+    this.integrityStatus = 'OK',
+  });
+
+  factory RegistrySlotSummaryModel.fromJson(Map<String, dynamic> json) {
+    return RegistrySlotSummaryModel(
+      slotKey: (json['slotKey'] ?? '').toString(),
+      version: json['version']?.toString(),
+      promoted: json['promoted'] as bool? ?? false,
+      gatesPassed: json['gatesPassed'] as bool? ?? false,
+      integrityStatus: (json['integrityStatus'] ?? 'OK').toString(),
+    );
+  }
+}
+
+class ModelDriftStatusModel {
+  final String status;
+  final String slotKey;
+  final String? modelVersion;
+  final bool mlEnabled;
+  final String integrityStatus;
+  final int registryGeneration;
+  final bool investigationRequired;
+  final bool autoDemote;
+  final int sampleCount;
+  final int minSampleCount;
+  final double? maxPsi;
+  final String predictionTimingStatus;
+  final String predictionTimingNote;
+  final List<RegistrySlotSummaryModel> slots;
+  final String? reason;
+  final String honestyNote;
+
+  const ModelDriftStatusModel({
+    required this.status,
+    required this.slotKey,
+    this.modelVersion,
+    this.mlEnabled = false,
+    this.integrityStatus = 'OK',
+    this.registryGeneration = 0,
+    this.investigationRequired = false,
+    this.autoDemote = false,
+    this.sampleCount = 0,
+    this.minSampleCount = 100,
+    this.maxPsi,
+    this.predictionTimingStatus = 'NOT_VERIFIABLE',
+    this.predictionTimingNote = '',
+    this.slots = const [],
+    this.reason,
+    this.honestyNote = '',
+  });
+
+  factory ModelDriftStatusModel.fromJson(Map<String, dynamic> json) {
+    return ModelDriftStatusModel(
+      status: (json['status'] ?? 'INSUFFICIENT_DATA').toString(),
+      slotKey: (json['slotKey'] ?? '').toString(),
+      modelVersion: json['modelVersion']?.toString(),
+      mlEnabled: json['mlEnabled'] as bool? ?? false,
+      integrityStatus: (json['integrityStatus'] ?? 'OK').toString(),
+      registryGeneration: (json['registryGeneration'] as num?)?.toInt() ?? 0,
+      investigationRequired: json['investigationRequired'] as bool? ?? false,
+      autoDemote: json['autoDemote'] as bool? ?? false,
+      sampleCount: (json['sampleCount'] as num?)?.toInt() ?? 0,
+      minSampleCount: (json['minSampleCount'] as num?)?.toInt() ?? 100,
+      maxPsi: (json['maxPsi'] as num?)?.toDouble(),
+      predictionTimingStatus:
+          (json['predictionTimingStatus'] ?? 'NOT_VERIFIABLE').toString(),
+      predictionTimingNote: (json['predictionTimingNote'] ?? '').toString(),
+      slots: (json['slots'] as List<dynamic>? ?? const [])
+          .whereType<Map<String, dynamic>>()
+          .map(RegistrySlotSummaryModel.fromJson)
+          .toList(),
+      reason: json['reason']?.toString(),
+      honestyNote: (json['honestyNote'] ?? '').toString(),
+    );
+  }
+}

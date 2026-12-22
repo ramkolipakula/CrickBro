@@ -32,6 +32,8 @@ public class MatchIntelligenceService {
     private final WinProbabilityService winProbabilityService;
     private final MlInferenceClient mlInferenceClient;
     private final MlPredictionPersistenceService predictionPersistenceService;
+    @Autowired(required = false)
+    private ModelRegistrySyncService registrySyncService;
 
     public MatchIntelligenceService(
             CricketDataCacheService cricketDataCacheService,
@@ -115,7 +117,35 @@ public class MatchIntelligenceService {
         if (mlInferenceClient == null || !mlInferenceClient.isEnabled()) {
             return null;
         }
+        if (registrySyncService != null && registrySyncService.isDegradedFallbackActive()) {
+            String reason = registrySyncService.getLastFailureReason() != null
+                    ? registrySyncService.getLastFailureReason()
+                    : "ML registry integrity/rollback failure active";
+            return new BowlingMlSummary(
+                    ModelSource.HEURISTIC_FALLBACK,
+                    "UNAVAILABLE",
+                    null,
+                    null,
+                    null,
+                    "UNAVAILABLE",
+                    List.of(),
+                    null,
+                    true,
+                    "ML unavailable (" + reason + "); Stage 1 BowlingAllocationPredictor priors remain authoritative."
+            );
+        }
         BowlingAllocationMlOutcome outcome = mlInferenceClient.predictBowlingAllocation(situation);
+        if (registrySyncService != null && outcome.source() != ModelSource.SERVICE_UNAVAILABLE) {
+            String fmt = situation.format() != null ? situation.format().name() : "T20";
+            registrySyncService.onObservedModelVersion(
+                    ModelRegistrySyncService.canonicalSlotKey("bowling_imitation", fmt, null, null),
+                    outcome.imitationModelVersion()
+            );
+            registrySyncService.onObservedModelVersion(
+                    ModelRegistrySyncService.canonicalSlotKey("bowling_outcome", fmt, null, null),
+                    outcome.outcomeModelVersion()
+            );
+        }
         boolean fallbackUsed = outcome.source() != ModelSource.PYTHON_ML;
         return new BowlingMlSummary(
                 outcome.source(),
@@ -138,10 +168,27 @@ public class MatchIntelligenceService {
                     : winProbabilityService.evaluate(situation);
         }
 
+        if (registrySyncService != null && registrySyncService.isDegradedFallbackActive()) {
+            return buildHeuristicOrUnavailableFallback(
+                    state,
+                    situation,
+                    registrySyncService.getLastFailureReason() != null
+                            ? registrySyncService.getLastFailureReason()
+                            : "ML registry integrity/rollback failure active"
+            );
+        }
+
         int priorLead = computePriorLead(state);
         MlInferenceOutcome outcome = mlInferenceClient.predictWinProbability(situation, priorLead);
 
         if (outcome.source() == ModelSource.PYTHON_ML && outcome.battingWinProb() != null && outcome.bowlingWinProb() != null) {
+            if (registrySyncService != null) {
+                String fmt = situation.format() != null ? situation.format().name() : "T20";
+                registrySyncService.onObservedModelVersion(
+                        ModelRegistrySyncService.canonicalSlotKey("win_probability", fmt, null, null),
+                        outcome.modelVersion()
+                );
+            }
             double batPct = Math.round(outcome.battingWinProb() * 1000.0) / 10.0;
             double bowlPct = Math.round(outcome.bowlingWinProb() * 1000.0) / 10.0;
             Double drawPct = outcome.drawProb() != null ? Math.round(outcome.drawProb() * 1000.0) / 10.0 : null;
@@ -179,6 +226,14 @@ public class MatchIntelligenceService {
         }
 
         // SERVICE_UNAVAILABLE: use Stage 1 heuristic ONLY if heuristic has sufficient valid data
+        return buildHeuristicOrUnavailableFallback(state, situation, outcome.message());
+    }
+
+    private WinProbabilityReport buildHeuristicOrUnavailableFallback(
+            MatchState state,
+            MatchSituation situation,
+            String reason
+    ) {
         if (hasValidHeuristicData(situation)) {
             WinProbabilityReport base = state != null
                     ? winProbabilityService.evaluateLocalState(state, situation)
@@ -191,7 +246,7 @@ public class MatchIntelligenceService {
                     base.trend(),
                     base.turningPoints(),
                     base.modelNote(),
-                    "Python ML unavailable (" + outcome.message() + "); using Stage 1 heuristic fallback.",
+                    "Python ML unavailable (" + reason + "); using Stage 1 heuristic fallback.",
                     ModelSource.HEURISTIC_FALLBACK,
                     null,
                     true,
@@ -207,7 +262,7 @@ public class MatchIntelligenceService {
                 List.of(),
                 List.of(),
                 "ML inference service unavailable and insufficient data for heuristic fallback.",
-                outcome.message(),
+                reason,
                 ModelSource.SERVICE_UNAVAILABLE,
                 null,
                 false,

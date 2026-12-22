@@ -1,0 +1,10 @@
+target/
+build/
+.mvn/wrapper/maven-wrapper.jar
+.env
+.env.*
+*.log
+*.db
+*.sqlite
+.git/
+.idea/

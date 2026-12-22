@@ -1,0 +1,36 @@
+# TEST-ONLY smoke override for docker-compose.prod.yml.
+# Usage: docker compose -f docker-compose.prod.yml -f docker-compose.smoke.yml up -d
+# NEVER use smoke-db in staging or production; production uses external Managed Supabase.
+
+services:
+  smoke-db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: crickbro_smoke
+      POSTGRES_USER: crickbro_smoke
+      POSTGRES_PASSWORD: crickbro_smoke_password
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U crickbro_smoke -d crickbro_smoke"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    networks:
+      - internal
+
+  backend:
+    depends_on:
+      smoke-db:
+        condition: service_healthy
+      ml:
+        condition: service_healthy
+    environment:
+      SPRING_PROFILES_ACTIVE: default
+      SUPABASE_DB_URL: jdbc:postgresql://smoke-db:5432/crickbro_smoke
+      SUPABASE_DB_USERNAME: crickbro_smoke
+      SUPABASE_DB_PASSWORD: crickbro_smoke_password
+      CRICKBRO_DB_SCHEMA: public
+      CRICKBRO_SECURITY_ALLOW_HS256: "true"
+      SUPABASE_JWT_SECRET: smoke-test-only-hs256-secret-key-at-least-32-bytes
+      CRICKBRO_CORS_ORIGINS: http://localhost:3000
+      CRICKBRO_TRUSTED_PROXY_CIDRS: 127.0.0.1/32,172.16.0.0/12
+      CRICKET_API_COORDINATOR_MODE: local

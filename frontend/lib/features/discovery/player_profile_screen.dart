@@ -1,6 +1,8 @@
 import 'package:crickbro/core/network/api_client.dart';
 import 'package:crickbro/core/theme/crick_theme.dart';
 import 'package:crickbro/data/models/intelligence_models.dart';
+import 'package:crickbro/data/services/crickbro_api_service.dart';
+import 'package:crickbro/features/intelligence/player_forecast_card.dart';
 import 'package:crickbro/state/app_state.dart';
 import 'package:crickbro/widgets/crick_card.dart';
 import 'package:crickbro/widgets/segmented_tabs.dart';
@@ -93,6 +95,22 @@ class _PlayerProfileScreenState extends State<PlayerProfileScreen> {
     }
   }
 
+  void _openForecastSheet(PlayerProfileData p) {
+    final queryName = (p.canonicalName != null && p.canonicalName!.isNotEmpty)
+        ? p.canonicalName!
+        : _activePlayerQuery;
+    final fmt = _selectedFormat == 'ALL' ? 'T20' : _selectedFormat;
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      builder: (ctx) => _PlayerForecastSheet(
+        playerName: queryName,
+        format: fmt,
+        api: context.read<AppState>().api,
+      ),
+    );
+  }
+
   String _formatApiError(ApiException e) {
     final code = e.statusCode;
     if (code == 400) {
@@ -144,7 +162,17 @@ class _PlayerProfileScreenState extends State<PlayerProfileScreen> {
         : _activePlayerQuery;
 
     return Scaffold(
-      appBar: AppBar(title: Text(titleName)),
+      appBar: AppBar(
+        title: Text(titleName),
+        actions: [
+          if (p != null && !p.isAmbiguous && p.hasArchiveData)
+            TextButton.icon(
+              onPressed: () => _openForecastSheet(p),
+              icon: const Icon(LucideIcons.trendingUp, size: 16),
+              label: const Text('Forecast'),
+            ),
+        ],
+      ),
       body: _loading
           ? const Center(child: CircularProgressIndicator(color: CrickColors.crimson))
           : _error != null || p == null
@@ -757,6 +785,109 @@ class _KeyValRow extends StatelessWidget {
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+class _PlayerForecastSheet extends StatefulWidget {
+  final String playerName;
+  final String format;
+  final CrickbroApiService api;
+
+  const _PlayerForecastSheet({
+    required this.playerName,
+    required this.format,
+    required this.api,
+  });
+
+  @override
+  State<_PlayerForecastSheet> createState() => _PlayerForecastSheetState();
+}
+
+class _PlayerForecastSheetState extends State<_PlayerForecastSheet> {
+  String _task = 'BATTING';
+  PlayerForecastModel? _forecast;
+  bool _loading = true;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    try {
+      final fetched = await widget.api.fetchPlayerForecast(
+        playerName: widget.playerName,
+        format: widget.format,
+        task: _task,
+      );
+      if (!mounted) return;
+      setState(() {
+        _forecast = fetched;
+        _loading = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _error = 'Unable to load player forecast: $e';
+        _loading = false;
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return SafeArea(
+      child: Padding(
+        padding: const EdgeInsets.all(CrickSpacing.lg),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Text(
+                  '${widget.playerName} · Forecast',
+                  style: Theme.of(context).textTheme.titleLarge,
+                ),
+                IconButton(
+                  onPressed: () => Navigator.of(context).pop(),
+                  icon: const Icon(LucideIcons.x),
+                ),
+              ],
+            ),
+            const SizedBox(height: CrickSpacing.sm),
+            Wrap(
+              spacing: CrickSpacing.sm,
+              children: ['BATTING', 'BOWLING'].map((task) {
+                return ChoiceChip(
+                  label: Text(task),
+                  selected: _task == task,
+                  onSelected: (_) {
+                    if (_task == task) return;
+                    setState(() => _task = task);
+                    _load();
+                  },
+                );
+              }).toList(),
+            ),
+            const SizedBox(height: CrickSpacing.md),
+            PlayerForecastCard(
+              forecast: _forecast,
+              loading: _loading,
+              error: _error,
+              onRetry: _load,
+            ),
+          ],
+        ),
       ),
     );
   }

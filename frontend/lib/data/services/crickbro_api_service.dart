@@ -1024,6 +1024,66 @@ class CrickbroApiService {
     return ModelCalibrationReportModel.fromJson(json as Map<String, dynamic>);
   }
 
+  Future<ModelDriftStatusModel> fetchModelDriftStatus({
+    String? modelFamily,
+    String? format,
+    String? task,
+    String? horizon,
+  }) async {
+    final query = <String, String>{};
+    if (modelFamily != null && modelFamily.isNotEmpty) {
+      query['modelFamily'] = modelFamily;
+    }
+    if (format != null && format.isNotEmpty && format != 'ALL') {
+      query['format'] = format;
+    }
+    if (task != null && task.isNotEmpty) {
+      query['task'] = task;
+    }
+    if (horizon != null && horizon.isNotEmpty) {
+      query['horizon'] = horizon;
+    }
+    final json = await _client.getJson(
+      '/api/intelligence/ml/drift',
+      query: query.isEmpty ? null : query,
+    );
+    return ModelDriftStatusModel.fromJson(json as Map<String, dynamic>);
+  }
+
+  Future<PlayerForecastModel> fetchPlayerForecast({
+    required String playerName,
+    String format = 'T20',
+    String task = 'BATTING',
+    String horizon = 'NEXT_1_MATCH',
+  }) async {
+    final json = await _client.getJson(
+      '/api/intelligence/player-forecast',
+      query: {
+        'playerName': playerName.trim(),
+        'format': format,
+        'task': task,
+        'horizon': horizon,
+      },
+    );
+    return PlayerForecastModel.fromJson(json as Map<String, dynamic>);
+  }
+
+  Future<TournamentIntelligenceModel> fetchTournamentIntelligence(
+    String seriesId, {
+    String? season,
+  }) async {
+    final encoded = Uri.encodeComponent(seriesId.trim());
+    final query = <String, String>{};
+    if (season != null && season.trim().isNotEmpty) {
+      query['season'] = season.trim();
+    }
+    final json = await _client.getJson(
+      '/api/intelligence/tournament/$encoded',
+      query: query.isEmpty ? null : query,
+    );
+    return TournamentIntelligenceModel.fromJson(json as Map<String, dynamic>);
+  }
+
   static String newIdempotencyKey() {
     final rng = math.Random.secure();
     final bytes = List<int>.generate(16, (_) => rng.nextInt(256));

@@ -413,8 +413,10 @@ class HistoricalIngestionLifecycleTest extends PostgresIntegrationTestSupport {
             );
             assertThat(afterCleanup).isEqualTo(beforeCleanup);
 
-            // 2. Failed batch (1 duplicate + 1 invalid -> 0 imported, 1 skipped, 1 failed) publishes NO dataset coverage and preserves counts
-            Integer dsBeforeFail = jdbcTemplate.queryForObject("SELECT COUNT(*) FROM dataset_versions", Integer.class);
+            // 2. Failed batch (1 duplicate + 1 invalid -> 0 imported, 1 skipped, 1 failed) records a rejection-audit
+            // dataset_version (cricsheet-rej-*, matches_count=0, reconciledMatchIds=[]) and publishes NO canonical matches
+            Integer canonicalMatchesBeforeFail = jdbcTemplate.queryForObject(
+                    "SELECT COUNT(*) FROM matches WHERE canonical_archive = TRUE", Integer.class);
             BatchImportResponse failedBatch = CurrentUserContext.runAs(JwtTestHelper.DEFAULT_USER_ID, () ->
                     service.importRawPayloads(List.of(
                             new ImportEntry("done-dup-" + suffix + ".json", validPayload),
@@ -431,13 +433,27 @@ class HistoricalIngestionLifecycleTest extends PostgresIntegrationTestSupport {
                     failedBatch.jobId()
             );
             assertThat(failedRow.get("status")).isEqualTo("FAILED");
-            assertThat(failedRow.get("dataset_version_id")).isNull();
+            assertThat(failedRow.get("dataset_version_id")).isNotNull();
+            assertThat(failedRow.get("dataset_version_id")).isNotEqualTo(beforeCleanup.get("dataset_version_id"));
             assertThat(failedRow.get("matches_ingested")).isEqualTo(0);
             assertThat(failedRow.get("matches_skipped")).isEqualTo(1);
             assertThat(failedRow.get("error_message").toString()).contains("broken-" + suffix + ".json");
 
-            Integer dsAfterFail = jdbcTemplate.queryForObject("SELECT COUNT(*) FROM dataset_versions", Integer.class);
-            assertThat(dsAfterFail).isEqualTo(dsBeforeFail);
+            Map<String, Object> rejDs = jdbcTemplate.queryForMap(
+                    "SELECT version_tag, matches_count, ball_events_count, coverage_json FROM dataset_versions WHERE id = ?",
+                    failedRow.get("dataset_version_id")
+            );
+            assertThat(rejDs.get("version_tag").toString()).startsWith("cricsheet-rej-");
+            assertThat(rejDs.get("matches_count")).isEqualTo(0);
+            assertThat(rejDs.get("ball_events_count")).isEqualTo(0);
+            assertThat(rejDs.get("coverage_json").toString())
+                    .contains("\"jobStatus\":\"FAILED\"")
+                    .contains("\"reconciledMatchIds\":[]")
+                    .contains("\"reconciledMatches\":0");
+
+            Integer canonicalMatchesAfterFail = jdbcTemplate.queryForObject(
+                    "SELECT COUNT(*) FROM matches WHERE canonical_archive = TRUE", Integer.class);
+            assertThat(canonicalMatchesAfterFail).isEqualTo(canonicalMatchesBeforeFail);
         } finally {
             service.shutdown();
         }

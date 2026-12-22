@@ -287,7 +287,7 @@ class ProductionSecurityPreflightTest extends PostgresIntegrationTestSupport {
             assertThatThrownBy(() -> stmt.execute(doBlock))
                     .hasMessageContaining("PREFLIGHT FAIL: crickbro_ml_ro is NOT_PROVISIONED");
 
-            // Positive verification in isolated test DB: provision crickbro_ml_ro read-only and verify DO block passes
+            // Positive verification in isolated test DB: provision crickbro_ml_ro read-only & role timeouts and verify DO block passes
             stmt.execute("""
                     DO $prov$
                     BEGIN
@@ -298,6 +298,8 @@ class ProductionSecurityPreflightTest extends PostgresIntegrationTestSupport {
                     $prov$;
                     GRANT USAGE ON SCHEMA public TO crickbro_ml_ro;
                     GRANT SELECT ON TABLE public.matches, public.innings, public.ball_events TO crickbro_ml_ro;
+                    ALTER ROLE crickbro_app SET statement_timeout = '15s';
+                    ALTER ROLE crickbro_ml_ro SET statement_timeout = '15s';
                     """);
             try {
                 stmt.execute(doBlock);
@@ -401,14 +403,105 @@ class ProductionSecurityPreflightTest extends PostgresIntegrationTestSupport {
                     stmt.execute("GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.saved_matches TO crickbro_app");
                 }
 
+                // Negative 11: missing role-level statement_timeout on crickbro_ml_ro
+                stmt.execute("ALTER ROLE crickbro_ml_ro RESET statement_timeout");
+                try {
+                    assertThatThrownBy(() -> stmt.execute(doBlock))
+                            .hasMessageContaining("role-level statement_timeout missing");
+                } finally {
+                    stmt.execute("ALTER ROLE crickbro_ml_ro SET statement_timeout = '15s'");
+                }
+
+                // Negative 12: unexpected permissive TRUE policy on user-owned table
+                stmt.execute("CREATE POLICY test_permissive_leak ON public.saved_matches FOR SELECT TO crickbro_app USING (true)");
+                try {
+                    assertThatThrownBy(() -> stmt.execute(doBlock))
+                            .hasMessageContaining("permissive TRUE policy");
+                } finally {
+                    stmt.execute("DROP POLICY IF EXISTS test_permissive_leak ON public.saved_matches");
+                }
+
                 // Re-verify baseline passes cleanly after all restorations
                 stmt.execute(doBlock);
             } finally {
+                stmt.execute("ALTER ROLE crickbro_app RESET statement_timeout");
+                stmt.execute("ALTER ROLE crickbro_ml_ro RESET statement_timeout");
                 stmt.execute("REVOKE ALL ON TABLE public.matches, public.innings, public.ball_events FROM crickbro_ml_ro");
                 stmt.execute("REVOKE ALL ON SCHEMA public FROM crickbro_ml_ro");
                 stmt.execute("DROP ROLE IF EXISTS crickbro_ml_ro");
             }
         }
+    }
+
+    @Test
+    void bootstrapSqlIsIdempotentAndLiveRlsSmokeAssertionsPassOnEmbeddedPostgres() throws Exception {
+        String bootstrapSql = Files.readString(Path.of("..", "scripts", "supabase_bootstrap_roles.sql"));
+        int bootDoIdx = bootstrapSql.indexOf("DO $$");
+        assertThat(bootDoIdx).isGreaterThan(0);
+        String bootDoBlock = bootstrapSql.substring(bootDoIdx).trim();
+
+        try (Connection adminConn = adminJdbc.getDataSource().getConnection();
+             Statement adminStmt = adminConn.createStatement()) {
+            adminStmt.execute("SELECT set_config('crickbro.bootstrap_schema', 'public', false)");
+            adminStmt.execute("SELECT set_config('crickbro.bootstrap_app_pw', '', false)");
+            adminStmt.execute("SELECT set_config('crickbro.bootstrap_ml_pw', 'test-ml-ro-password-16chars', false)");
+
+            // First run: converges existing crickbro_app (without rotating password) and creates crickbro_ml_ro
+            adminStmt.execute(bootDoBlock);
+            // Second run with empty passwords: must remain safely idempotent
+            adminStmt.execute("SELECT set_config('crickbro.bootstrap_ml_pw', '', false)");
+            adminStmt.execute(bootDoBlock);
+
+            try (Connection appConn = openAppConnection();
+                 Statement appStmt = appConn.createStatement()) {
+                String smokeSql = Files.readString(Path.of("..", "scripts", "live_rls_smoke.sql"));
+                int firstStmtIdx = smokeSql.indexOf("DO $$");
+                assertThat(firstStmtIdx).isGreaterThan(0);
+                String runnableSmoke = smokeSql.substring(firstStmtIdx)
+                        .replace("SELECT set_config('app.current_user_id', '11111111-1111-1111-1111-111111111111', true);",
+                                "PERFORM set_config('app.current_user_id', '11111111-1111-1111-1111-111111111111', true);");
+                // Execute each top-level SQL statement cleanly over JDBC
+                appStmt.execute("SELECT set_config('crickbro.smoke_schema', 'public', false)");
+                for (String stmtText : splitTopLevelStatements(smokeSql.substring(firstStmtIdx))) {
+                    appStmt.execute(stmtText);
+                }
+            } finally {
+                adminStmt.execute("ALTER ROLE crickbro_app RESET statement_timeout");
+                adminStmt.execute("ALTER ROLE crickbro_ml_ro RESET statement_timeout");
+                adminStmt.execute("REVOKE ALL ON ALL TABLES IN SCHEMA public FROM crickbro_ml_ro");
+                adminStmt.execute("REVOKE ALL ON SCHEMA public FROM crickbro_ml_ro");
+                adminStmt.execute("DROP ROLE IF EXISTS crickbro_ml_ro");
+            }
+        }
+    }
+
+    private static List<String> splitTopLevelStatements(String sql) {
+        List<String> out = new java.util.ArrayList<>();
+        StringBuilder current = new StringBuilder();
+        boolean inDollar = false;
+        String[] lines = sql.split("\\R");
+        for (String line : lines) {
+            String trimmed = line.trim();
+            if (trimmed.startsWith("--") && !inDollar) {
+                continue;
+            }
+            current.append(line).append('\n');
+            if (trimmed.contains("$$")) {
+                // Toggle if odd number of $$ on line
+                int count = trimmed.split("\\$\\$", -1).length - 1;
+                if (count % 2 == 1) {
+                    inDollar = !inDollar;
+                }
+            }
+            if (!inDollar && trimmed.endsWith(";")) {
+                String s = current.toString().trim();
+                if (!s.isEmpty()) {
+                    out.add(s);
+                }
+                current.setLength(0);
+            }
+        }
+        return out;
     }
 
     private int countMatch(Connection conn, UUID matchId) throws SQLException {

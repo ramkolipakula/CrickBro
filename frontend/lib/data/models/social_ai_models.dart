@@ -170,6 +170,9 @@ class AiCitationModel {
   final String entityName;
   final int? sampleSize;
   final String? coverageNote;
+  final String? modelSource;
+  final String? modelVersion;
+  final String? confidenceNote;
 
   const AiCitationModel({
     required this.dataSource,
@@ -177,6 +180,9 @@ class AiCitationModel {
     required this.entityName,
     this.sampleSize,
     this.coverageNote,
+    this.modelSource,
+    this.modelVersion,
+    this.confidenceNote,
   });
 
   factory AiCitationModel.fromJson(Map<String, dynamic> json) {
@@ -186,6 +192,9 @@ class AiCitationModel {
       entityName: (json['entityName'] ?? '').toString(),
       sampleSize: (json['sampleSize'] as num?)?.toInt(),
       coverageNote: json['coverageNote'] as String?,
+      modelSource: json['modelSource'] as String?,
+      modelVersion: json['modelVersion'] as String?,
+      confidenceNote: json['confidenceNote'] as String?,
     );
   }
 }

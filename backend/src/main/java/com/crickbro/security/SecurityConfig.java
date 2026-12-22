@@ -82,7 +82,13 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.POST,
                                 "/api/historical/scenarios/search",
                                 "/api/historical/tactical-decisions/search").permitAll()
-                        .requestMatchers(HttpMethod.GET, "/api/intelligence/win-probability/evaluation", "/api/intelligence/ml/evaluations", "/api/intelligence/calibration").permitAll()
+                        .requestMatchers(HttpMethod.GET,
+                                "/api/intelligence/win-probability/evaluation",
+                                "/api/intelligence/ml/evaluations",
+                                "/api/intelligence/ml/drift",
+                                "/api/intelligence/calibration",
+                                "/api/intelligence/player-forecast",
+                                "/api/intelligence/tournament/*").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/analytics/**").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/discovery/notifications").authenticated()
                         .requestMatchers(HttpMethod.GET, "/api/discovery/**").permitAll()
@@ -185,7 +191,7 @@ public class SecurityConfig {
         cfg.setAllowedOriginPatterns(Arrays.asList(allowedOrigins));
         cfg.setAllowedMethods(List.of("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"));
         cfg.setAllowedHeaders(List.of("Authorization", "Content-Type", "X-Correlation-Id", "X-Idempotency-Key"));
-        cfg.setExposedHeaders(List.of("X-Page", "X-Size", "X-Total-Elements", "X-Total-Pages", "X-Correlation-Id"));
+        cfg.setExposedHeaders(List.of("X-Page", "X-Size", "X-Total-Elements", "X-Total-Pages", "X-Correlation-Id", "X-Model-Source", "X-Model-Version"));
         UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();
         source.registerCorsConfiguration("/api/**", cfg);
         return source;

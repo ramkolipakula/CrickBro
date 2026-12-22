@@ -155,6 +155,19 @@ class Phase16PostgresIntegrationTest extends PostgresIntegrationTestSupport {
             assertThat(datasets.isArray()).isTrue();
             assertThat(datasets.size()).isGreaterThanOrEqualTo(2);
         } finally {
+            try (Connection adminConn = DriverManager.getConnection(jdbcUrl(), adminUsername(), "");
+                 Statement cleanupStmt = adminConn.createStatement()) {
+                cleanupStmt.execute("""
+                        DO $$
+                        BEGIN
+                            IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'crickbro_ml_ro') THEN
+                                REVOKE ALL ON ALL TABLES IN SCHEMA public FROM crickbro_ml_ro;
+                                REVOKE ALL ON SCHEMA public FROM crickbro_ml_ro;
+                                DROP ROLE crickbro_ml_ro;
+                            END IF;
+                        END $$;
+                        """);
+            }
             SecurityContextHolder.clearContext();
         }
     }
@@ -249,6 +262,19 @@ class Phase16PostgresIntegrationTest extends PostgresIntegrationTestSupport {
                 assertThat(ungatedIds).contains(reconciledMatchId.toString(), unverifiedMatchId.toString());
             }
         } finally {
+            try (Connection adminConn = DriverManager.getConnection(jdbcUrl(), adminUsername(), "");
+                 Statement cleanupStmt = adminConn.createStatement()) {
+                cleanupStmt.execute("""
+                        DO $$
+                        BEGIN
+                            IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'crickbro_ml_ro') THEN
+                                REVOKE ALL ON ALL TABLES IN SCHEMA public FROM crickbro_ml_ro;
+                                REVOKE ALL ON SCHEMA public FROM crickbro_ml_ro;
+                                DROP ROLE crickbro_ml_ro;
+                            END IF;
+                        END $$;
+                        """);
+            }
             SecurityContextHolder.clearContext();
         }
     }
@@ -285,6 +311,19 @@ class Phase16PostgresIntegrationTest extends PostgresIntegrationTestSupport {
             assertThat(conflict.skippedDuplicateCount()).isEqualTo(1);
             assertThat(conflict.errors()).anyMatch(err -> err.contains("changed payload hash"));
         } finally {
+            try (Connection adminConn = DriverManager.getConnection(jdbcUrl(), adminUsername(), "");
+                 Statement cleanupStmt = adminConn.createStatement()) {
+                cleanupStmt.execute("""
+                        DO $$
+                        BEGIN
+                            IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'crickbro_ml_ro') THEN
+                                REVOKE ALL ON ALL TABLES IN SCHEMA public FROM crickbro_ml_ro;
+                                REVOKE ALL ON SCHEMA public FROM crickbro_ml_ro;
+                                DROP ROLE crickbro_ml_ro;
+                            END IF;
+                        END $$;
+                        """);
+            }
             SecurityContextHolder.clearContext();
         }
     }

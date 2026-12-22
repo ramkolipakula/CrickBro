@@ -2,6 +2,9 @@
 # For PgBouncer transaction pooling (port 6543), set SUPABASE_DB_URL with
 # ?prepareThreshold=0&sslmode=require and configure role-level timeout:
 #   ALTER ROLE crickbro_app SET statement_timeout = '15s';
+server:
+  forward-headers-strategy: none
+
 spring:
   datasource:
     url: ${SUPABASE_DB_URL}
@@ -41,6 +44,18 @@ springdoc:
     enabled: ${CRICKBRO_SWAGGER_ENABLED:false}
 
 crickbro:
+  proxy:
+    enabled: ${CRICKBRO_PROXY_TRUST_ENABLED:true}
+    trusted-cidrs: ${CRICKBRO_TRUSTED_PROXY_CIDRS:127.0.0.1/32}
   security:
     jwt:
       allow-hs256: false
+  ml:
+    enabled: ${CRICKBRO_ML_ENABLED:false}
+  cricket-api:
+    polling-enabled: ${CRICKET_API_POLLING_ENABLED:false}
+    daily-hard-limit: ${CRICKET_API_DAILY_HARD_LIMIT:0}
+    reserve-hits: ${CRICKET_API_RESERVE_HITS:20}
+    match-centre-cache-max-size: ${CRICKET_API_MATCH_CACHE_MAX_SIZE:250}
+    coordination-mode: ${CRICKET_API_COORDINATOR_MODE:shared}
+    poller-lease-seconds: ${CRICKET_API_POLLER_LEASE_SECONDS:45}

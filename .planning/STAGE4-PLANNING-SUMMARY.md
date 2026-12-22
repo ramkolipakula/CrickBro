@@ -100,11 +100,11 @@ Phase 21: Stage 4 Cross-Stack Verification & Exit Gate [P0]
 ---
 
 ### Phase 20: Model Registry, Drift Monitoring, Rollback & Grounded AI (`Stage 4.4`) — `[P1]`
-- **Depends On:** Phases 17, 18, 19
-- **20-A (Registry & Versioning):** Immutable versioned manifests (`model_name`, `model_version`, `sha256`, `feature_schema_version`, `active`) and evaluation artifacts. (`V11` deferred unless concrete persistence needs arise.)
-- **20-B (Drift Monitoring):** PSI (`> 0.20`) triggers **investigation**, not automatic model failure; paired with rolling ECE/Brier checks on settled matches.
-- **20-C (Activation, Multi-Instance Refresh & Rollback):** Multi-instance cache refresh and active-version verification via `/health` and `X-Model-Version` audit logs. The `< 5s` rollback target is treated as an **acceptance test**, not an assumed guarantee, and **rollback failure testing** (e.g., corrupt manifest / unreachable artifact -> safe fallback to deterministic heuristic) is mandatory.
-- **20-D (Grounded AI Expansion):** `GROUNDED_ENGINE` surfaces Phase 17–19 predictions with mandatory `modelVersion`, `confidence`, and `sampleSize` citations.
+- **Depends On:** Phases 17, 18, 19 *(Planned in `20-ARCHITECTURE-AND-RISKS.md`, `20-01-PLAN.md`, `20-02-PLAN.md` — awaiting execution authorization)*
+- **20-A (Multi-Slot Registry & Artifact Integrity):** Unified thread-safe `ModelRegistry` keyed by `ModelSlotKey(model_family, format, task, horizon)` isolating `T20`/`ODI`/`TEST`, `BATTING`/`BOWLING`, and `NEXT_1_MATCH`/`ROLLING_5_MATCH` concurrently; immutable append-only `registry.json` atomic pointer + version verifier reconciling `sha256_checksum` (`manifest.json`) and `artifact_sha256` (`player_forecast_manifest.json`), path-traversal confinement, `feature_schema_version` compatibility, and `promoted == True`. (`V1`–`V10` immutable; `V11` deferred.)
+- **20-B (Drift Monitoring & Investigation):** PSI (`< 0.10` `STABLE`, `0.10..0.20` `MODERATE_SHIFT`, `> 0.20` `INVESTIGATION_REQUIRED`) gated on `N >= 100` (`INSUFFICIENT_DATA` below `100`, epsilon `1e-6`), **never** triggering automatic model failure or unapproved retraining; paired with rolling settled-match metrics (Brier/LogLoss/10-bin ECE or MAE/80% empirical coverage) while preserving `ModelCalibrationService`'s `V1`–`V10` timing caveat.
+- **20-C (Model Health, Cache Invalidation, `< 5s` Rollback & Failure Recovery):** Enriched `/health` and `MlHealthIndicator` (`UP` heuristic-only when `crickbro.ml.enabled=false`); dual multi-instance refresh (`CRICKBRO_REGISTRY_POLL_INTERVAL_SECONDS=1.0` + Bearer/admin-JWT `/registry/refresh` & `/registry/rollback`); automatic Spring cache eviction on generation/version changes; accurate `X-Model-Source`/`X-Model-Version` headers (removing hardcoded `"tournament-sim-v1"`); timed `< 5s` multi-instance rollback acceptance benchmark (`ModelRollbackIntegrationTest`, `test_registry_and_rollback.py`) + mandatory fail-closed rollback failure recovery tests (`RollbackFailureTest`).
+- **20-D (Grounded AI Expansion):** `AiCompanionService` (`GROUNDED_ENGINE`) integrates Phase 17–19 intelligence with backward-compatible `AiCitationDto` provenance (`dataSource`, `modelSource`, `modelVersion`, `confidenceNote`, `sampleSize`), Stage 1 deterministic fallbacks when `crickbro.ml.enabled=false`, and fail-closed `INSUFFICIENT_DATA` / `UNAVAILABLE` / `UNSUPPORTED_QUESTION` / private-match RLS guards.
 
 ---
 
@@ -118,7 +118,7 @@ Phase 21: Stage 4 Cross-Stack Verification & Exit Gate [P0]
 | Phase 17 WinProb ML & Leakage | `ml/tests/test_leakage.py`, `test_promotion_gates.py` | $\Delta\text{BS}, \Delta\text{LL}$ 95% CI lower bound $> 0$, `ECE <= 0.05`; Test heuristic-only |
 | Phase 18 Bowling Allocation | `BowlingAllocationModelTest`, `MlInferenceClientTest` | Imitation & outcome metrics reported separately vs deterministic priors |
 | Phase 19 Player Forecasting | `PlayerForecastEvaluationTest`, `TournamentSimTest` | Role/format eligibility enforced; `INSUFFICIENT_DATA` below threshold |
-| Phase 20 Registry, Drift, Rollback, AI | `ModelRollbackIntegrationTest`, `RollbackFailureTest`, `AiGroundingMlTest` | Multi-instance version verified; `< 5s` rollback acceptance + failure tests pass |
+| Phase 20 Registry, Drift, Rollback, AI | `test_model_registry_integrity.py`, `test_drift_monitoring.py`, `test_registry_and_rollback.py`, `ModelRollbackIntegrationTest`, `RollbackFailureTest`, `MlHealthIndicatorTest`, `AiGroundingMlTest` | Multi-slot isolation & SHA-256 enforced; `PSI > 0.20` triggers non-fatal investigation; `< 5s` rollback acceptance + failure recovery pass; Grounded AI provenance & security verified |
 | Cross-Stack & Security | `mvnw clean verify`, `pytest -v`, `flutter test`/`build web` | 100% green; `MatchEngine` & `V1`–`V10` immutable |
 
 ---

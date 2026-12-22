@@ -1,0 +1,13 @@
+.venv/
+venv/
+v/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+tests/
+artifacts/
+*.joblib
+*.pkl
+.env
+.env.*
+.git/

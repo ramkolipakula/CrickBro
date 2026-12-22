@@ -10,10 +10,29 @@ import 'package:provider/provider.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
-  final config = ApiConfig.fromEnvironment();
-  final apiService = CrickbroApiService(ApiClient(config: config));
-  final appState = AppState(api: apiService)..initialize();
-  runApp(CrickBroApp(appState: appState));
+  try {
+    final config = ApiConfig.fromEnvironment();
+    final apiService = CrickbroApiService(ApiClient(config: config));
+    final appState = AppState(api: apiService)..initialize();
+    runApp(CrickBroApp(appState: appState));
+  } on StateError catch (err) {
+    runApp(
+      MaterialApp(
+        debugShowCheckedModeBanner: false,
+        home: Scaffold(
+          body: Center(
+            child: Padding(
+              padding: const EdgeInsets.all(24),
+              child: Text(
+                'Configuration Error: ${err.message}',
+                textAlign: TextAlign.center,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 class CrickBroApp extends StatefulWidget {

@@ -2,6 +2,7 @@ package com.crickbro.intelligence;
 
 import com.crickbro.intelligence.IntelligenceModels.ModelSource;
 import com.crickbro.intelligence.IntelligenceModels.WinProbabilityReport;
+import com.crickbro.support.JwtTestHelper;
 import com.crickbro.support.PostgresIntegrationTestSupport;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -21,6 +22,9 @@ import java.util.UUID;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @SpringBootTest
@@ -44,6 +48,73 @@ class IntelligenceContractTest extends PostgresIntegrationTestSupport {
     void mlEvaluationsEndpointReturns200() throws Exception {
         mockMvc.perform(get("/api/intelligence/ml/evaluations"))
                 .andExpect(status().isOk());
+    }
+
+    @Test
+    void phase19IntelligenceEndpointsExposeHeadersAndEnforceAuthOnSimulate() throws Exception {
+        mockMvc.perform(get("/api/intelligence/player-forecast")
+                        .param("playerName", "Unknown Player")
+                        .param("format", "T20")
+                        .param("task", "BATTING"))
+                .andExpect(status().isOk())
+                .andExpect(header().string("X-Model-Source", "INSUFFICIENT_DATA"))
+                .andExpect(header().string("X-Model-Version", "none"))
+                .andExpect(jsonPath("$.status").value("INSUFFICIENT_DATA"))
+                .andExpect(jsonPath("$.source").value("INSUFFICIENT_DATA"));
+
+        // POST /api/intelligence/tournament/simulate requires authentication
+        mockMvc.perform(post("/api/intelligence/tournament/simulate")
+                        .contentType("application/json")
+                        .content("{\"competitionId\":\"ipl-2026\"}"))
+                .andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void phase20DriftEndpointIsPublicReadOnlyAndAdminRegistryEndpointsEnforceAuth() throws Exception {
+        mockMvc.perform(get("/api/intelligence/ml/drift")
+                        .header("X-Correlation-Id", "p20-corr-check"))
+                .andExpect(status().isOk())
+                .andExpect(header().string("X-Correlation-Id", "p20-corr-check"))
+                .andExpect(jsonPath("$.status").value("INSUFFICIENT_DATA"))
+                .andExpect(jsonPath("$.mlEnabled").value(false))
+                .andExpect(jsonPath("$.autoDemote").value(false))
+                .andExpect(jsonPath("$.predictionTimingStatus").value("NOT_VERIFIABLE"));
+
+        // Anonymous calls -> 401
+        mockMvc.perform(post("/api/intelligence/ml/refresh"))
+                .andExpect(status().isUnauthorized());
+        mockMvc.perform(post("/api/intelligence/ml/rollback")
+                        .contentType("application/json")
+                        .content("{\"modelFamily\":\"win_probability\",\"format\":\"T20\"}"))
+                .andExpect(status().isUnauthorized());
+
+        // Non-admin user and spoofed user_metadata admin -> 403
+        mockMvc.perform(post("/api/intelligence/ml/refresh")
+                        .header("Authorization", JwtTestHelper.bearerToken(JwtTestHelper.SECOND_USER_ID)))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(post("/api/intelligence/ml/rollback")
+                        .header("Authorization", JwtTestHelper.spoofedUserMetadataAdminBearerToken(JwtTestHelper.SECOND_USER_ID))
+                        .contentType("application/json")
+                        .content("{\"modelFamily\":\"win_probability\",\"format\":\"T20\"}"))
+                .andExpect(status().isForbidden());
+
+        // Admin JWT with ml.enabled=false -> fails closed cleanly with 503 / 422 and STAGE1_FALLBACK without hardcoded tournament-sim-v1
+        mockMvc.perform(post("/api/intelligence/ml/rollback")
+                        .header("Authorization", JwtTestHelper.adminBearerToken(JwtTestHelper.DEFAULT_USER_ID))
+                        .contentType("application/json")
+                        .content("{\"modelFamily\":\"win_probability\",\"format\":\"T20\"}"))
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(header().string("X-Model-Source", "STAGE1_DETERMINISTIC_FALLBACK"))
+                .andExpect(header().string("X-Model-Version", "none"))
+                .andExpect(jsonPath("$.mode").value("STAGE1_FALLBACK"));
+
+        mockMvc.perform(post("/api/intelligence/tournament/simulate")
+                        .header("Authorization", JwtTestHelper.defaultBearerToken())
+                        .contentType("application/json")
+                        .content("{\"competitionId\":\"ipl-2026\"}"))
+                .andExpect(status().isOk())
+                .andExpect(header().string("X-Model-Source", "INSUFFICIENT_DATA"))
+                .andExpect(header().string("X-Model-Version", "none"));
     }
 
     @Test

@@ -9,6 +9,7 @@ description = "CrickBro Stage 2 Python ML training, evaluation, and FastAPI infe
 requires-python = ">=3.11"
 dependencies = [
     "fastapi>=0.115.0",
+    "uvicorn[standard]>=0.30.0",
     "pydantic>=2.6.0",
     "numpy>=1.26.0",
     "scikit-learn>=1.5.0",

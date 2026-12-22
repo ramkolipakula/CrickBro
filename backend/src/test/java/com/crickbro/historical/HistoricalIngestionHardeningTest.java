@@ -411,7 +411,9 @@ class HistoricalIngestionHardeningTest extends PostgresIntegrationTestSupport {
         assertThat(preservedMatchesCount).isEqualTo(1);
         assertThat(preservedCoverage).contains("\"T20\":1").doesNotContain("operatorUserId");
 
-        // Re-upload of [dup valid + invalid] (0 imported, 1 skipped, 1 failed -> FAILED) must NOT link/create dataset_version
+        // Re-upload of [dup valid + invalid] (0 imported, 1 skipped, 1 failed -> FAILED):
+        // Phase 16 persists a rejection-audit dataset_versions row (cricsheet-rej-*, matches_count=0,
+        // reconciledMatchIds=[], jobStatus=FAILED) without mutating or expanding published coverage.
         byte[] failedRetryZip = zipOf(Map.of(
                 "cov.json", covJsonPayload,
                 "broken.json", "{\"invalid\":true}"
@@ -431,7 +433,21 @@ class HistoricalIngestionHardeningTest extends PostgresIntegrationTestSupport {
                 String.class,
                 failedDupJobId
         );
-        assertThat(linkedDatasetAfterFail).isNull();
+        assertThat(linkedDatasetAfterFail).isNotBlank().isNotEqualTo(datasetVersionId);
+        Map<String, Object> rejDataset = jdbcTemplate.queryForMap(
+                "SELECT version_tag, matches_count, ball_events_count, coverage_json FROM dataset_versions WHERE id = ?::uuid",
+                linkedDatasetAfterFail
+        );
+        assertThat(rejDataset.get("version_tag").toString()).startsWith("cricsheet-rej-");
+        assertThat(rejDataset.get("matches_count")).isEqualTo(0);
+        assertThat(rejDataset.get("ball_events_count")).isEqualTo(0);
+        var rejCov = objectMapper.readTree(rejDataset.get("coverage_json").toString());
+        assertThat(rejCov.get("jobStatus").asText()).isEqualTo("FAILED");
+        assertThat(rejCov.get("reconciledMatchIds")).isEmpty();
+        assertThat(rejCov.get("totalArchiveFiles").asInt()).isEqualTo(2);
+        assertThat(rejCov.get("duplicateRecords").asInt()).isEqualTo(1);
+        assertThat(rejCov.get("excludedRecords").asInt()).isEqualTo(1);
+        assertThat(rejCov.get("reconciledMatches").asInt()).isZero();
 
         // M-02: Trigger real PostgreSQL persistence/constraint failure (season > VARCHAR(32)) and assert sanitized diagnostics
         String overlongSeasonMatch = """

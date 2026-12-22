@@ -1,0 +1,12 @@
+build/
+.dart_tool/
+coverage/
+android/.gradle/
+android/app/build/
+android/key.properties
+*.jks
+*.keystore
+.env
+.env.*
+.git/
+.idea/

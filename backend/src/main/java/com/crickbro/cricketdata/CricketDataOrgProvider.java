@@ -51,15 +51,18 @@ public class CricketDataOrgProvider implements CricketDataProvider {
     private final CricketApiProperties properties;
     private final RestClient restClient;
     private final ObjectMapper objectMapper;
+    private final CricketDataQuotaTracker quotaTracker;
 
     @Autowired
     public CricketDataOrgProvider(
             CricketApiProperties properties,
             RestClient.Builder restClientBuilder,
-            ObjectMapper objectMapper
+            ObjectMapper objectMapper,
+            @Autowired(required = false) CricketDataQuotaTracker quotaTracker
     ) {
         this.properties = properties;
         this.objectMapper = objectMapper;
+        this.quotaTracker = quotaTracker != null ? quotaTracker : new CricketDataQuotaTracker();
         HttpClient httpClient = HttpClient.newBuilder()
                 .connectTimeout(Duration.ofMillis(Math.max(500, properties.connectTimeoutMs())))
                 .build();
@@ -80,9 +83,19 @@ public class CricketDataOrgProvider implements CricketDataProvider {
      * Constructor allowing custom pre-configured RestClient (used in MockRestServiceServer tests).
      */
     CricketDataOrgProvider(CricketApiProperties properties, RestClient restClient, ObjectMapper objectMapper) {
+        this(properties, restClient, objectMapper, new CricketDataQuotaTracker());
+    }
+
+    CricketDataOrgProvider(
+            CricketApiProperties properties,
+            RestClient restClient,
+            ObjectMapper objectMapper,
+            CricketDataQuotaTracker quotaTracker
+    ) {
         this.properties = properties;
         this.restClient = restClient;
         this.objectMapper = objectMapper;
+        this.quotaTracker = quotaTracker != null ? quotaTracker : new CricketDataQuotaTracker();
     }
 
     @Override
@@ -246,6 +259,11 @@ public class CricketDataOrgProvider implements CricketDataProvider {
         ProviderException lastError = null;
 
         for (int attempt = 1; attempt <= maxAttempts; attempt++) {
+            if (attempt > 1) {
+                quotaTracker.recordRetryAttempt();
+            } else if (!quotaTracker.isInReservedCall()) {
+                quotaTracker.recordOutboundAttempt();
+            }
             try {
                 String rawJson = restClient.get()
                         .uri(uriWithKey)

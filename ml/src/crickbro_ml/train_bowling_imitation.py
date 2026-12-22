@@ -67,6 +67,30 @@ class ImitationEvaluation:
 
 
 @dataclass(frozen=True)
+class BowlingImitationApproval:
+    approved: bool = False
+    approved_by: str | None = None
+    approval_reason: str | None = None
+
+    def is_valid(self) -> bool:
+        return (
+            self.approved is True
+            and bool(self.approved_by and self.approved_by.strip())
+            and bool(self.approval_reason and self.approval_reason.strip())
+        )
+
+
+@dataclass(frozen=True)
+class BowlingImitationGateReport:
+    format: str
+    passes_coverage_gate: bool
+    passes_role_coverage_gate: bool
+    passes_baseline_gate: bool
+    passes_all_gates: bool
+    failed_gates: list[str]
+
+
+@dataclass(frozen=True)
 class BowlingImitationResult:
     format: str
     status: str  # "OK" | "INSUFFICIENT_DATA" | "HEURISTIC_ONLY"
@@ -78,6 +102,42 @@ class BowlingImitationResult:
     artifact_path: Path | None
     sha256_checksum: str | None
     promoted: bool
+    gate_report: BowlingImitationGateReport | None = None
+
+
+def _evaluate_imitation_gates(
+    fmt: str,
+    evaluation: ImitationEvaluation,
+    *,
+    min_test_matches: int,
+    min_test_overs: int,
+    min_role_coverage: float,
+    role_coverage: FormatRoleCoverage | None,
+) -> BowlingImitationGateReport:
+    failed: list[str] = []
+    passes_cov = (evaluation.match_count >= min_test_matches) and (evaluation.over_count >= min_test_overs)
+    if not passes_cov:
+        failed.append("INSUFFICIENT_TEST_COVERAGE")
+
+    passes_role = True if role_coverage is None else (role_coverage.role_coverage_ratio >= min_role_coverage)
+    if not passes_role:
+        failed.append("INSUFFICIENT_ROLE_COVERAGE")
+
+    passes_base = (
+        evaluation.top1_accuracy > evaluation.baseline_top1_accuracy
+        and evaluation.macro_f1 >= evaluation.baseline_macro_f1
+    )
+    if not passes_base:
+        failed.append("BASELINE_PRIOR_NOT_BEATEN")
+
+    return BowlingImitationGateReport(
+        format=fmt,
+        passes_coverage_gate=passes_cov,
+        passes_role_coverage_gate=passes_role,
+        passes_baseline_gate=passes_base,
+        passes_all_gates=(passes_cov and passes_role and passes_base),
+        failed_gates=failed,
+    )
 
 
 def _compute_sha256(path: Path) -> str:
@@ -96,6 +156,10 @@ def verify_bowling_imitation_bundle(
     """Fail-closed verification of staged/published bowling-imitation artifacts before publication or load."""
     artifact_path = artifact_dir / "model.joblib"
     manifest_path = artifact_dir / "manifest.json"
+    resolved_dir = artifact_dir.resolve(strict=False)
+    for core_file in (artifact_path, manifest_path):
+        if core_file.is_symlink() or not core_file.resolve(strict=False).is_relative_to(resolved_dir):
+            raise ValueError(f"Symlink or out-of-directory constituent artifact is forbidden: {core_file.name}")
     if not artifact_path.exists():
         raise FileNotFoundError(f"Missing bowling imitation artifact: {artifact_path}")
     if require_checksum and (not expected_model_sha256 or not expected_model_sha256.strip()):
@@ -125,6 +189,8 @@ def verify_bowling_imitation_bundle(
         if not isinstance(rel_name, str) or Path(rel_name).name != rel_name:
             raise ValueError(f"Invalid artifact_checksums filename: {rel_name}")
         target = artifact_dir / rel_name
+        if target.is_symlink() or not target.resolve(strict=False).is_relative_to(resolved_dir):
+            raise ValueError(f"Symlink or out-of-directory constituent artifact is forbidden: {rel_name}")
         if not target.exists():
             raise ValueError(f"Missing artifact file listed in manifest: {target}")
         if _compute_sha256(target) != str(expected_hex).strip().lower():
@@ -142,6 +208,8 @@ def verify_bowling_imitation_bundle(
         raise ValueError("Manifest version mismatch against model.joblib")
     if bool(bundle.get("promoted")) != bool(manifest.get("promoted")):
         raise ValueError("Manifest promoted flag mismatch against model.joblib")
+    if ("gates_passed" in manifest or "gates_passed" in bundle) and bool(bundle.get("gates_passed")) != bool(manifest.get("gates_passed")):
+        raise ValueError("Manifest gates_passed flag mismatch against model.joblib")
     if bundle.get("classes") != manifest.get("classes"):
         raise ValueError("Manifest classes mismatch against model.joblib")
 
@@ -184,6 +252,7 @@ def train_bowling_imitation_pipelines(
     config: BowlingImitationConfig | None = None,
     dataset_metadata: dict[str, Any] | None = None,
     dataset_summary: BowlingDatasetSummary | None = None,
+    promotion_approval: BowlingImitationApproval | None = None,
 ) -> dict[str, BowlingImitationResult]:
     """
     Train separate T20 (IPL + T20I) and ODI Historical Bowling Decision Imitation models (PACE vs SPIN).
@@ -368,6 +437,23 @@ def train_bowling_imitation_pipelines(
             baseline_macro_f1=float(f1_score(y_test, base_pred, average="macro", zero_division=0)),
         )
 
+        gate_report = _evaluate_imitation_gates(
+            fmt,
+            eval_obj,
+            min_test_matches=cfg.min_test_matches,
+            min_test_overs=cfg.min_test_overs,
+            min_role_coverage=cfg.min_role_coverage,
+            role_coverage=fmt_cov,
+        )
+        has_valid_approval = promotion_approval is not None and promotion_approval.is_valid()
+        promoted = bool(gate_report.passes_all_gates and has_valid_approval)
+        if promoted:
+            promo_reason = f"All Phase 18-01 imitation gates passed and explicit approval granted by {promotion_approval.approved_by}."
+        elif not gate_report.passes_all_gates:
+            promo_reason = f"Rejected: failed imitation gates {gate_report.failed_gates}; promoted=False."
+        else:
+            promo_reason = "Historical decision-imitation gates passed, but explicit BowlingImitationApproval is missing; promoted=False."
+
         fmt_dir.parent.mkdir(parents=True, exist_ok=True)
         staging_dir = Path(tempfile.mkdtemp(prefix=f".tmp-{fmt_dir.name}-", dir=fmt_dir.parent))
         try:
@@ -383,7 +469,9 @@ def train_bowling_imitation_pipelines(
                     "feature_names": BOWLING_FEATURE_NAMES,
                     "version": resolved_version,
                     "random_seed": cfg.random_seed,
-                    "promoted": False,
+                    "gates_passed": gate_report.passes_all_gates,
+                    "gate_report": asdict(gate_report),
+                    "promoted": promoted,
                     "evaluation": asdict(eval_obj),
                 },
                 artifact_stage,
@@ -408,7 +496,11 @@ def train_bowling_imitation_pipelines(
                         "split_counts": counts,
                         "sha256_checksum": checksum,
                         "artifact_checksums": {"model.joblib": checksum},
-                        "promoted": False,
+                        "gates_passed": gate_report.passes_all_gates,
+                        "gate_report": asdict(gate_report),
+                        "promoted": promoted,
+                        "promotion_reason": promo_reason,
+                        "promotion_approval": asdict(promotion_approval) if promotion_approval else None,
                         "evaluation": asdict(eval_obj),
                         "created_at_utc": datetime.now(timezone.utc).isoformat(),
                     },
@@ -429,13 +521,14 @@ def train_bowling_imitation_pipelines(
             format=fmt,
             status="OK",
             prediction_type=PREDICTION_TYPE_IMITATION,
-            reason="Historical decision-imitation model trained on untouched chronological test split (promoted=False).",
+            reason=promo_reason,
             split_counts=counts,
             role_coverage=fmt_cov,
             evaluation=eval_obj,
             artifact_path=artifact_path,
             sha256_checksum=checksum,
-            promoted=False,
+            promoted=promoted,
+            gate_report=gate_report,
         )
 
     results["TEST"] = BowlingImitationResult(

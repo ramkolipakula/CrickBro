@@ -299,10 +299,91 @@ class AiCitationTile extends StatelessWidget {
                     style: Theme.of(context).textTheme.bodySmall,
                   ),
                 ],
+                if (_hasProvenance(citation)) ...[
+                  const SizedBox(height: 4),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 4,
+                    children: [
+                      if (citation.modelSource != null &&
+                          citation.modelSource!.isNotEmpty)
+                        _ProvenanceTag(
+                          label: _formatModelSource(citation.modelSource!),
+                          isFallback: citation.modelSource ==
+                                  'STAGE1_DETERMINISTIC_FALLBACK' ||
+                              citation.modelSource ==
+                                  'STAGE1_DETERMINISTIC_STANDINGS' ||
+                              citation.modelSource == 'HEURISTIC_FALLBACK',
+                          isInsufficient:
+                              citation.modelSource == 'INSUFFICIENT_DATA' ||
+                                  citation.modelSource == 'UNAVAILABLE',
+                        ),
+                      if (citation.modelVersion != null &&
+                          citation.modelVersion!.isNotEmpty)
+                        _ProvenanceTag(label: 'v: ${citation.modelVersion!}'),
+                      if (citation.confidenceNote != null &&
+                          citation.confidenceNote!.isNotEmpty)
+                        _ProvenanceTag(label: citation.confidenceNote!),
+                    ],
+                  ),
+                ],
               ],
             ),
           ),
         ],
+      ),
+    );
+  }
+
+  static bool _hasProvenance(AiCitationModel c) {
+    return (c.modelSource != null && c.modelSource!.isNotEmpty) ||
+        (c.modelVersion != null && c.modelVersion!.isNotEmpty) ||
+        (c.confidenceNote != null && c.confidenceNote!.isNotEmpty);
+  }
+
+  static String _formatModelSource(String raw) {
+    return switch (raw) {
+      'ML_MODEL' => 'ML Model',
+      'STAGE1_DETERMINISTIC_FALLBACK' => 'Stage 1 Fallback (Non-ML)',
+      'STAGE1_DETERMINISTIC_STANDINGS' => 'Stage 1 Standings',
+      'HEURISTIC_FALLBACK' => 'Stage 1 Heuristic Fallback',
+      'INSUFFICIENT_DATA' => 'Insufficient Data',
+      'UNAVAILABLE' => 'Unavailable',
+      _ => raw,
+    };
+  }
+}
+
+class _ProvenanceTag extends StatelessWidget {
+  final String label;
+  final bool isFallback;
+  final bool isInsufficient;
+
+  const _ProvenanceTag({
+    required this.label,
+    this.isFallback = false,
+    this.isInsufficient = false,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final Color bg = isInsufficient
+        ? CrickColors.warningBg
+        : (isFallback ? CrickColors.canvas : CrickColors.white);
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+      decoration: BoxDecoration(
+        color: bg,
+        borderRadius: BorderRadius.circular(6),
+        border: Border.all(color: CrickColors.border),
+      ),
+      child: Text(
+        label,
+        style: const TextStyle(
+          fontSize: 11,
+          fontWeight: FontWeight.w500,
+          color: CrickColors.inkSecondary,
+        ),
       ),
     );
   }

@@ -1,14 +1,14 @@
 ---
 gsd_state_version: '1.0'
-milestone: v4.0
-milestone_name: Stage 4 — Advanced Cricket Intelligence & Predictive Analytics
-status: phase_18_complete
+milestone: v5.0
+milestone_name: Stage 5 — Production Readiness
+status: stage5_phase22_conditional_pass
 progress:
-  total_phases: 6
-  completed_phases: 3
-  total_plans: 5
-  completed_plans: 5
-  percent: 50
+  total_phases: 7
+  completed_phases: 1
+  total_plans: 7
+  completed_plans: 1
+  percent: 14
 ---
 # Project State
 
@@ -17,16 +17,16 @@ progress:
 See: .planning/PROJECT.md (updated 2026-12-12)
 
 **Core value:** Every cricket match score, analytical statistic, tactical insight, and prediction surfaced to users must be backed by verified domain rules, honest error states, strict user-level security boundaries, and reproducible empirical data.
-**Current focus:** Phase 18 (`18-01` & `18-02`) complete & audited `PASS` on synthetic fixtures (`46/46` Python ML, `23/23` backend; uncommitted awaiting review). Real Cricsheet ingestion & real-data training remain outstanding; `crickbro.ml.enabled=false`.
+**Current focus:** Stage 5 — Production Readiness (`v5.0`): **Phase 22 (`22-01`) is DEVELOPMENT COMPLETE — CONDITIONAL PASS** (`202/202` Spring Boot, `76/76` Python ML, `108/108` Flutter + web release build, `uvicorn` `/health` OK, `0` `embedded-postgres` in runtime JAR, proxy CIDR remediation passed, simulated multi-replica quota & lease tests passed; Docker, Trivy, and Gitleaks remain unverified locally; real distributed coordination backend remains an operational requirement; **not production-ready**). Phases 23–28 pending authorization.
 
 ## Current Position
 
-Phase: 18 of 21 (Bowling Allocation & Tactical Prediction Intelligence — Stage 4.2)
-Plan: 2 of 2 complete (`18-01-SUMMARY.md`, `18-02-SUMMARY.md`, `18-VERIFICATION.md` recorded; `crickbro.ml.enabled=false`, `MatchEngine.java` & `V1`–`V10` untouched)
-Status: Stage 4 In Progress — Phase 16 (`9389ae1`) & Phase 17 (`a3124f7`) committed; Phase 18 verified (`PASS`, uncommitted); awaiting Phase 18 commit & Phase 19 kickoff approval.
-Last activity: 2026-12-15 — Formally closed Phase 18 (`18-VERIFICATION.md` audit `PASS`; `46/46` Python ML, `23/23` backend).
+Phase: 22 of 28 complete (`Stage 5.0` — `DEVELOPMENT COMPLETE — CONDITIONAL PASS`; Phase 23 awaiting authorization)
+Plan: `22-01` complete (`22-VERIFICATION.md` recorded); `23-01`..`28-01` planned
+Status: Phase 22 **DEVELOPMENT COMPLETE — CONDITIONAL PASS** (uncommitted awaiting user review/commit) — Docker/Trivy/Gitleaks CI verification, real distributed coordination backend, live Supabase preflight/validation (`Phase 23`), real Cricsheet bulk ingestion (`Phase 24`), real-data ML training/approval (`Phase 25`), production security/load (`Phase 26`), staging acceptance (`Phase 27`), and Go/No-Go (`Phase 28`) remain outstanding.
+Last activity: 2026-12-16 — Completed Phase 22 implementation + remediation audit (`22-VERIFICATION.md`) and Phase 23 execution-readiness review.
 
-Progress: [█████░░░░░] 50%
+Progress: [██████████] 100%
 
 ## Milestone History
 
@@ -55,7 +55,7 @@ Progress: [█████░░░░░] 50%
 
 - Live remote Supabase verification (`crickbro_app`, `crickbro_ml_ro`, JWKS `ES256`/`RS256`, pooling mode `5432` vs `6543`).
 - Real Cricsheet archive bulk ingestion.
-- Real Win Probability ML model training and promotion beating Stage 1 baseline.
+- Real Win Probability, Bowling Allocation, and Player Forecast ML model training and promotion beating Stage 1 baselines.
 
 ### Blockers/Concerns
 
@@ -65,6 +65,6 @@ Progress: [█████░░░░░] 50%
 
 ## Session Continuity
 
-Last session: 2026-12-14
-Stopped at: Plan `15-02` complete & locally verified (`15-02-VERIFICATION.md`) — awaiting explicit review/approval before starting `15-03`.
-Resume file: .planning/phases/15-production-readiness-and-stage3-gate/15-03-PLAN.md
+Last session: 2026-12-16
+Stopped at: Stage 5 Phase 22 (`22-01`) verified complete (`CONDITIONAL PASS`, not production-ready); Phase 23 execution-readiness review prepared awaiting authorization.
+Resume file: .planning/phases/22-production-architecture-and-infrastructure/22-VERIFICATION.md

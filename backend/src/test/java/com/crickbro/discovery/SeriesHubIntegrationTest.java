@@ -326,9 +326,35 @@ class SeriesHubIntegrationTest extends PostgresIntegrationTestSupport {
 
         ingestionService.importRawPayloads(List.of(
                 new ImportEntry("dls-" + tag + ".json", dlsJson),
-                new ImportEntry("mix-test-" + tag + ".json", mixedTestJson),
                 new ImportEntry("mix-t20-" + tag + ".json", mixedT20Json)
         ));
+
+        // Phase 16 curated ingestion excludes TEST matches from Cricsheet ingestion (IPL/T20I/ODI only);
+        // attach a canonical PUBLIC TEST match to the same V6 competition/season to test mixed-format standings.
+        UUID mixedCompId = jdbcTemplate.queryForObject(
+                "SELECT id FROM competitions WHERE normalized_name = ?",
+                UUID.class,
+                mixedComp.toLowerCase()
+        );
+        UUID mixedSeasonId = jdbcTemplate.queryForObject(
+                "SELECT season_id FROM matches WHERE competition_id = ? LIMIT 1",
+                UUID.class,
+                mixedCompId
+        );
+        Instant mixNow = Instant.now();
+        jdbcTemplate.update(
+                """
+                INSERT INTO matches (
+                    id, team_a, team_b, batting_first_team, match_date, format,
+                    competition, competition_id, season, season_id, match_number,
+                    outcome_type, source, canonical_archive, visibility, days_scheduled, created_at, updated_at
+                ) VALUES (?, ?, ?, ?, ?, 'TEST', ?, ?, '2024', ?, '1', 'DRAW', 'CRICSHEET', TRUE, 'PUBLIC', 5, ?, ?)
+                """,
+                UUID.randomUUID(), "MixA-" + tag, "MixB-" + tag, "MixA-" + tag,
+                java.sql.Date.valueOf(LocalDate.of(2024, 7, 1)),
+                mixedComp, mixedCompId, mixedSeasonId,
+                java.sql.Timestamp.from(mixNow), java.sql.Timestamp.from(mixNow)
+        );
 
         UUID dlsSeriesId = SeriesIntelligenceService.deterministicSeriesId(dlsComp.toLowerCase(), "2024");
         mockMvc.perform(get("/api/discovery/series/{seriesId}/standings", dlsSeriesId))
@@ -338,11 +364,6 @@ class SeriesHubIntegrationTest extends PostgresIntegrationTestSupport {
                 .andExpect(jsonPath("$.standings[0].netRunRateFormatted").value("N/A"));
 
         // Lookup by V6 competitions.id directly
-        UUID mixedCompId = jdbcTemplate.queryForObject(
-                "SELECT id FROM competitions WHERE normalized_name = ?",
-                UUID.class,
-                mixedComp.toLowerCase()
-        );
         mockMvc.perform(get("/api/discovery/series/{seriesId}/standings", mixedCompId))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.pointsAvailable").value(false))

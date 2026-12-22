@@ -7,8 +7,62 @@
 \set target_schema 'crickbro'
 \endif
 
-SELECT set_config('crickbro.preflight_schema', :'target_schema', false);
+\if :{?expected_database}
+\else
+\set expected_database 'postgres'
+\endif
 
+\if :{?expected_user}
+\else
+\set expected_user ''
+\endif
+
+\if :{?fresh_staging}
+\else
+\set fresh_staging '0'
+\endif
+
+BEGIN TRANSACTION READ ONLY;
+
+SELECT set_config('crickbro.preflight_schema', :'target_schema', false);
+SELECT set_config('crickbro.expected_database', :'expected_database', false);
+SELECT set_config('crickbro.expected_user', :'expected_user', false);
+SELECT set_config('crickbro.fresh_staging', :'fresh_staging', false);
+
+-- 0. Connection identity, server version & schema gate (must pass before any catalog/Flyway checks)
+SELECT
+    current_database() AS connected_database,
+    current_user AS connected_user,
+    current_setting('server_version') AS server_version;
+
+DO $$
+DECLARE
+    v_schema TEXT := current_setting('crickbro.preflight_schema', true);
+    v_exp_db TEXT := current_setting('crickbro.expected_database', true);
+    v_exp_user TEXT := current_setting('crickbro.expected_user', true);
+BEGIN
+    IF v_exp_db IS NOT NULL AND length(trim(v_exp_db)) > 0 AND current_database() <> v_exp_db THEN
+        RAISE EXCEPTION 'PREFLIGHT IDENTITY FAIL: expected database %, got %', v_exp_db, current_database();
+    END IF;
+    IF v_exp_user IS NOT NULL AND length(trim(v_exp_user)) > 0 AND current_user <> v_exp_user THEN
+        RAISE EXCEPTION 'PREFLIGHT IDENTITY FAIL: expected user %, got %', v_exp_user, current_user;
+    END IF;
+    IF current_setting('server_version_num')::int < 140000 THEN
+        RAISE EXCEPTION 'PREFLIGHT IDENTITY FAIL: PostgreSQL 14+ required, got %', current_setting('server_version');
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM information_schema.schemata WHERE schema_name = v_schema) THEN
+        IF current_setting('crickbro.fresh_staging', true) = '1' THEN
+            RAISE NOTICE 'PREFLIGHT NOT INITIALIZED: target schema % does not exist yet', v_schema;
+        ELSE
+            RAISE EXCEPTION 'PREFLIGHT IDENTITY FAIL: target schema % does not exist', v_schema;
+        END IF;
+    END IF;
+END
+$$;
+
+\if :fresh_staging
+SELECT 'NOT INITIALIZED' AS flyway_status;
+\else
 -- 1. Flyway migration history V1-V10 check
 SELECT
     installed_rank,
@@ -25,6 +79,7 @@ SELECT
     COUNT(*) FILTER (WHERE success = TRUE AND version IN ('1','2','3','4','5','6','7','8','9','10')) AS applied_v1_to_v10_count,
     COUNT(*) FILTER (WHERE success = FALSE) AS failed_migrations_count
 FROM :target_schema.flyway_schema_history;
+\endif
 
 -- 2. Runtime role security check (crickbro_app MUST be NOSUPERUSER NOBYPASSRLS)
 SELECT
@@ -81,7 +136,7 @@ SELECT
     CASE WHEN m.rolname IS NULL THEN 'NOT_PROVISIONED' ELSE 'PROVISIONED' END AS provisioning_status,
     COALESCE(m.rolsuper, TRUE) AS rolsuper,
     COALESCE(m.rolbypassrls, TRUE) AS rolbypassrls,
-    COALESCE(pg_catalog.has_schema_privilege('crickbro_ml_ro', :'target_schema', 'USAGE'), FALSE) AS has_schema_usage,
+    CASE WHEN m.rolname IS NULL THEN FALSE ELSE pg_catalog.has_schema_privilege('crickbro_ml_ro', :'target_schema', 'USAGE') END AS has_schema_usage,
     (
         SELECT COUNT(*)
         FROM information_schema.role_table_grants p
@@ -103,7 +158,7 @@ SELECT
              AND NOT m.rolbypassrls
              AND NOT m.rolcreatedb
              AND NOT m.rolcreaterole
-             AND pg_catalog.has_schema_privilege('crickbro_ml_ro', :'target_schema', 'USAGE')
+             AND (CASE WHEN m.rolname IS NULL THEN FALSE ELSE pg_catalog.has_schema_privilege('crickbro_ml_ro', :'target_schema', 'USAGE') END)
              AND (
                  SELECT COUNT(*)
                  FROM information_schema.role_table_grants p
@@ -204,12 +259,36 @@ WHERE schemaname = :'target_schema'
   AND tableowner = 'crickbro_app'
 ORDER BY tablename;
 
+-- 6b. Inspect pg_policies per table (command, target roles, USING, WITH CHECK)
+SELECT
+    tablename,
+    policyname,
+    permissive,
+    roles,
+    cmd,
+    qual,
+    with_check
+FROM pg_policies
+WHERE schemaname = :'target_schema'
+ORDER BY tablename, policyname;
+
+-- 6c. Inspect role-level statement_timeout settings
+SELECT
+    r.rolname,
+    s.setconfig
+FROM pg_db_role_setting s
+JOIN pg_roles r ON r.oid = s.setrole
+WHERE s.setdatabase = 0
+  AND r.rolname IN ('crickbro_app', 'crickbro_ml_ro')
+ORDER BY r.rolname;
+
 -- 7. Fail-closed assertions (read-only checks; raises exception on any security gate failure)
 DO $$
 DECLARE
     v_schema TEXT := COALESCE(NULLIF(current_setting('crickbro.preflight_schema', TRUE), ''), 'crickbro');
     v_applied INT;
     v_failed INT;
+    v_null_checksums INT;
     v_app_ok BOOLEAN;
     v_app_bad_privs INT;
     v_app_v1_v5_v10_count INT;
@@ -223,21 +302,48 @@ DECLARE
     v_ml_select_count INT;
     v_ml_write_count INT;
     v_rls_fail_count INT;
+    v_missing_policies INT;
+    v_permissive_leak INT;
+    v_unexpected_non_rls INT;
+    v_timeout_roles INT;
     v_forbidden_grants INT;
     v_anon_usage BOOLEAN := FALSE;
     v_auth_usage BOOLEAN := FALSE;
+    v_is_fresh BOOLEAN := (current_setting('crickbro.fresh_staging', true) = '1');
+    v_schema_exists BOOLEAN;
 BEGIN
-    IF NOT EXISTS (SELECT 1 FROM pg_namespace WHERE nspname = v_schema) THEN
-        RAISE EXCEPTION 'PREFLIGHT FAIL: target schema % does not exist', v_schema;
+    SELECT EXISTS (SELECT 1 FROM pg_namespace WHERE nspname = v_schema) INTO v_schema_exists;
+    IF NOT v_schema_exists THEN
+        IF v_is_fresh THEN
+            RAISE NOTICE 'PREFLIGHT NOT INITIALIZED: target schema % does not exist', v_schema;
+            IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'crickbro_app') THEN
+                RAISE NOTICE 'PREFLIGHT NOT INITIALIZED: role crickbro_app does not exist';
+            END IF;
+            IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'crickbro_ml_ro') THEN
+                RAISE NOTICE 'PREFLIGHT NOT INITIALIZED: role crickbro_ml_ro does not exist';
+            END IF;
+        ELSE
+            RAISE EXCEPTION 'PREFLIGHT FAIL: target schema % does not exist', v_schema;
+        END IF;
     END IF;
 
-    EXECUTE format(
-        'SELECT COUNT(*) FILTER (WHERE success = TRUE AND version IN (''1'',''2'',''3'',''4'',''5'',''6'',''7'',''8'',''9'',''10'')), COUNT(*) FILTER (WHERE success = FALSE) FROM %I.flyway_schema_history',
-        v_schema
-    ) INTO v_applied, v_failed;
+    IF v_schema_exists THEN
 
-    IF v_applied <> 10 OR v_failed <> 0 THEN
-        RAISE EXCEPTION 'PREFLIGHT FAIL: Flyway V1-V10 check failed (applied=%, failed=%)', v_applied, v_failed;
+    IF to_regclass(format('%I.flyway_schema_history', v_schema)) IS NULL THEN
+        IF v_is_fresh THEN
+            RAISE NOTICE 'PREFLIGHT NOT INITIALIZED: flyway_schema_history does not exist in schema %', v_schema;
+        ELSE
+            RAISE EXCEPTION 'PREFLIGHT FAIL: flyway_schema_history does not exist in schema %', v_schema;
+        END IF;
+    ELSE
+        EXECUTE format(
+            'SELECT COUNT(*) FILTER (WHERE success = TRUE AND version IN (''1'',''2'',''3'',''4'',''5'',''6'',''7'',''8'',''9'',''10'')), COUNT(*) FILTER (WHERE success = FALSE), COUNT(*) FILTER (WHERE version IN (''1'',''2'',''3'',''4'',''5'',''6'',''7'',''8'',''9'',''10'') AND checksum IS NULL) FROM %I.flyway_schema_history',
+            v_schema
+        ) INTO v_applied, v_failed, v_null_checksums;
+
+        IF v_applied <> 10 OR v_failed <> 0 OR v_null_checksums <> 0 THEN
+            RAISE EXCEPTION 'PREFLIGHT FAIL: Flyway V1-V10 check failed (applied=%, failed=%, null_checksums=%)', v_applied, v_failed, v_null_checksums;
+        END IF;
     END IF;
 
     SELECT EXISTS (
@@ -431,5 +537,77 @@ BEGIN
     IF v_anon_usage OR v_auth_usage THEN
         RAISE EXCEPTION 'PREFLIGHT FAIL: anon (%) or authenticated (%) retains USAGE on schema %', v_anon_usage, v_auth_usage, v_schema;
     END IF;
+
+    -- Policy existence check across all 24 protected tables
+    WITH expected_rls_tables(table_name) AS (
+        VALUES
+            ('user_profiles'), ('creator_follows'), ('user_preferences'), ('ai_conversations'),
+            ('ai_messages'), ('reel_user_states'), ('fan_connect_reports'), ('reels'),
+            ('matches'), ('innings'), ('ball_events'), ('replay_sessions'),
+            ('teams'), ('venues'), ('competitions'), ('seasons'),
+            ('dataset_versions'), ('ingestion_jobs'), ('ml_model_versions'), ('ml_evaluations'),
+            ('ml_predictions'), ('saved_matches'), ('saved_players'), ('user_notifications')
+    )
+    SELECT COUNT(*) INTO v_missing_policies
+    FROM expected_rls_tables e
+    WHERE NOT EXISTS (
+        SELECT 1 FROM pg_policies p
+        WHERE p.schemaname = v_schema AND p.tablename = e.table_name
+    );
+    IF v_missing_policies > 0 THEN
+        RAISE EXCEPTION 'PREFLIGHT FAIL: % protected table(s) have 0 pg_policies in schema %', v_missing_policies, v_schema;
+    END IF;
+
+    -- Reject unintended permissive TRUE policies on user-owned / PRIVATE tables
+    SELECT COUNT(*) INTO v_permissive_leak
+    FROM pg_policies p
+    WHERE p.schemaname = v_schema
+      AND p.tablename IN (
+          'user_profiles', 'creator_follows', 'user_preferences', 'ai_conversations',
+          'ai_messages', 'reel_user_states', 'fan_connect_reports', 'saved_matches',
+          'saved_players', 'user_notifications', 'matches', 'innings', 'ball_events',
+          'replay_sessions', 'ml_predictions', 'ingestion_jobs'
+      )
+      AND (
+          lower(btrim(COALESCE(p.qual, ''))) = 'true'
+          OR lower(btrim(COALESCE(p.with_check, ''))) = 'true'
+      );
+    IF v_permissive_leak > 0 THEN
+        RAISE EXCEPTION 'PREFLIGHT FAIL: detected % unexpected permissive TRUE policy(ies) on protected tables in schema %', v_permissive_leak, v_schema;
+    END IF;
+
+    -- Reject unexpected non-RLS tables in target schema (excluding Flyway metadata & known shared canonical tables)
+    SELECT COUNT(*) INTO v_unexpected_non_rls
+    FROM pg_tables t
+    WHERE t.schemaname = v_schema
+      AND t.tablename NOT IN (
+          'flyway_schema_history',
+          'players',
+          'player_aliases',
+          'player_matchup_stats',
+          'historical_tactical_events',
+          'reel_comments'
+      )
+      AND NOT COALESCE(t.rowsecurity, FALSE);
+    IF v_unexpected_non_rls > 0 THEN
+        RAISE EXCEPTION 'PREFLIGHT FAIL: detected % non-RLS table(s) in schema %', v_unexpected_non_rls, v_schema;
+    END IF;
+
+    -- Verify role-level statement_timeout = 15s (PgBouncer 6543 requirement)
+    SELECT COUNT(*) INTO v_timeout_roles
+    FROM pg_db_role_setting s
+    JOIN pg_roles r ON r.oid = s.setrole
+    WHERE s.setdatabase = 0
+      AND r.rolname IN ('crickbro_app', 'crickbro_ml_ro')
+      AND EXISTS (
+          SELECT 1 FROM unnest(s.setconfig) cfg
+          WHERE cfg LIKE 'statement_timeout=%'
+      );
+    IF v_timeout_roles <> 2 THEN
+        RAISE EXCEPTION 'PREFLIGHT FAIL: role-level statement_timeout missing on crickbro_app or crickbro_ml_ro (found %/2)', v_timeout_roles;
+    END IF;
+    END IF;
 END
 $$;
+
+COMMIT;

@@ -9,26 +9,32 @@ import com.crickbro.cricketdata.NormalizedMatchModels.NormalizedMatchSummary;
 import com.crickbro.service.ResourceNotFoundException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 
 import java.time.Instant;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Supplier;
 
 /**
- * Single backend integration point with caching, scheduled refresh,
- * backoff on failure, and stale-cache preservation.
+ * Single backend integration point with bounded LRU caching, lease-coordinated
+ * scheduled refresh, atomic daily quota reservation, backoff on failure, and
+ * stale-cache preservation.
  */
 @Service
 public class CricketDataCacheService {
 
     private static final Logger log = LoggerFactory.getLogger(CricketDataCacheService.class);
+    private static final int DEFAULT_MATCH_CACHE_MAX_SIZE = 250;
 
     private final CricketDataProvider provider;
     private final CricketApiProperties properties;
+    private final CricketDataQuotaTracker quotaTracker;
+    private final int matchCentreCacheMaxSize;
 
     private final AtomicReference<CachedBucket<List<NormalizedMatchSummary>>> liveBucket =
             new AtomicReference<>(CachedBucket.empty());
@@ -36,16 +42,33 @@ public class CricketDataCacheService {
             new AtomicReference<>(CachedBucket.empty());
     private final AtomicReference<CachedBucket<List<NormalizedMatchSummary>>> recentBucket =
             new AtomicReference<>(CachedBucket.empty());
-    private final Map<String, CachedBucket<NormalizedMatchCentre>> matchCentreCache = new ConcurrentHashMap<>();
+    private final Map<String, CachedBucket<NormalizedMatchCentre>> matchCentreCache;
+    private final Object matchCacheLock = new Object();
 
     private volatile Instant backoffUntil = Instant.EPOCH;
     private volatile int consecutiveFailures = 0;
-    private volatile Integer lastHitsToday = null;
-    private volatile Integer lastHitsLimit = null;
 
     public CricketDataCacheService(CricketDataProvider provider, CricketApiProperties properties) {
+        this(provider, properties, new CricketDataQuotaTracker());
+    }
+
+    @Autowired
+    public CricketDataCacheService(
+            CricketDataProvider provider,
+            CricketApiProperties properties,
+            @Autowired(required = false) CricketDataQuotaTracker quotaTracker
+    ) {
         this.provider = provider;
         this.properties = properties;
+        this.quotaTracker = quotaTracker != null ? quotaTracker : new CricketDataQuotaTracker();
+        int configuredMax = properties != null ? properties.matchCentreCacheMaxSize() : 0;
+        this.matchCentreCacheMaxSize = configuredMax > 0 ? configuredMax : DEFAULT_MATCH_CACHE_MAX_SIZE;
+        this.matchCentreCache = new LinkedHashMap<>(16, 0.75f, true) {
+            @Override
+            protected boolean removeEldestEntry(Map.Entry<String, CachedBucket<NormalizedMatchCentre>> eldest) {
+                return size() > CricketDataCacheService.this.matchCentreCacheMaxSize;
+            }
+        };
     }
 
     public LiveDashboardResponse getDashboard(boolean forceRefresh) {
@@ -65,10 +88,10 @@ public class CricketDataCacheService {
         }
 
         if (forceRefresh || needsRefresh(liveBucket.get(), properties.liveRefreshMs())) {
-            refreshLiveAndRecent();
+            refreshLiveAndRecent(false);
         }
         if (forceRefresh || needsRefresh(upcomingBucket.get(), properties.upcomingRefreshMs())) {
-            refreshUpcoming();
+            refreshUpcoming(false);
         }
 
         CachedBucket<List<NormalizedMatchSummary>> live = liveBucket.get();
@@ -85,8 +108,12 @@ public class CricketDataCacheService {
                 overallFreshness,
                 latestTimestamp,
                 notice,
-                lastHitsToday,
-                lastHitsLimit,
+                quotaTracker.getLastProviderHitsToday() != null
+                        ? quotaTracker.getLastProviderHitsToday()
+                        : quotaTracker.getOutboundAttemptsToday(),
+                quotaTracker.effectiveHardLimit(properties) > 0
+                        ? quotaTracker.effectiveHardLimit(properties)
+                        : quotaTracker.getLastProviderHitsLimit(),
                 live.data() != null ? live.data() : List.of(),
                 upcoming.data() != null ? upcoming.data() : List.of(),
                 recent.data() != null ? recent.data() : List.of()
@@ -98,7 +125,7 @@ public class CricketDataCacheService {
             throw new ProviderException("CRICKET_API_KEY is not configured on the backend server", 503);
         }
 
-        CachedBucket<NormalizedMatchCentre> existing = matchCentreCache.get(matchId);
+        CachedBucket<NormalizedMatchCentre> existing = getCachedMatchCentre(matchId);
         long ttlMs = existing != null && existing.data() != null && existing.data().summary().matchEnded()
                 ? properties.recentRefreshMs()
                 : properties.matchCentreTtlMs();
@@ -111,8 +138,21 @@ public class CricketDataCacheService {
             return withFreshness(existing.data(), existing.freshness(), existing.notice());
         }
 
+        if (!quotaTracker.tryReserveOutboundCall(properties, false)) {
+            if (existing != null && existing.data() != null) {
+                NormalizedMatchCentre stale = withFreshness(
+                        existing.data(),
+                        FreshnessStatus.RATE_LIMITED,
+                        "CricketData daily quota budget exhausted; serving cached data from " + existing.lastUpdatedAt()
+                );
+                putCachedMatchCentre(matchId, new CachedBucket<>(stale, existing.lastUpdatedAt(), FreshnessStatus.RATE_LIMITED, stale.providerNotice()));
+                return stale;
+            }
+            throw new ProviderRateLimitException("CricketData daily quota budget exhausted or coordination store unavailable");
+        }
+
         try {
-            ProviderResponse<NormalizedMatchCentre> resp = provider.getLiveScore(matchId);
+            ProviderResponse<NormalizedMatchCentre> resp = executeReservedProviderCall(() -> provider.getLiveScore(matchId));
             recordQuota(resp.hitsToday(), resp.hitsLimit());
             clearBackoff();
             Instant now = Instant.now();
@@ -145,7 +185,7 @@ public class CricketDataCacheService {
                     FreshnessStatus.FRESH,
                     resp.notice()
             );
-            matchCentreCache.put(matchId, new CachedBucket<>(fresh, now, FreshnessStatus.FRESH, resp.notice()));
+            putCachedMatchCentre(matchId, new CachedBucket<>(fresh, now, FreshnessStatus.FRESH, resp.notice()));
             return fresh;
         } catch (ProviderRateLimitException ex) {
             triggerBackoff();
@@ -153,7 +193,7 @@ public class CricketDataCacheService {
                 NormalizedMatchCentre stale = withFreshness(
                         existing.data(), FreshnessStatus.RATE_LIMITED,
                         "Provider rate limit reached; serving cached data from " + existing.lastUpdatedAt());
-                matchCentreCache.put(matchId, new CachedBucket<>(stale, existing.lastUpdatedAt(), FreshnessStatus.RATE_LIMITED, stale.providerNotice()));
+                putCachedMatchCentre(matchId, new CachedBucket<>(stale, existing.lastUpdatedAt(), FreshnessStatus.RATE_LIMITED, stale.providerNotice()));
                 return stale;
             }
             throw ex;
@@ -167,7 +207,7 @@ public class CricketDataCacheService {
                 NormalizedMatchCentre stale = withFreshness(
                         existing.data(), FreshnessStatus.STALE_CACHE,
                         "Temporary provider error; serving cached data (" + safeMessage + ")");
-                matchCentreCache.put(matchId, new CachedBucket<>(stale, existing.lastUpdatedAt(), FreshnessStatus.STALE_CACHE, stale.providerNotice()));
+                putCachedMatchCentre(matchId, new CachedBucket<>(stale, existing.lastUpdatedAt(), FreshnessStatus.STALE_CACHE, stale.providerNotice()));
                 return stale;
             }
             throw new ProviderException(safeMessage, ex.getStatusCode());
@@ -178,12 +218,18 @@ public class CricketDataCacheService {
         if (!provider.isConfigured()) {
             throw new ProviderException("CRICKET_API_KEY is not configured on the backend server", 503);
         }
-        CachedBucket<NormalizedMatchCentre> cached = matchCentreCache.get(matchId);
+        CachedBucket<NormalizedMatchCentre> cached = getCachedMatchCentre(matchId);
         if (isInBackoff() && cached != null && cached.data() != null) {
             return cached.data().recentDeliveries();
         }
+        if (!quotaTracker.tryReserveOutboundCall(properties, false)) {
+            if (cached != null && cached.data() != null) {
+                return cached.data().recentDeliveries();
+            }
+            throw new ProviderRateLimitException("CricketData daily quota budget exhausted or coordination store unavailable");
+        }
         try {
-            ProviderResponse<List<NormalizedBallEntry>> resp = provider.getBallByBall(matchId);
+            ProviderResponse<List<NormalizedBallEntry>> resp = executeReservedProviderCall(() -> provider.getBallByBall(matchId));
             recordQuota(resp.hitsToday(), resp.hitsLimit());
             return resp.data();
         } catch (ProviderException ex) {
@@ -196,35 +242,56 @@ public class CricketDataCacheService {
 
     @Scheduled(fixedDelayString = "${crickbro.cricket-api.live-refresh-ms:30000}")
     public void scheduledLiveRefresh() {
-        if (!provider.isConfigured() || isInBackoff()) {
+        if (!provider.isConfigured() || isInBackoff() || !quotaTracker.canPollBackground(properties)) {
             return;
         }
-        refreshLiveAndRecent();
+        if (!quotaTracker.tryAcquireOrRenewPollerLease(properties)) {
+            return;
+        }
+        refreshLiveAndRecent(true);
     }
 
     @Scheduled(fixedDelayString = "${crickbro.cricket-api.upcoming-refresh-ms:300000}")
     public void scheduledUpcomingRefresh() {
-        if (!provider.isConfigured() || isInBackoff()) {
+        if (!provider.isConfigured() || isInBackoff() || !quotaTracker.canPollBackground(properties)) {
             return;
         }
-        refreshUpcoming();
+        if (!quotaTracker.tryAcquireOrRenewPollerLease(properties)) {
+            return;
+        }
+        refreshUpcoming(true);
     }
 
     public synchronized void refreshLiveAndRecent() {
+        refreshLiveAndRecent(false);
+    }
+
+    public synchronized void refreshLiveAndRecent(boolean backgroundPoll) {
         if (!provider.isConfigured()) {
             return;
         }
         if (isInBackoff() && liveBucket.get().data() != null) {
             return;
         }
+        if (!quotaTracker.tryReserveOutboundCall(properties, backgroundPoll)) {
+            markQuotaExhaustedOnBucket(liveBucket);
+            markQuotaExhaustedOnBucket(recentBucket);
+            return;
+        }
         try {
-            ProviderResponse<List<NormalizedMatchSummary>> liveResp = provider.getLiveMatches();
-            ProviderResponse<List<NormalizedMatchSummary>> recentResp = provider.getRecentMatches();
+            ProviderResponse<List<NormalizedMatchSummary>> liveResp = executeReservedProviderCall(provider::getLiveMatches);
             recordQuota(liveResp.hitsToday(), liveResp.hitsLimit());
-            clearBackoff();
             Instant now = Instant.now();
             liveBucket.set(new CachedBucket<>(liveResp.data(), now, FreshnessStatus.FRESH, liveResp.notice()));
-            recentBucket.set(new CachedBucket<>(recentResp.data(), now, FreshnessStatus.FRESH, recentResp.notice()));
+
+            if (!quotaTracker.tryReserveOutboundCall(properties, backgroundPoll)) {
+                markQuotaExhaustedOnBucket(recentBucket);
+                return;
+            }
+            ProviderResponse<List<NormalizedMatchSummary>> recentResp = executeReservedProviderCall(provider::getRecentMatches);
+            recordQuota(recentResp.hitsToday(), recentResp.hitsLimit());
+            clearBackoff();
+            recentBucket.set(new CachedBucket<>(recentResp.data(), Instant.now(), FreshnessStatus.FRESH, recentResp.notice()));
         } catch (ProviderRateLimitException ex) {
             triggerBackoff();
             String safeMessage = sanitizeProviderMessage(ex.getMessage());
@@ -241,14 +308,22 @@ public class CricketDataCacheService {
     }
 
     public synchronized void refreshUpcoming() {
+        refreshUpcoming(false);
+    }
+
+    public synchronized void refreshUpcoming(boolean backgroundPoll) {
         if (!provider.isConfigured()) {
             return;
         }
         if (isInBackoff() && upcomingBucket.get().data() != null) {
             return;
         }
+        if (!quotaTracker.tryReserveOutboundCall(properties, backgroundPoll)) {
+            markQuotaExhaustedOnBucket(upcomingBucket);
+            return;
+        }
         try {
-            ProviderResponse<List<NormalizedMatchSummary>> upcomingResp = provider.getUpcomingMatches();
+            ProviderResponse<List<NormalizedMatchSummary>> upcomingResp = executeReservedProviderCall(provider::getUpcomingMatches);
             recordQuota(upcomingResp.hitsToday(), upcomingResp.hitsLimit());
             clearBackoff();
             Instant now = Instant.now();
@@ -260,6 +335,44 @@ public class CricketDataCacheService {
             triggerBackoff();
             preserveOnError(upcomingBucket, FreshnessStatus.STALE_CACHE, sanitizeProviderMessage(ex.getMessage()));
         }
+    }
+
+    public int getMatchCentreCacheSize() {
+        synchronized (matchCacheLock) {
+            return matchCentreCache.size();
+        }
+    }
+
+    public CricketDataQuotaTracker getQuotaTracker() {
+        return quotaTracker;
+    }
+
+    private CachedBucket<NormalizedMatchCentre> getCachedMatchCentre(String matchId) {
+        synchronized (matchCacheLock) {
+            return matchCentreCache.get(matchId);
+        }
+    }
+
+    private void putCachedMatchCentre(String matchId, CachedBucket<NormalizedMatchCentre> bucket) {
+        synchronized (matchCacheLock) {
+            matchCentreCache.put(matchId, bucket);
+        }
+    }
+
+    private <T> T executeReservedProviderCall(Supplier<T> call) {
+        quotaTracker.beginReservedCall();
+        try {
+            return call.get();
+        } finally {
+            quotaTracker.endReservedCall();
+        }
+    }
+
+    private void markQuotaExhaustedOnBucket(AtomicReference<CachedBucket<List<NormalizedMatchSummary>>> bucketRef) {
+        String msg = quotaTracker.effectiveHardLimit(properties) <= 0
+                ? "CricketData daily quota budget is unconfigured or coordination store unavailable"
+                : "CricketData daily quota budget exhausted; serving cached data";
+        preserveOnError(bucketRef, FreshnessStatus.RATE_LIMITED, msg);
     }
 
     private String sanitizeProviderMessage(String message) {
@@ -314,8 +427,7 @@ public class CricketDataCacheService {
     }
 
     private void recordQuota(Integer hitsToday, Integer hitsLimit) {
-        if (hitsToday != null) this.lastHitsToday = hitsToday;
-        if (hitsLimit != null) this.lastHitsLimit = hitsLimit;
+        quotaTracker.reconcileProviderQuota(hitsToday, hitsLimit);
     }
 
     private static Instant maxInstant(Instant a, Instant b) {

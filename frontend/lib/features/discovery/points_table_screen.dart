@@ -1,6 +1,7 @@
 import 'package:crickbro/core/network/api_client.dart';
 import 'package:crickbro/core/theme/crick_theme.dart';
 import 'package:crickbro/data/models/intelligence_models.dart';
+import 'package:crickbro/features/intelligence/tournament_intelligence_view.dart';
 import 'package:crickbro/state/app_state.dart';
 import 'package:crickbro/widgets/crick_card.dart';
 import 'package:crickbro/widgets/state_feedback.dart';
@@ -30,6 +31,11 @@ class _PointsTableScreenState extends State<PointsTableScreen> {
   bool _emptyArchive = false;
   String? _error;
   int _loadSeq = 0;
+
+  TournamentIntelligenceModel? _tournamentIntel;
+  bool _intelLoading = false;
+  String? _intelError;
+  bool _intelRequested = false;
 
   @override
   void initState() {
@@ -113,6 +119,33 @@ class _PointsTableScreenState extends State<PointsTableScreen> {
       setState(() {
         _loading = false;
         _error = 'Unable to load standings: $e';
+      });
+    }
+  }
+
+  Future<void> _loadTournamentIntelligence() async {
+    final seriesId = _activeSeriesId;
+    if (seriesId == null || seriesId.trim().isEmpty) return;
+    setState(() {
+      _intelRequested = true;
+      _intelLoading = true;
+      _intelError = null;
+    });
+    try {
+      final fetched = await context
+          .read<AppState>()
+          .api
+          .fetchTournamentIntelligence(seriesId);
+      if (!mounted) return;
+      setState(() {
+        _tournamentIntel = fetched;
+        _intelLoading = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _intelError = 'Unable to load tournament intelligence: $e';
+        _intelLoading = false;
       });
     }
   }
@@ -358,6 +391,38 @@ class _PointsTableScreenState extends State<PointsTableScreen> {
                               ),
                             ),
                         ],
+                        const SizedBox(height: CrickSpacing.lg),
+                        CrickCard(
+                          padding: const EdgeInsets.all(CrickSpacing.lg),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Row(
+                                children: [
+                                  Expanded(
+                                    child: Text(
+                                      'Tournament Qualification Projections',
+                                      style: Theme.of(context).textTheme.titleMedium,
+                                    ),
+                                  ),
+                                  OutlinedButton(
+                                    onPressed: _intelLoading ? null : _loadTournamentIntelligence,
+                                    child: Text(_intelRequested ? 'Refresh' : 'Check Projections'),
+                                  ),
+                                ],
+                              ),
+                              if (_intelRequested) ...[
+                                const SizedBox(height: CrickSpacing.md),
+                                TournamentIntelligenceView(
+                                  intelligence: _tournamentIntel,
+                                  loading: _intelLoading,
+                                  error: _intelError,
+                                  onRetry: _loadTournamentIntelligence,
+                                ),
+                              ],
+                            ],
+                          ),
+                        ),
                         const SizedBox(height: CrickSpacing.lg),
                         Container(
                           padding: const EdgeInsets.all(CrickSpacing.md),

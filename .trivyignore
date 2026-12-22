@@ -1,0 +1,4 @@
+# Trivy vulnerability exception allowlist.
+# Every entry MUST include CVE ID, affected package, justification, owner, and expiry date.
+# Example:
+# CVE-YYYY-NNNNN  # package@version | reason | owner | expires: YYYY-MM-DD

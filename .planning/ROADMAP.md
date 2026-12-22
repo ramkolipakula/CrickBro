@@ -346,7 +346,7 @@ Stage 3 evolves CrickBro from a verified deterministic scoring & ML-ready founda
 
 ---
 
-# Roadmap: CrickBro Stage 4 — Advanced Cricket Intelligence & Predictive Analytics (In Progress)
+# Roadmap: CrickBro Stage 4 — Advanced Cricket Intelligence & Predictive Analytics (v4.0 — DEVELOPMENT COMPLETE — CONDITIONAL PASS)
 
 *(See `.planning/STAGE4-PLANNING-SUMMARY.md` for full dependency map, risk register, and architectural questions.)*
 
@@ -355,6 +355,22 @@ Stage 3 evolves CrickBro from a verified deterministic scoring & ML-ready founda
 - [x] **Phase 16: Real Cricsheet Bulk Ingestion & Data Quality Gate (`Stage 4.0`)** - Bulk Cricsheet archive ingestion, ball-by-ball `MatchEngine` reconciliation, excluded/duplicate/unsupported event tracking, and zero-hidden-mismatch quality gate (Committed `9389ae1`).
 - [x] **Phase 17: Win Probability ML Training, Calibration & Promotion Gate (`Stage 4.1`)** - Chronological match-grouped training (`17-01` & `17-02` complete & verified on synthetic fixtures: `33/33` Python ML, `15/15` backend; real-data training & `crickbro.ml.enabled` promotion blocked on curated Cricsheet bulk ingestion & explicit approval; multi-format `ModelStore` deferred to Phase 20).
 - [x] **Phase 18: Bowling Allocation & Tactical Prediction Intelligence (`Stage 4.2`)** - Tactical bowler-over allocation model & matchup recommendations (depends on Phase 16; independent of Phase 17), compared against Stage 1 `BowlingAllocationPredictor` priors with uncertainty & fallback (`18-01` & `18-02` complete & audited `PASS` on synthetic fixtures; `18-VERIFICATION.md` recorded; `crickbro.ml.enabled=false`).
-- [ ] **Phase 19: Player Performance Forecasting & Tournament Intelligence (`Stage 4.3`)** - Out-of-sample player form/venue forecasting with explicit horizons & minimum evidence (`< 10` innings -> `INSUFFICIENT_DATA`) + NRR/qualification simulator (depends on Phase 16; independent of Phases 17 & 18).
-- [ ] **Phase 20: Model Registry, Drift Monitoring, Rollback & Grounded AI (`Stage 4.4`)** - Separated work packages (`20-A` Registry/Versioning, `20-B` Drift Monitoring, `20-C` Governed Activation/Rollback, `20-D` Grounded AI Expansion) (depends on Phases 17–19).
-- [ ] **Phase 21: Stage 4 Cross-Stack Verification & Exit Gate (`Stage 4.5`)** - Requirement-to-test traceability matrix, full-stack regression (`mvnw clean verify`, `pytest`, `flutter test`/`build web`), latency/load benchmarks, and security/data quality sign-off (depends on Phase 20).
+- [x] **Phase 19: Player Performance Forecasting & Tournament Intelligence (`Stage 4.3`)** - Out-of-sample player form/venue forecasting with explicit horizons & minimum evidence (`< 10` innings -> `INSUFFICIENT_DATA`) + NRR/qualification simulator (depends on Phase 16; independent of Phases 17 & 18; **`19-01` & `19-02` complete with `CONDITIONAL PASS` on synthetic/mocked fixtures: `180/180` backend `mvnw clean verify`, `101/101` Flutter, `60/60` Python ML; `19-VERIFICATION.md` recorded; `crickbro.ml.enabled=false`, `CRICKBRO_TOURNAMENT_SIM_ENABLED=false`, no real Cricsheet training or model promotion; Phase 20 pending**).
+- [x] **Phase 20: Model Registry, Drift Monitoring, Rollback & Grounded AI (`Stage 4.4`)** - Multi-slot `ModelSlotKey` registry + SHA-256 integrity (`20-A`), `N >= 100` PSI (`> 0.20` non-fatal investigation) drift monitoring (`20-B`), cache invalidation + `< 5s` measurable rollback & failure recovery (`20-C`), and Grounded AI provenance/fail-closed guards (`20-D`) (depends on Phases 17–19; **`20-01` & `20-02` complete with `CONDITIONAL PASS`: `191/191` backend `mvnw clean verify`, `76/76` Python ML, `103/103` Flutter + web build; `20-VERIFICATION.md` recorded; `crickbro.ml.enabled=false`, no `V11`**).
+- [x] **Phase 21: Stage 4 Cross-Stack Verification & Exit Gate (`Stage 4.5`)** - Requirement-to-test traceability matrix, full-stack regression (`mvnw clean verify` `191/191`, `pytest` `76/76`, `flutter test --coverage` `103/103` & `build web`), `< 5s` rollback checks (`84.90 ms` Python / `53 ms` Spring), security/RLS & `MatchEngine`/`V1`–`V10` immutability checks (**Complete with `CONDITIONAL PASS` — `21-VERIFICATION.md`; live Supabase, real Cricsheet bulk ingestion/training, and model promotion remain external operational prerequisites**).
+
+---
+
+# Roadmap: CrickBro Stage 5 — Production Readiness (`v5.0` — IN PROGRESS)
+
+*(See `.planning/STAGE5-PLANNING-SUMMARY.md` and `.planning/STAGE5-ARCHITECTURE-AND-RISKS.md` for full dependency map, 12-domain assessment, and 10-gate release matrix.)*
+
+## Stage 5 Phases (`Stage 5.0`–`5.6`)
+
+- [x] **Phase 22: Production Architecture and Infrastructure (`Stage 5.0`)** - Development complete with **`CONDITIONAL PASS`** (not production-ready): CIDR-based `TrustedProxyForwardedHeaderFilter`, `CricketDataCoordinationStore` SPI + default-off polling + bounded cache, Dockerfiles (`uvicorn --workers 1`, non-root, external Supabase), runtime `kReleaseMode` Flutter validation, and `release-build.yml` (`202/202` backend, `76/76` Python ML, `108/108` Flutter + release web build, `uvicorn` `/health` OK, `0` `embedded-postgres` in runtime JAR; Docker, Trivy, and Gitleaks unverified locally; real distributed coordination backend remains an operational requirement — `22-VERIFICATION.md`).
+- [ ] **Phase 23: Supabase Production Readiness and Security (`Stage 5.1`)** - Planned (`23-01-PLAN.md` — awaiting execution authorization).
+- [ ] **Phase 24: Real Cricsheet Ingestion and Reconciliation (`Stage 5.2`)** - Planned (`24-01-PLAN.md`).
+- [ ] **Phase 25: Real-Data ML Training and Promotion (`Stage 5.3`)** - Planned (`25-01-PLAN.md`).
+- [ ] **Phase 26: Production Security, Performance and Resilience (`Stage 5.4`)** - Planned (`26-01-PLAN.md`).
+- [ ] **Phase 27: Staging Deployment and Operational Acceptance (`Stage 5.5`)** - Planned (`27-01-PLAN.md`).
+- [ ] **Phase 28: Production Release Readiness and Go/No-Go (`Stage 5.6`)** - Planned (`28-01-PLAN.md`).

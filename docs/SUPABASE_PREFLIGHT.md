@@ -52,7 +52,12 @@ When `SPRING_PROFILES_ACTIVE=supabase`:
    ```powershell
    .\scripts\supabase_preflight.ps1 -DryRun
    ```
-2. **Full live preflight (`-ExecuteSql`):** Fetches JWKS over HTTPS and executes read-only `scripts/supabase_preflight.sql` with `ON_ERROR_STOP=1`. Any failed Flyway, `crickbro_app`, `crickbro_ml_ro`, `FORCE ROW LEVEL SECURITY`, or `anon`/`authenticated`/`PUBLIC` check raises a PostgreSQL exception and exits non-zero:
+2. **Backend-only verification (`-BackendOnly`):** Use when the staging Supabase project exists but the staging frontend has not yet been deployed. Enforces all backend checks (project-ref parity, pooling/SSL, timeouts, proxy CIDRs, polling/ML flags, JWKS, and SQL preflight when `-ExecuteSql` is passed), while reporting `CRICKBRO_CORS_ORIGINS` as `BLOCKED / NOT TESTED` if unset (still failing if an invalid localhost/wildcard origin is configured):
+   ```powershell
+   .\scripts\supabase_preflight.ps1 -TargetSchema crickbro -DryRun -BackendOnly -ExpectedProjectRef <project-ref>
+   ```
+   - **Backend-only vs. Complete Staging Acceptance:** `-BackendOnly` verifies backend/database readiness only; **complete staging acceptance** requires deploying the staging frontend, configuring an explicit `https://` `CRICKBRO_CORS_ORIGINS`, and passing the full preflight without `-BackendOnly`.
+3. **Full live preflight (`-ExecuteSql`):** Fetches JWKS over HTTPS and executes read-only `scripts/supabase_preflight.sql` with `ON_ERROR_STOP=1`. Any failed Flyway, `crickbro_app`, `crickbro_ml_ro`, `FORCE ROW LEVEL SECURITY`, or `anon`/`authenticated`/`PUBLIC` check raises a PostgreSQL exception and exits non-zero:
    ```powershell
    .\scripts\supabase_preflight.ps1 -TargetSchema crickbro -ExecuteSql
    ```

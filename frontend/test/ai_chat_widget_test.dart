@@ -293,4 +293,66 @@ void main() {
     expect(find.byKey(const Key('ai_error_banner')), findsNothing);
     expect(find.text('Recovered answer'), findsOneWidget);
   });
+
+  testWidgets('AiCitationTile renders optional modelSource, modelVersion, and confidenceNote provenance badges',
+      (tester) async {
+    tester.view.physicalSize = const Size(430, 932);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+
+    final state = buildState((req) async {
+      if (req.url.path == '/api/ai/chat') {
+        return http.Response(
+          jsonEncode({
+            'conversationId': 'conv-prov',
+            'title': 'Forecast',
+            'headline': 'Virat Kohli · Stage 1 Deterministic Baseline',
+            'answer': 'Stage 1 historical average is 41.20 runs/innings (not an ML prediction).',
+            'keyFactor': 'Stage 1 deterministic average',
+            'evidenceBullets': ['Source: STAGE1_DETERMINISTIC_FALLBACK'],
+            'citations': [
+              {
+                'dataSource': 'CRICSHEET_ARCHIVE',
+                'entityType': 'PLAYER_FORECAST',
+                'entityName': 'Virat Kohli',
+                'sampleSize': 45,
+                'coverageNote': 'Historical per-innings deterministic average',
+                'modelSource': 'STAGE1_DETERMINISTIC_FALLBACK',
+                'modelVersion': null,
+                'confidenceNote': 'Non-ML Stage 1 fallback',
+              },
+              {
+                'dataSource': 'CRICKBRO_ML_SERVICE',
+                'entityType': 'MATCH',
+                'entityName': 'Ind vs Aus',
+                'sampleSize': null,
+                'coverageNote': 'Calibrated telemetry',
+                'modelSource': 'ML_MODEL',
+                'modelVersion': 'wp-t20-v3',
+                'confidenceNote': 'ECE 0.0310',
+              },
+            ],
+            'responseMode': 'GROUNDED_ENGINE',
+            'honestyNote': 'Grounded note',
+          }),
+          200,
+          headers: const {'content-type': 'application/json; charset=utf-8'},
+        );
+      }
+      return http.Response('[]', 200);
+    });
+
+    await tester.pumpWidget(wrap(state, const AiChatScreen()));
+    await tester.pumpAndSettle();
+
+    await tester.enterText(find.byKey(const Key('ai_chat_input')), 'forecast Virat Kohli T20');
+    await tester.tap(find.byKey(const Key('ai_chat_send')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Stage 1 Fallback (Non-ML)'), findsOneWidget);
+    expect(find.text('Non-ML Stage 1 fallback'), findsOneWidget);
+    expect(find.text('ML Model'), findsOneWidget);
+    expect(find.text('v: wp-t20-v3'), findsOneWidget);
+    expect(find.text('ECE 0.0310'), findsOneWidget);
+  });
 }

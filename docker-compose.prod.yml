@@ -1,0 +1,91 @@
+# Production application stack for CrickBro.
+# Managed Supabase (PostgreSQL 16 + PgBouncer + Auth) is strictly EXTERNAL.
+# No application-managed PostgreSQL container is defined here.
+
+services:
+  ml:
+    build:
+      context: ./ml
+    image: ${CRICKBRO_ML_IMAGE:-crickbro-ml:local}
+    restart: unless-stopped
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m,mode=1777
+    environment:
+      CRICKBRO_ML_ENABLED: "false"
+      CRICKBRO_TOURNAMENT_SIM_ENABLED: "false"
+      CRICKBRO_MODEL_REGISTRY_PATH: /app/artifacts/registry.json
+      CRICKBRO_ARTIFACT_ROOT: /app/artifacts
+      CRICKBRO_REGISTRY_POLL_INTERVAL_SECONDS: "1.0"
+      CRICKBRO_REGISTRY_ADMIN_TOKEN: ${CRICKBRO_REGISTRY_ADMIN_TOKEN:?CRICKBRO_REGISTRY_ADMIN_TOKEN required}
+      CRICKBRO_TOURNAMENT_SIM_AUTH_TOKEN: ${CRICKBRO_TOURNAMENT_SIM_AUTH_TOKEN:?CRICKBRO_TOURNAMENT_SIM_AUTH_TOKEN required}
+    volumes:
+      - ${CRICKBRO_ML_ARTIFACTS_DIR:-./ml/artifacts}:/app/artifacts:ro
+    networks:
+      - internal
+    # Internal VPC/network only — never published to host/public ports
+
+  backend:
+    build:
+      context: ./backend
+    image: ${CRICKBRO_BACKEND_IMAGE:-crickbro-backend:local}
+    restart: unless-stopped
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m,mode=1777
+    depends_on:
+      ml:
+        condition: service_healthy
+    environment:
+      SPRING_PROFILES_ACTIVE: supabase
+      SUPABASE_DB_URL: ${SUPABASE_DB_URL:?SUPABASE_DB_URL required}
+      SUPABASE_DB_USERNAME: ${SUPABASE_DB_USERNAME:?SUPABASE_DB_USERNAME required}
+      SUPABASE_DB_PASSWORD: ${SUPABASE_DB_PASSWORD:?SUPABASE_DB_PASSWORD required}
+      SUPABASE_MIGRATION_URL: ${SUPABASE_MIGRATION_URL:-}
+      SUPABASE_MIGRATION_USERNAME: ${SUPABASE_MIGRATION_USERNAME:-}
+      SUPABASE_MIGRATION_PASSWORD: ${SUPABASE_MIGRATION_PASSWORD:-}
+      SUPABASE_JWKS_URI: ${SUPABASE_JWKS_URI:?SUPABASE_JWKS_URI required}
+      SUPABASE_JWT_ISSUER_URI: ${SUPABASE_JWT_ISSUER_URI:?SUPABASE_JWT_ISSUER_URI required}
+      CRICKBRO_DB_SCHEMA: ${CRICKBRO_DB_SCHEMA:-crickbro}
+      CRICKBRO_CORS_ORIGINS: ${CRICKBRO_CORS_ORIGINS:?CRICKBRO_CORS_ORIGINS required}
+      CRICKBRO_PROXY_TRUST_ENABLED: "true"
+      CRICKBRO_TRUSTED_PROXY_CIDRS: ${CRICKBRO_TRUSTED_PROXY_CIDRS:?CRICKBRO_TRUSTED_PROXY_CIDRS required}
+      CRICKBRO_SWAGGER_ENABLED: "false"
+      CRICKBRO_ML_ENABLED: "false"
+      CRICKBRO_ML_BASE_URL: http://ml:8000
+      CRICKBRO_REGISTRY_ADMIN_TOKEN: ${CRICKBRO_REGISTRY_ADMIN_TOKEN}
+      CRICKBRO_TOURNAMENT_SIM_AUTH_TOKEN: ${CRICKBRO_TOURNAMENT_SIM_AUTH_TOKEN}
+      CRICKET_API_POLLING_ENABLED: "false"
+      CRICKET_API_DAILY_HARD_LIMIT: ${CRICKET_API_DAILY_HARD_LIMIT:-0}
+      CRICKET_API_RESERVE_HITS: ${CRICKET_API_RESERVE_HITS:-20}
+      CRICKET_API_COORDINATOR_MODE: ${CRICKET_API_COORDINATOR_MODE:-shared}
+    ports:
+      - "127.0.0.1:${BACKEND_PORT:-8080}:8080"
+    networks:
+      - internal
+      - edge
+
+  frontend-web:
+    build:
+      context: ./frontend
+      args:
+        CRICKBRO_API_BASE_URL: ${CRICKBRO_API_BASE_URL:?CRICKBRO_API_BASE_URL required}
+        SUPABASE_URL: ${SUPABASE_URL:?SUPABASE_URL required}
+        SUPABASE_ANON_KEY: ${SUPABASE_ANON_KEY:?SUPABASE_ANON_KEY required}
+    image: ${CRICKBRO_WEB_IMAGE:-crickbro-web:local}
+    restart: unless-stopped
+    read_only: true
+    tmpfs:
+      - /tmp:size=16m,mode=1777
+      - /var/cache/nginx:size=32m,mode=1777
+      - /var/run:size=4m,mode=1777
+    ports:
+      - "127.0.0.1:${FRONTEND_PORT:-3000}:8080"
+    networks:
+      - edge
+
+networks:
+  internal:
+    internal: true
+  edge:
+    driver: bridge

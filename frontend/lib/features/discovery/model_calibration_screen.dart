@@ -20,6 +20,9 @@ class _ModelCalibrationScreenState extends State<ModelCalibrationScreen> {
   bool _includeHeuristicBacktest = false;
 
   ModelCalibrationReportModel? _report;
+  ModelDriftStatusModel? _driftStatus;
+  bool _driftLoading = false;
+  String? _driftError;
   bool _loading = true;
   String? _error;
   int _loadSeq = 0;
@@ -58,6 +61,35 @@ class _ModelCalibrationScreenState extends State<ModelCalibrationScreen> {
       setState(() {
         _loading = false;
         _error = 'Unable to load model calibration: $e';
+      });
+    }
+  }
+
+  Future<void> _loadDriftStatus() async {
+    setState(() {
+      _driftLoading = true;
+      _driftError = null;
+    });
+    try {
+      final res = await context.read<AppState>().api.fetchModelDriftStatus(
+            format: _selectedFormat == 'ALL' ? null : _selectedFormat,
+          );
+      if (!mounted) return;
+      setState(() {
+        _driftStatus = res;
+        _driftLoading = false;
+      });
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _driftLoading = false;
+        _driftError = '${e.message}${e.statusCode != null ? ' (${e.statusCode})' : ''}';
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _driftLoading = false;
+        _driftError = 'Unable to load drift telemetry: $e';
       });
     }
   }
@@ -143,6 +175,8 @@ class _ModelCalibrationScreenState extends State<ModelCalibrationScreen> {
       children: [
         _buildAvailabilityAndTimingCard(r),
         const SizedBox(height: CrickSpacing.md),
+        _buildDriftAndRegistryCard(),
+        const SizedBox(height: CrickSpacing.md),
         _buildCoverageAndExclusionsCard(r),
         const SizedBox(height: CrickSpacing.md),
         _buildPersistedCalibrationSection(r),
@@ -202,6 +236,97 @@ class _ModelCalibrationScreenState extends State<ModelCalibrationScreen> {
                 style: Theme.of(context).textTheme.bodySmall,
               ),
             ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _buildDriftAndRegistryCard() {
+    final drift = _driftStatus;
+    return CrickCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  'PSI Drift & Multi-Slot Registry',
+                  style: Theme.of(context).textTheme.titleMedium,
+                ),
+              ),
+              TextButton.icon(
+                key: const Key('load_drift_status_button'),
+                onPressed: _driftLoading ? null : _loadDriftStatus,
+                icon: const Icon(LucideIcons.activity, size: 15),
+                label: Text(_driftLoading ? 'Checking...' : 'Check Drift'),
+              ),
+            ],
+          ),
+          if (_driftError != null) ...[
+            const SizedBox(height: 6),
+            Text(
+              _driftError!,
+              style: Theme.of(context)
+                  .textTheme
+                  .bodySmall
+                  ?.copyWith(color: CrickColors.crimson),
+            ),
+          ] else if (drift == null) ...[
+            const SizedBox(height: 4),
+            Text(
+              'Inspect active multi-slot model versions, integrity status, and N >= 100 PSI drift indicators on demand.',
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+          ] else ...[
+            const SizedBox(height: 6),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                Chip(label: Text('Drift: ${drift.status}')),
+                Chip(label: Text('Integrity: ${drift.integrityStatus}')),
+                Chip(label: Text('Gen: ${drift.registryGeneration}')),
+                if (drift.maxPsi != null)
+                  Chip(label: Text('Max PSI: ${drift.maxPsi!.toStringAsFixed(3)}')),
+                if (drift.investigationRequired)
+                  const Chip(
+                    label: Text('Investigation Required (No Auto-Demote)'),
+                    backgroundColor: CrickColors.warningBg,
+                  ),
+              ],
+            ),
+            if (drift.reason != null && drift.reason!.isNotEmpty) ...[
+              const SizedBox(height: 6),
+              Text(drift.reason!, style: Theme.of(context).textTheme.bodySmall),
+            ],
+            if (drift.slots.isNotEmpty) ...[
+              const SizedBox(height: 8),
+              ...drift.slots.map(
+                (s) => Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 2),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Expanded(
+                        child: Text(
+                          s.slotKey,
+                          style: Theme.of(context).textTheme.bodySmall,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                      Text(
+                        '${s.version ?? 'none'} · ${s.integrityStatus}',
+                        style: CrickTextStyles.tabularStyle(
+                          Theme.of(context).textTheme.bodySmall!,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
           ],
         ],
       ),

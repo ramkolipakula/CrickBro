@@ -128,6 +128,10 @@ def verify_artifact_bundle(
     """
     artifact_path = artifact_dir / "model.joblib"
     manifest_path = artifact_dir / "manifest.json"
+    resolved_dir = artifact_dir.resolve(strict=False)
+    for core_file in (artifact_path, manifest_path):
+        if core_file.is_symlink() or not core_file.resolve(strict=False).is_relative_to(resolved_dir):
+            raise ValueError(f"Symlink or out-of-directory constituent artifact is forbidden: {core_file.name}")
     if not artifact_path.exists():
         raise FileNotFoundError(f"ML artifact not found: {artifact_path}")
     if require_checksum and (not expected_model_sha256 or not expected_model_sha256.strip()):
@@ -163,6 +167,8 @@ def verify_artifact_bundle(
         if not isinstance(rel_name, str) or Path(rel_name).name != rel_name:
             raise ValueError(f"Invalid artifact_checksums filename: {rel_name}")
         target = artifact_dir / rel_name
+        if target.is_symlink() or not target.resolve(strict=False).is_relative_to(resolved_dir):
+            raise ValueError(f"Symlink or out-of-directory constituent artifact is forbidden: {rel_name}")
         if not target.exists():
             raise ValueError(f"Missing artifact file listed in manifest: {target}")
         actual_hex = compute_file_sha256(target)
