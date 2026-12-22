@@ -2,48 +2,58 @@ package com.crickbro;
 
 import com.crickbro.social.ReelRepository;
 import com.crickbro.social.ReelsService;
-import com.crickbro.support.PostgresIntegrationTestSupport;
 import io.zonky.test.db.postgres.embedded.EmbeddedPostgres;
 import org.junit.jupiter.api.Test;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.WebApplicationType;
-import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
-import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.test.web.servlet.MockMvc;
-
-import java.util.Map;
+import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+import org.springframework.web.context.WebApplicationContext;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers.springSecurity;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-@SpringBootTest
-@AutoConfigureMockMvc
-class DemoSeedingIntegrationTest extends PostgresIntegrationTestSupport {
-
-    @Autowired
-    private MockMvc mockMvc;
-
-    @Autowired
-    private ReelRepository reelRepository;
-
-    @Autowired
-    private ReelsService reelsService;
+class DemoSeedingIntegrationTest {
 
     @Test
     void defaultConfigurationDisablesDemoReelSeedingOnStartupAndWhenInvokedDirectly() throws Exception {
-        assertThat(reelRepository.count()).isZero();
+        try (EmbeddedPostgres pg = EmbeddedPostgres.builder().start()) {
+            SpringApplication app = new SpringApplication(CrickBroApplication.class);
+            app.setWebApplicationType(WebApplicationType.SERVLET);
+            try (ConfigurableApplicationContext ctx = app.run(
+                    "--server.port=0",
+                    "--crickbro.env-file=__disabled__.env",
+                    "--crickbro.parent-env-file=__disabled__.env",
+                    "--SUPABASE_DB_URL=" + pg.getJdbcUrl("postgres", "postgres"),
+                    "--SUPABASE_DB_USERNAME=postgres",
+                    "--SUPABASE_DB_PASSWORD=",
+                    "--CRICKBRO_DB_SCHEMA=public",
+                    "--CRICKET_API_KEY=",
+                    "--crickbro.security.jwt.secret=crickbro-test-hs256-signing-secret-32-bytes-min"
+            )) {
+                ReelRepository reelRepository = ctx.getBean(ReelRepository.class);
+                ReelsService reelsService = ctx.getBean(ReelsService.class);
 
-        reelsService.seedInitialReelsIfEmpty();
-        assertThat(reelRepository.count()).isZero();
+                // Verifies actual default configuration (no property override, no pre-test deleteAll)
+                assertThat(reelRepository.count()).isZero();
 
-        mockMvc.perform(get("/api/reels").param("tab", "for_you").param("clientId", "seed-check-client"))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.length()").value(0));
+                reelsService.seedInitialReelsIfEmpty();
+                assertThat(reelRepository.count()).isZero();
+
+                MockMvc mockMvc = MockMvcBuilders
+                        .webAppContextSetup((WebApplicationContext) ctx)
+                        .apply(springSecurity())
+                        .build();
+                mockMvc.perform(get("/api/reels").param("tab", "for_you").param("clientId", "seed-check-client"))
+                        .andExpect(status().isOk())
+                        .andExpect(jsonPath("$.length()").value(0));
+            }
+        }
     }
 
     @Test
