@@ -13,6 +13,9 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.context.TestPropertySource;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 
 import java.util.Map;
 
@@ -23,6 +26,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 @SpringBootTest
 @AutoConfigureMockMvc
+@TestPropertySource(properties = "crickbro.seed.demo-data=false")
 class DemoSeedingIntegrationTest extends PostgresIntegrationTestSupport {
 
     @Autowired
@@ -33,6 +37,16 @@ class DemoSeedingIntegrationTest extends PostgresIntegrationTestSupport {
 
     @Autowired
     private ReelsService reelsService;
+
+    @BeforeEach
+    void clearReels() {
+        reelRepository.deleteAll();
+    }
+
+    @AfterEach
+    void clearReelsAfterTest() {
+        reelRepository.deleteAll();
+    }
 
     @Test
     void defaultConfigurationDisablesDemoReelSeedingOnStartupAndWhenInvokedDirectly() throws Exception {
