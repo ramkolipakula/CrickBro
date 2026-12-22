@@ -275,9 +275,14 @@ class ProductionSecurityPreflightTest extends PostgresIntegrationTestSupport {
     void supabasePreflightSqlFailClosedGateRaisesOnMissingMlRoleAndPassesWhenProvisioned() throws Exception {
         Path sqlPath = Path.of("..", "scripts", "supabase_preflight.sql");
         String fullSql = Files.readString(sqlPath);
-        int doIdx = fullSql.indexOf("DO $$");
-        assertThat(doIdx).isGreaterThan(0);
-        String doBlock = fullSql.substring(doIdx).trim();
+        int gateMarkerIdx = fullSql.indexOf("-- 7. Fail-closed assertions");
+        assertThat(gateMarkerIdx).isGreaterThan(0);
+        int doIdx = fullSql.indexOf("DO $$", gateMarkerIdx);
+        assertThat(doIdx).isGreaterThan(gateMarkerIdx);
+        int doEndIdx = fullSql.indexOf("$$;", doIdx + 5);
+        assertThat(doEndIdx).isGreaterThan(doIdx);
+        String doBlock = fullSql.substring(doIdx, doEndIdx + 3).trim();
+        assertThat(doBlock).doesNotContain("\\if").doesNotContain("\\endif");
 
         // Safe negative test: on EmbeddedPostgres (where crickbro_ml_ro is not provisioned),
         // the fail-closed DO block must raise PREFLIGHT FAIL rather than silently passing.

@@ -86,7 +86,7 @@ class SupabaseAndHealthIntegrationTest extends PostgresIntegrationTestSupport {
             )) {
                 // should fail before startup completes
             }
-        }).hasStackTraceContaining("SUPABASE_DB_URL");
+        }).hasStackTraceContaining("SUPABASE_MIGRATION_URL");
     }
 
     @Test
@@ -102,6 +102,9 @@ class SupabaseAndHealthIntegrationTest extends PostgresIntegrationTestSupport {
                     "--SUPABASE_DB_URL=" + url,
                     "--SUPABASE_DB_USERNAME=postgres",
                     "--SUPABASE_DB_PASSWORD=",
+                    "--SUPABASE_MIGRATION_URL=" + url,
+                    "--SUPABASE_MIGRATION_USERNAME=postgres",
+                    "--SUPABASE_MIGRATION_PASSWORD=",
                     "--SUPABASE_DB_SSLMODE=disable",
                     "--CRICKBRO_DB_SCHEMA=crickbro",
                     "--CRICKET_API_KEY=",

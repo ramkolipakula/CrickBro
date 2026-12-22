@@ -157,3 +157,6 @@ ml/artifacts/
 ml/.env
 ml/.env.*
 !ml/.env.example
+
+# Local disposable PostgreSQL test cluster
+.local-pg-test/
