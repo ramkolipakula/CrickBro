@@ -1,8 +1,34 @@
 # Multi-stage production build for CrickBro Flutter Web
 # Serves static release bundle via unprivileged Nginx (UID 101) on port 8080.
 
-FROM ghcr.io/cirruslabs/flutter:3.27.4 AS builder
+# Official Debian builder with pinned Flutter SDK tarball + SHA-256 verification.
+# ghcr.io/cirruslabs/flutter:3.27.4 returns 404 and newer cirruslabs tags stop at 3.44.0,
+# below pubspec.yaml's Dart ^3.14.2 requirement (first shipped in Flutter 3.50.2).
+FROM debian:bookworm-slim@sha256:8fc23199a66929a35c183c2592c022cd5a99f07fd512fc0e1b9cee4b7329fe2c AS builder
 WORKDIR /app
+
+ARG FLUTTER_VERSION=3.50.4
+ARG FLUTTER_SHA256=42e2c5ae1fb14b1653570b17d5f7b30d11cc3fb412d03e695ef8150bb8abf468
+
+ENV FLUTTER_ROOT=/opt/flutter \
+    FLUTTER_SUPPRESS_ANALYTICS=true \
+    PATH="/opt/flutter/bin:/opt/flutter/bin/cache/dart-sdk/bin:${PATH}"
+
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends \
+        ca-certificates \
+        curl \
+        git \
+        libglu1-mesa \
+        unzip \
+        xz-utils \
+    && rm -rf /var/lib/apt/lists/* \
+    && curl -fsSL "https://storage.googleapis.com/flutter_infra_release/releases/stable/linux/flutter_linux_${FLUTTER_VERSION}-stable.tar.xz" -o /tmp/flutter.tar.xz \
+    && echo "${FLUTTER_SHA256}  /tmp/flutter.tar.xz" | sha256sum -c - \
+    && tar -xJf /tmp/flutter.tar.xz -C /opt \
+    && rm -f /tmp/flutter.tar.xz \
+    && git config --global --add safe.directory /opt/flutter \
+    && flutter --version
 
 ARG CRICKBRO_API_BASE_URL
 ARG SUPABASE_URL
