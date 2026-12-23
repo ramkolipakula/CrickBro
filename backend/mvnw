@@ -191,12 +191,39 @@ case "${MVNW_PASSWORD:+has-password}" in
 has-password) [ -n "${MVNW_USERNAME-}" ] || MVNW_USERNAME='' MVNW_PASSWORD='' ;;
 esac
 
-if [ -z "${MVNW_USERNAME-}" ] && command -v wget >/dev/null; then
-  verbose "Found wget ... using wget"
-  wget ${__MVNW_QUIET_WGET:+"$__MVNW_QUIET_WGET"} "$distributionUrl" -O "$TMP_DOWNLOAD_DIR/$distributionUrlName" || die "wget: Failed to fetch $distributionUrl"
-elif [ -z "${MVNW_USERNAME-}" ] && command -v curl >/dev/null; then
-  verbose "Found curl ... using curl"
-  curl ${__MVNW_QUIET_CURL:+"$__MVNW_QUIET_CURL"} -f -L -o "$TMP_DOWNLOAD_DIR/$distributionUrlName" "$distributionUrl" || die "curl: Failed to fetch $distributionUrl"
+if [ -z "${MVNW_USERNAME-}" ] && (command -v wget >/dev/null || command -v curl >/dev/null); then
+  download_target="$TMP_DOWNLOAD_DIR/$distributionUrlName"
+  download_err="$TMP_DOWNLOAD_DIR/download.err"
+  download_ok=false
+  download_attempt=1
+  download_max_attempts=3
+  while [ "$download_attempt" -le "$download_max_attempts" ]; do
+    if command -v wget >/dev/null; then
+      verbose "Found wget ... using wget (attempt $download_attempt/$download_max_attempts)"
+      rm -f -- "$download_target" "$download_err"
+      if wget -T 30 "$distributionUrl" -O "$download_target" 2>"$download_err"; then
+        download_ok=true
+        break
+      fi
+      echo "mvnw: wget failed (attempt $download_attempt/$download_max_attempts) for $distributionUrl" >&2
+      [ ! -s "$download_err" ] || cat "$download_err" >&2
+    fi
+    if command -v curl >/dev/null; then
+      verbose "Found curl ... using curl (attempt $download_attempt/$download_max_attempts)"
+      rm -f -- "$download_target" "$download_err"
+      if curl --connect-timeout 15 --max-time 60 -sS -f -L -o "$download_target" "$distributionUrl" 2>"$download_err"; then
+        download_ok=true
+        break
+      fi
+      echo "mvnw: curl failed (attempt $download_attempt/$download_max_attempts) for $distributionUrl" >&2
+      [ ! -s "$download_err" ] || cat "$download_err" >&2
+    fi
+    if [ "$download_attempt" -lt "$download_max_attempts" ]; then
+      sleep $((download_attempt * 2))
+    fi
+    download_attempt=$((download_attempt + 1))
+  done
+  [ "$download_ok" = true ] || die "Failed to fetch $distributionUrl after $download_max_attempts attempts"
 elif set_java_home; then
   verbose "Falling back to use Java to download"
   javaSource="$TMP_DOWNLOAD_DIR/Downloader.java"

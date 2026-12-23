@@ -33,6 +33,12 @@ jobs:
           java-version: '21'
           cache: maven
 
+      - name: Cache Maven wrapper distribution
+        uses: actions/cache@v4
+        with:
+          path: ~/.m2/wrapper
+          key: ${{ runner.os }}-maven-wrapper-${{ hashFiles('backend/.mvn/wrapper/maven-wrapper.properties') }}
+
       - name: Verify backend tests & build runtime JAR
         working-directory: backend
         run: ./mvnw clean verify
@@ -81,30 +87,40 @@ jobs:
           grep -q 'CRICKBRO_TOURNAMENT_SIM_ENABLED=false' ml/Dockerfile
           grep -q 'CRICKET_API_POLLING_ENABLED:false' backend/src/main/resources/application-supabase.yml
 
-      - name: Build production Docker images (immutable SHA tags)
+      - name: Build backend Docker image (immutable SHA tag)
+        id: build-backend-image
         run: |
-          SHA_TAG="${IMAGE_TAG}"
-          docker build -t "crickbro-backend:${SHA_TAG}" ./backend
-          docker build -t "crickbro-ml:${SHA_TAG}" ./ml
+          docker build -t "crickbro-backend:${IMAGE_TAG}" ./backend
+
+      - name: Build ML Docker image (immutable SHA tag)
+        id: build-ml-image
+        run: |
+          docker build -t "crickbro-ml:${IMAGE_TAG}" ./ml
+
+      - name: Build Web Docker image (immutable SHA tag)
+        id: build-web-image
+        run: |
           docker build \
             --build-arg CRICKBRO_API_BASE_URL=https://api.crickbro.example \
             --build-arg SUPABASE_URL=https://example.supabase.co \
             --build-arg SUPABASE_ANON_KEY=ci-placeholder-anon-key \
-            -t "crickbro-web:${SHA_TAG}" ./frontend
+            -t "crickbro-web:${IMAGE_TAG}" ./frontend
 
       - name: Smoke-test ML uvicorn /health & non-root UIDs
+        if: ${{ !cancelled() && steps.build-backend-image.outcome == 'success' && steps.build-ml-image.outcome == 'success' }}
         run: |
-          SHA_TAG="${IMAGE_TAG}"
-          test "$(docker inspect -f '{{.Config.User}}' "crickbro-backend:${SHA_TAG}")" = "10001:10001"
-          test "$(docker inspect -f '{{.Config.User}}' "crickbro-ml:${SHA_TAG}")" = "10001:10001"
-          docker run -d --name ml-smoke -p 127.0.0.1:8000:8000 "crickbro-ml:${SHA_TAG}"
+          test "$(docker inspect -f '{{.Config.User}}' "crickbro-backend:${IMAGE_TAG}")" = "10001:10001"
+          test "$(docker inspect -f '{{.Config.User}}' "crickbro-ml:${IMAGE_TAG}")" = "10001:10001"
+          docker run -d --name ml-smoke -p 127.0.0.1:8000:8000 "crickbro-ml:${IMAGE_TAG}"
           trap 'docker rm -f ml-smoke' EXIT
           sleep 3
           curl -fsS http://127.0.0.1:8000/health | grep -q '"ml_enabled":false'
 
       - name: Trivy vulnerability & secret scan (HIGH/CRITICAL fail)
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.build-backend-image.outcome == 'success' }}
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        env:
+          TRIVY_IMAGE_SRC: docker
         with:
           image-ref: "crickbro-backend:${{ env.IMAGE_TAG }}"
           format: table
@@ -115,8 +131,10 @@ jobs:
           severity: 'CRITICAL,HIGH'
 
       - name: Trivy scan ML image (HIGH/CRITICAL fail)
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.build-ml-image.outcome == 'success' }}
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        env:
+          TRIVY_IMAGE_SRC: docker
         with:
           image-ref: "crickbro-ml:${{ env.IMAGE_TAG }}"
           format: table
@@ -127,8 +145,10 @@ jobs:
           severity: 'CRITICAL,HIGH'
 
       - name: Trivy scan Web image (HIGH/CRITICAL fail)
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.build-web-image.outcome == 'success' }}
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        env:
+          TRIVY_IMAGE_SRC: docker
         with:
           image-ref: "crickbro-web:${{ env.IMAGE_TAG }}"
           format: table
