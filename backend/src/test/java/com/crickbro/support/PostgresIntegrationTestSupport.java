@@ -85,6 +85,10 @@ public abstract class PostgresIntegrationTestSupport {
         return USERNAME;
     }
 
+    protected static String adminPassword() {
+        return PASSWORD;
+    }
+
     private static boolean isDockerAvailable() {
         try {
             return DockerClientFactory.instance().isDockerAvailable();

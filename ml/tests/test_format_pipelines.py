@@ -16,11 +16,17 @@ def _make_format_matches(fmt: str, n_matches: int, snapshots_per_match: int = 24
         team_a_wins = (m % 2 == 0)
         winner = "Team A" if team_a_wins else "Team B"
         comp = "Indian Premier League" if (fmt == "T20" and m % 2 == 0) else ("T20I Series" if fmt == "T20" else "ODI Series")
+        is_ipl = (fmt == "T20" and m % 2 == 0)
+        raw_mt = "T20" if is_ipl else ("IT20" if fmt == "T20" else "ODI")
+        team_type = "club" if is_ipl else "international"
         for seq in range(1, half + 1):
             rows.append(
                 {
                     "match_id": f"{fmt}-{m:04d}",
                     "format": fmt,
+                    "raw_match_type": raw_mt,
+                    "team_type": team_type,
+                    "gender": "male",
                     "competition": comp,
                     "match_date": dt,
                     "overs_per_innings": 50 if fmt == "ODI" else 20,
@@ -45,6 +51,9 @@ def _make_format_matches(fmt: str, n_matches: int, snapshots_per_match: int = 24
                 {
                     "match_id": f"{fmt}-{m:04d}",
                     "format": fmt,
+                    "raw_match_type": raw_mt,
+                    "team_type": team_type,
+                    "gender": "male",
                     "competition": comp,
                     "match_date": dt,
                     "overs_per_innings": 50 if fmt == "ODI" else 20,

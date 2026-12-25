@@ -302,12 +302,21 @@ class ProductionSecurityPreflightTest extends PostgresIntegrationTestSupport {
                     END
                     $prov$;
                     GRANT USAGE ON SCHEMA public TO crickbro_ml_ro;
-                    GRANT SELECT ON TABLE public.matches, public.innings, public.ball_events TO crickbro_ml_ro;
+                    GRANT SELECT ON TABLE public.matches, public.innings, public.ball_events, public.dataset_versions TO crickbro_ml_ro;
                     ALTER ROLE crickbro_app SET statement_timeout = '15s';
                     ALTER ROLE crickbro_ml_ro SET statement_timeout = '15s';
                     """);
             try {
                 stmt.execute(doBlock);
+
+                // Negative 0: missing SELECT on dataset_versions for crickbro_ml_ro
+                stmt.execute("REVOKE SELECT ON TABLE public.dataset_versions FROM crickbro_ml_ro");
+                try {
+                    assertThatThrownBy(() -> stmt.execute(doBlock))
+                            .hasMessageContaining("found 3/4");
+                } finally {
+                    stmt.execute("GRANT SELECT ON TABLE public.dataset_versions TO crickbro_ml_ro");
+                }
 
                 // Negative 1: unexpected schema CREATE on crickbro_app
                 stmt.execute("GRANT CREATE ON SCHEMA public TO crickbro_app");
@@ -431,7 +440,7 @@ class ProductionSecurityPreflightTest extends PostgresIntegrationTestSupport {
             } finally {
                 stmt.execute("ALTER ROLE crickbro_app RESET statement_timeout");
                 stmt.execute("ALTER ROLE crickbro_ml_ro RESET statement_timeout");
-                stmt.execute("REVOKE ALL ON TABLE public.matches, public.innings, public.ball_events FROM crickbro_ml_ro");
+                stmt.execute("REVOKE ALL ON TABLE public.matches, public.innings, public.ball_events, public.dataset_versions FROM crickbro_ml_ro");
                 stmt.execute("REVOKE ALL ON SCHEMA public FROM crickbro_ml_ro");
                 stmt.execute("DROP ROLE IF EXISTS crickbro_ml_ro");
             }

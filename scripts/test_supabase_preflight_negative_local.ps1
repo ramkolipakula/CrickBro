@@ -123,7 +123,7 @@ try {
 
         $hasMl = (Invoke-LocalPsql -PsqlArgs @("-tAc", "SELECT 1 FROM pg_roles WHERE rolname='crickbro_ml_ro';")).Output.Trim()
         if ($hasMl -ne "1") {
-            $r = Invoke-LocalPsql -PsqlArgs @("-c", "CREATE ROLE crickbro_ml_ro LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS; GRANT USAGE ON SCHEMA crickbro TO crickbro_ml_ro; GRANT SELECT ON crickbro.matches, crickbro.innings, crickbro.ball_events TO crickbro_ml_ro;")
+            $r = Invoke-LocalPsql -PsqlArgs @("-c", "CREATE ROLE crickbro_ml_ro LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS; GRANT USAGE ON SCHEMA crickbro TO crickbro_ml_ro; GRANT SELECT ON crickbro.matches, crickbro.innings, crickbro.ball_events, crickbro.dataset_versions TO crickbro_ml_ro;")
             if ($r.ExitCode -ne 0) { throw "Test B ml role setup failed: $($r.Output)" }
             $createdMlRoleB = $true
         }

@@ -9,6 +9,21 @@ import numpy as np
 
 BOWLING_FEATURE_SCHEMA_VERSION = "bowling-features-v1"
 BOWLING_OUTCOME_FEATURE_SCHEMA_VERSION = "bowling-outcome-features-v1"
+BOWLER_CREDITED_DISMISSALS = frozenset({"BOWLED", "CAUGHT", "LBW", "STUMPED", "HIT_WICKET"})
+
+
+def _classify_delivery_wicket(delivery: Mapping[str, Any]) -> tuple[bool, bool]:
+    """Return (counts_as_team_wicket, credits_bowler_wicket) aligned with DismissalType.java."""
+    if not bool(delivery.get("wicket")):
+        return False, False
+    raw = delivery.get("dismissal_type")
+    dismissal = str(raw).strip().upper() if raw is not None else ""
+    if not dismissal:
+        # Backward compatibility for synthetic test rows that set wicket=True without dismissal_type
+        return True, True
+    if dismissal == "RETIRED_HURT":
+        return False, False
+    return True, dismissal in BOWLER_CREDITED_DISMISSALS
 
 ROLE_CODE_MAP = {
     "UNKNOWN": 0.0,
@@ -350,14 +365,14 @@ def build_over_start_bowling_dataset(
                 for d in over_deliveries:
                     r_tot = int(d["total_runs"])
                     is_legal = bool(d["legal_delivery"])
-                    is_wkt = bool(d["wicket"])
+                    is_team_wkt, is_bowler_wkt = _classify_delivery_wicket(d)
                     bat_name = str(d.get("batter") or "").strip()
                     bowl_name = str(d["bowler"]).strip()
 
                     runs_prior += r_tot
                     if is_legal:
                         legal_balls_prior += 1
-                    if is_wkt:
+                    if is_team_wkt:
                         wickets_prior += 1
 
                     if bat_name:
@@ -367,7 +382,7 @@ def build_over_start_bowling_dataset(
 
                     known_bowler_roles.setdefault(bowl_name, _resolve_bowler_role(bowl_name, d, bowler_roles))
                     bowler_runs[bowl_name] = bowler_runs.get(bowl_name, 0) + r_tot
-                    if is_wkt:
+                    if is_bowler_wkt:
                         bowler_wickets[bowl_name] = bowler_wickets.get(bowl_name, 0) + 1
 
                 bowler_overs[actual_bowler] = bowler_overs.get(actual_bowler, 0) + 1
@@ -546,7 +561,7 @@ def build_over_outcome_dataset(
                 )
 
                 realized_runs = sum(int(d["total_runs"]) for d in over_deliveries)
-                wicket_taken = 1 if any(bool(d["wicket"]) for d in over_deliveries) else 0
+                wicket_taken = 1 if any(_classify_delivery_wicket(d)[1] for d in over_deliveries) else 0
 
                 snapshots.append(
                     {
@@ -569,14 +584,14 @@ def build_over_outcome_dataset(
                 for d in over_deliveries:
                     r_tot = int(d["total_runs"])
                     is_legal = bool(d["legal_delivery"])
-                    is_wkt = bool(d["wicket"])
+                    is_team_wkt, is_bowler_wkt = _classify_delivery_wicket(d)
                     bat_name = str(d.get("batter") or "").strip()
                     bowl_name = str(d["bowler"]).strip()
 
                     runs_prior += r_tot
                     if is_legal:
                         legal_balls_prior += 1
-                    if is_wkt:
+                    if is_team_wkt:
                         wickets_prior += 1
 
                     if bat_name:
@@ -586,7 +601,7 @@ def build_over_outcome_dataset(
 
                     known_bowler_roles.setdefault(bowl_name, _resolve_bowler_role(bowl_name, d, bowler_roles))
                     bowler_runs[bowl_name] = bowler_runs.get(bowl_name, 0) + r_tot
-                    if is_wkt:
+                    if is_bowler_wkt:
                         bowler_wickets[bowl_name] = bowler_wickets.get(bowl_name, 0) + 1
 
                 bowler_overs[actual_bowler] = bowler_overs.get(actual_bowler, 0) + 1

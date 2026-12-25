@@ -129,7 +129,7 @@ public class HistoricalMatchQueryService {
                        i.is_super_over,
                        i.super_over_round,
                        COALESCE(SUM(be.total_runs), 0) AS total_runs,
-                       COALESCE(SUM(CASE WHEN be.wicket THEN 1 ELSE 0 END), 0) AS wickets,
+                       COALESCE(SUM(CASE WHEN be.wicket AND (be.dismissal_type IS NULL OR be.dismissal_type <> 'RETIRED_HURT') THEN 1 ELSE 0 END), 0) AS wickets,
                        COALESCE(SUM(CASE WHEN be.legal_delivery THEN 1 ELSE 0 END), 0) AS legal_balls
                 FROM innings i
                 LEFT JOIN ball_events be

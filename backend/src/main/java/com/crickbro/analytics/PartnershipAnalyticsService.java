@@ -267,7 +267,7 @@ public class PartnershipAnalyticsService {
                         b.legal_delivery,
                         b.extra_type,
                         b.wicket,
-                        1 + COALESCE(SUM(CASE WHEN b.wicket THEN 1 ELSE 0 END) OVER (
+                        1 + COALESCE(SUM(CASE WHEN b.wicket AND (b.dismissal_type IS NULL OR b.dismissal_type <> 'RETIRED_HURT') THEN 1 ELSE 0 END) OVER (
                             PARTITION BY b.match_id, b.innings_number, b.is_super_over, b.super_over_round
                             ORDER BY b.event_sequence
                             ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING

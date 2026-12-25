@@ -57,11 +57,26 @@ def test_atomic_publication_and_no_partial_dir_on_failure(tmp_path: Path, monkey
     assert t20.calibration_plot_path is not None and t20.calibration_plot_path.exists()
 
     manifest = json.loads((t20.artifact_path.parent / "manifest.json").read_text(encoding="utf-8"))
+    eval_report = json.loads(t20.evaluation_report_path.read_text(encoding="utf-8"))
     assert manifest["sha256_checksum"] == compute_file_sha256(t20.artifact_path)
     assert manifest["artifact_checksums"]["model.joblib"] == compute_file_sha256(t20.artifact_path)
     assert manifest["artifact_checksums"]["evaluation_report.json"] == compute_file_sha256(t20.evaluation_report_path)
     assert manifest["artifact_checksums"]["calibration_t20.svg"] == compute_file_sha256(t20.calibration_plot_path)
-    assert manifest["dataset_metadata"] == dataset_meta
+    assert manifest["dataset_metadata"] == eval_report["dataset_metadata"]
+    for key in (
+        "dataset_version_ids",
+        "reconciled_match_count",
+        "format_selected_match_count",
+        "format_dataset_snapshot_hash",
+        "dataset_snapshot_hash",
+        "snapshot_hash_mismatch_detected",
+    ):
+        assert key in manifest["dataset_metadata"]
+        assert manifest["dataset_metadata"][key] == eval_report["dataset_metadata"][key]
+    assert manifest["dataset_metadata"]["dataset_version_ids"] == ["dv-test-1"]
+    assert manifest["dataset_metadata"]["reconciled_match_count"] == 40
+    assert manifest["dataset_metadata"]["format_selected_match_count"] == 40
+    assert manifest["dataset_metadata"]["snapshot_hash_mismatch_detected"] is True
     assert manifest["outcome_summary"]["included_matches"] == 40
     assert manifest["promoted"] is False
 

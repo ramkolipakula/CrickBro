@@ -155,7 +155,7 @@ class Phase16PostgresIntegrationTest extends PostgresIntegrationTestSupport {
             assertThat(datasets.isArray()).isTrue();
             assertThat(datasets.size()).isGreaterThanOrEqualTo(2);
         } finally {
-            try (Connection adminConn = DriverManager.getConnection(jdbcUrl(), adminUsername(), "");
+            try (Connection adminConn = DriverManager.getConnection(jdbcUrl(), adminUsername(), adminPassword());
                  Statement cleanupStmt = adminConn.createStatement()) {
                 cleanupStmt.execute("""
                         DO $$
@@ -211,7 +211,7 @@ class Phase16PostgresIntegrationTest extends PostgresIntegrationTestSupport {
             );
 
             // Bootstrap restricted crickbro_ml_ro role if absent in test DB
-            try (Connection adminConn = DriverManager.getConnection(jdbcUrl(), adminUsername(), "");
+            try (Connection adminConn = DriverManager.getConnection(jdbcUrl(), adminUsername(), adminPassword());
                  Statement stmt = adminConn.createStatement()) {
                 stmt.execute("""
                         DO $$
@@ -262,7 +262,7 @@ class Phase16PostgresIntegrationTest extends PostgresIntegrationTestSupport {
                 assertThat(ungatedIds).contains(reconciledMatchId.toString(), unverifiedMatchId.toString());
             }
         } finally {
-            try (Connection adminConn = DriverManager.getConnection(jdbcUrl(), adminUsername(), "");
+            try (Connection adminConn = DriverManager.getConnection(jdbcUrl(), adminUsername(), adminPassword());
                  Statement cleanupStmt = adminConn.createStatement()) {
                 cleanupStmt.execute("""
                         DO $$
@@ -311,7 +311,7 @@ class Phase16PostgresIntegrationTest extends PostgresIntegrationTestSupport {
             assertThat(conflict.skippedDuplicateCount()).isEqualTo(1);
             assertThat(conflict.errors()).anyMatch(err -> err.contains("changed payload hash"));
         } finally {
-            try (Connection adminConn = DriverManager.getConnection(jdbcUrl(), adminUsername(), "");
+            try (Connection adminConn = DriverManager.getConnection(jdbcUrl(), adminUsername(), adminPassword());
                  Statement cleanupStmt = adminConn.createStatement()) {
                 cleanupStmt.execute("""
                         DO $$

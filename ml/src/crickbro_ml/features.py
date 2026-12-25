@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 from dataclasses import dataclass
 from typing import Any, Sequence
 
@@ -99,23 +100,77 @@ class DatasetOutcomeSummary:
     excluded_matches: int
     excluded_by_reason: dict[str, int]
     total_snapshots: int
+    included_match_ids: tuple[str, ...] = ()
+    dataset_snapshot_hash: str = ""
 
 
-def classify_competition_bucket(fmt: str, competition: str | None) -> str:
-    fmt_u = fmt.strip().upper()
+CURATED_COMPETITION_BUCKETS = frozenset({"IPL", "T20I", "ODI"})
+BUCKET_COMPATIBLE_FORMATS: dict[str, frozenset[str]] = {
+    "IPL": frozenset({"T20"}),
+    "T20I": frozenset({"T20"}),
+    "ODI": frozenset({"ODI"}),
+}
+
+
+def is_bucket_compatible_with_format(bucket: str, fmt: str) -> bool:
+    allowed = BUCKET_COMPATIBLE_FORMATS.get((bucket or "").strip().upper())
+    if not allowed:
+        return False
+    return (fmt or "").strip().upper() in allowed
+
+
+def classify_competition_bucket(
+    fmt: str,
+    competition: str | None,
+    raw_match_type: str | None = None,
+    team_type: str | None = None,
+    gender: str | None = None,
+) -> str:
+    """Strict Phase 24 classifier matching CricsheetReconciliationAdapter.classifyCuratedBucket."""
+    fmt_u = (fmt or "").strip().upper()
     comp_u = (competition or "").strip().upper()
-    if fmt_u == "T20":
-        return "IPL" if "INDIAN PREMIER LEAGUE" in comp_u or comp_u == "IPL" else "T20I"
-    return fmt_u
+    raw_mt = (raw_match_type or "").strip().upper()
+    tt = (team_type or "").strip().lower()
+    gen = (gender or "").strip().lower()
+
+    if gen == "female":
+        return "WOMENS"
+    if raw_mt == "ODM":
+        return "ODM"
+    if raw_mt == "MDM":
+        return "MDM"
+    if raw_mt == "TEST" or fmt_u == "TEST":
+        return "TEST"
+    if gen != "male":
+        return "UNKNOWN"
+
+    if fmt_u == "T20" or raw_mt in ("T20", "IT20"):
+        is_ipl = "INDIAN PREMIER LEAGUE" in comp_u or comp_u == "IPL"
+        if raw_mt == "IT20":
+            return "T20I" if tt in ("", "international") else "UNKNOWN"
+        if is_ipl:
+            return "IPL" if tt in ("", "club") else "UNKNOWN"
+        if tt == "international":
+            return "T20I"
+        if tt == "club":
+            return "T20_DOMESTIC"
+        return "UNKNOWN"
+
+    if fmt_u == "ODI" or raw_mt == "ODI":
+        if raw_mt == "ODI" and tt == "international":
+            return "ODI"
+        return "UNKNOWN"
+
+    return "UNKNOWN"
 
 
 def _is_valid_winner(winner_team: Any, team_a: Any, team_b: Any) -> bool:
     if winner_team is None:
         return False
-    winner = str(winner_team).strip()
+    winner = str(winner_team).strip().lower()
     if not winner:
         return False
-    teams = {str(t).strip() for t in (team_a, team_b) if t is not None and str(t).strip()}
+    teams = {str(t).strip().lower() for t in (team_a, team_b) if t is not None and str(t).strip()}
     if teams and winner not in teams:
         return False
     return True
@@ -137,6 +192,7 @@ def build_point_in_time_dataset(rows: Sequence[dict[str, Any]]) -> tuple[list[di
 
     snapshots: list[dict[str, Any]] = []
     excluded_by_reason: dict[str, int] = {}
+    included_match_ids: list[str] = []
     included_matches = 0
 
     for mid, match_rows in by_match.items():
@@ -145,7 +201,22 @@ def build_point_in_time_dataset(rows: Sequence[dict[str, Any]]) -> tuple[list[di
         first = ordered[0]
         fmt = str(first["format"]).upper()
         competition = first.get("competition")
-        comp_bucket = classify_competition_bucket(fmt, competition)
+        explicit_bucket = str(first.get("competition_bucket") or "").strip().upper()
+        if explicit_bucket in CURATED_COMPETITION_BUCKETS:
+            if not is_bucket_compatible_with_format(explicit_bucket, fmt):
+                excluded_by_reason["INCOMPATIBLE_FORMAT_BUCKET"] = (
+                    excluded_by_reason.get("INCOMPATIBLE_FORMAT_BUCKET", 0) + 1
+                )
+                continue
+            comp_bucket = explicit_bucket
+        else:
+            comp_bucket = classify_competition_bucket(
+                fmt,
+                competition,
+                raw_match_type=first.get("raw_match_type"),
+                team_type=first.get("team_type"),
+                gender=first.get("gender"),
+            )
         max_overs = first.get("overs_per_innings")
         if max_overs is None and fmt == "T20":
             max_overs = 20
@@ -169,6 +240,7 @@ def build_point_in_time_dataset(rows: Sequence[dict[str, Any]]) -> tuple[list[di
 
         winner_clean = str(winner_team).strip()
         included_matches += 1
+        included_match_ids.append(mid)
         innings_totals: dict[int, int] = {}
         innings_teams: dict[int, str] = {}
         cur_inn = None
@@ -190,7 +262,7 @@ def build_point_in_time_dataset(rows: Sequence[dict[str, Any]]) -> tuple[list[di
             runs += int(r["total_runs"])
             if bool(r["legal_delivery"]):
                 legal_balls += 1
-            if bool(r["wicket"]):
+            if bool(r["wicket"]) and str(r.get("dismissal_type") or "").strip().upper() != "RETIRED_HURT":
                 wickets += 1
 
             target = r.get("target_runs")
@@ -238,12 +310,16 @@ def build_point_in_time_dataset(rows: Sequence[dict[str, Any]]) -> tuple[list[di
                 }
             )
 
+    sorted_included_ids = tuple(sorted(set(included_match_ids)))
+    snapshot_hash = hashlib.sha256("\n".join(sorted_included_ids).encode("utf-8")).hexdigest()
     summary = DatasetOutcomeSummary(
         total_matches=len(by_match),
         included_matches=included_matches,
         excluded_matches=len(by_match) - included_matches,
         excluded_by_reason=excluded_by_reason,
         total_snapshots=len(snapshots),
+        included_match_ids=sorted_included_ids,
+        dataset_snapshot_hash=snapshot_hash,
     )
     return snapshots, summary
 

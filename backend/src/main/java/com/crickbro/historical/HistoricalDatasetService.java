@@ -128,6 +128,7 @@ public class HistoricalDatasetService {
     }
 
     private DatasetVersionSummary mapDatasetVersion(ResultSet rs) throws SQLException {
+        Map<String, Object> coverage = parseCoverageJson(rs.getString("coverage_json"));
         return new DatasetVersionSummary(
                 rs.getObject("id", UUID.class),
                 rs.getString("version_tag"),
@@ -136,9 +137,22 @@ public class HistoricalDatasetService {
                 rs.getInt("matches_count"),
                 rs.getInt("ball_events_count"),
                 rs.getInt("super_over_innings_count"),
-                parseCoverageJson(rs.getString("coverage_json")),
-                readInstant(rs, "created_at")
+                coverage,
+                readInstant(rs, "created_at"),
+                readIntField(coverage, "reconciledMatches"),
+                readIntField(coverage, "preservedExcludedMatches"),
+                readIntField(coverage, "unsupportedEventQuarantined"),
+                readIntField(coverage, "criticalMismatches"),
+                readIntField(coverage, "mlEligibleMatches")
         );
+    }
+
+    private static int readIntField(Map<String, Object> map, String key) {
+        if (map == null) {
+            return 0;
+        }
+        Object value = map.get(key);
+        return value instanceof Number n ? n.intValue() : 0;
     }
 
     private static IngestionJobSummary mapIngestionJob(ResultSet rs) throws SQLException {
@@ -182,8 +196,27 @@ public class HistoricalDatasetService {
             int ballEventsCount,
             int superOverInningsCount,
             Map<String, Object> coverage,
-            Instant createdAt
+            Instant createdAt,
+            int reconciledMatches,
+            int preservedExcludedMatches,
+            int unsupportedEventQuarantined,
+            int criticalMismatches,
+            int mlEligibleMatches
     ) {
+        public DatasetVersionSummary(
+                UUID id,
+                String versionTag,
+                String sourceName,
+                String manifestSha256,
+                int matchesCount,
+                int ballEventsCount,
+                int superOverInningsCount,
+                Map<String, Object> coverage,
+                Instant createdAt
+        ) {
+            this(id, versionTag, sourceName, manifestSha256, matchesCount, ballEventsCount,
+                    superOverInningsCount, coverage, createdAt, 0, 0, 0, 0, 0);
+        }
     }
 
     public record IngestionJobSummary(

@@ -4,9 +4,13 @@ import com.crickbro.persistence.PlayerAliasEntity;
 import com.crickbro.persistence.PlayerAliasRepository;
 import com.crickbro.persistence.PlayerEntity;
 import com.crickbro.persistence.PlayerRepository;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -19,20 +23,34 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.TreeSet;
 import java.util.UUID;
 
 @Service
 public class PlayerDirectoryService {
 
+    private static final Logger log = LoggerFactory.getLogger(PlayerDirectoryService.class);
+
     private final PlayerRepository playerRepository;
     private final PlayerAliasRepository playerAliasRepository;
+    private final JdbcTemplate jdbcTemplate;
 
     public PlayerDirectoryService(
             PlayerRepository playerRepository,
             PlayerAliasRepository playerAliasRepository
     ) {
+        this(playerRepository, playerAliasRepository, null);
+    }
+
+    @Autowired
+    public PlayerDirectoryService(
+            PlayerRepository playerRepository,
+            PlayerAliasRepository playerAliasRepository,
+            @Autowired(required = false) JdbcTemplate jdbcTemplate
+    ) {
         this.playerRepository = playerRepository;
         this.playerAliasRepository = playerAliasRepository;
+        this.jdbcTemplate = jdbcTemplate;
     }
 
     @Transactional
@@ -43,10 +61,18 @@ public class PlayerDirectoryService {
         Map<String, UUID> resolved = new LinkedHashMap<>();
         Instant now = Instant.now();
 
+        // Acquire advisory locks in deterministic sorted order to prevent concurrent insert races & deadlocks.
+        acquirePlayerLocks(
+                registryPeople != null ? registryPeople.values() : List.of(),
+                collectLockNames(registryPeople, observedNames)
+        );
+
         if (registryPeople != null) {
             for (Map.Entry<String, String> entry : registryPeople.entrySet()) {
                 PlayerEntity player = upsertPlayer(entry.getKey(), entry.getValue(), "CRICSHEET_REGISTRY", now);
-                resolved.put(entry.getKey(), player.getId());
+                if (player != null) {
+                    resolved.put(entry.getKey(), player.getId());
+                }
             }
         }
 
@@ -57,10 +83,51 @@ public class PlayerDirectoryService {
                 }
                 String personId = registryPeople != null ? registryPeople.get(rawName) : null;
                 PlayerEntity player = upsertPlayer(rawName, personId, "CRICSHEET", now);
-                resolved.put(rawName, player.getId());
+                if (player != null) {
+                    resolved.put(rawName, player.getId());
+                }
             }
         }
         return resolved;
+    }
+
+    private static List<String> collectLockNames(Map<String, String> registryPeople, Set<String> observedNames) {
+        List<String> names = new ArrayList<>();
+        if (registryPeople != null) {
+            names.addAll(registryPeople.keySet());
+        }
+        if (observedNames != null) {
+            names.addAll(observedNames);
+        }
+        return names;
+    }
+
+    private void acquirePlayerLocks(Iterable<String> registryIds, Iterable<String> rawNames) {
+        if (jdbcTemplate == null) {
+            return;
+        }
+        TreeSet<String> lockKeys = new TreeSet<>();
+        if (registryIds != null) {
+            for (String id : registryIds) {
+                if (id != null && !id.isBlank()) {
+                    lockKeys.add("CRICKBRO_PLAYER_ID:" + id.trim());
+                }
+            }
+        }
+        if (rawNames != null) {
+            for (String rawName : rawNames) {
+                if (rawName != null && !rawName.isBlank()) {
+                    lockKeys.add("CRICKBRO_PLAYER_NAME:" + normalizeName(rawName));
+                }
+            }
+        }
+        for (String lockKey : lockKeys) {
+            jdbcTemplate.query(
+                    "SELECT pg_advisory_xact_lock(hashtextextended(?, 0))",
+                    rs -> {},
+                    lockKey
+            );
+        }
     }
 
     @Transactional
@@ -68,25 +135,30 @@ public class PlayerDirectoryService {
         String cleanName = rawName.trim();
         String norm = normalizeName(cleanName);
 
+        // Enforce advisory locks even when upsertPlayer is invoked directly outside registerMatchPlayers
+        acquirePlayerLocks(
+                cricsheetPersonId != null && !cricsheetPersonId.isBlank() ? List.of(cricsheetPersonId) : List.of(),
+                List.of(cleanName)
+        );
+
         if (cricsheetPersonId != null && !cricsheetPersonId.isBlank()) {
-            Optional<PlayerEntity> byId = playerRepository.findByCricsheetPersonId(cricsheetPersonId.trim());
+            String cleanId = cricsheetPersonId.trim();
+            Optional<PlayerEntity> byId = playerRepository.findByCricsheetPersonId(cleanId);
             if (byId.isPresent()) {
                 PlayerEntity existing = byId.get();
                 ensureAlias(existing.getId(), cleanName, norm, source, now);
                 return existing;
             }
+            // Refuse to silently bind a registry ID onto an existing unlinked player solely by matching name
+            // (prevents corrupting an earlier homonymous player's history without registry evidence).
             List<PlayerEntity> byNorm = playerRepository.findByNormalizedName(norm);
-            if (byNorm.size() == 1 && byNorm.get(0).getCricsheetPersonId() == null) {
-                PlayerEntity unlinked = byNorm.get(0);
-                unlinked.setCricsheetPersonId(cricsheetPersonId.trim());
-                unlinked.setUpdatedAt(now);
-                playerRepository.save(unlinked);
-                ensureAlias(unlinked.getId(), cleanName, norm, source, now);
-                return unlinked;
+            if (!byNorm.isEmpty()) {
+                log.warn("Creating distinct player for '{}' (cricsheet_person_id={}) instead of merging into {} existing homonymous row(s)",
+                        cleanName, cleanId, byNorm.size());
             }
             PlayerEntity created = new PlayerEntity(
                     UUID.randomUUID(),
-                    cricsheetPersonId.trim(),
+                    cleanId,
                     cleanName,
                     cleanName,
                     norm,
@@ -99,19 +171,25 @@ public class PlayerDirectoryService {
             return created;
         }
 
-        List<PlayerAliasEntity> aliasMatches = playerAliasRepository.findByNormalizedAlias(norm);
-        if (!aliasMatches.isEmpty()) {
-            Optional<PlayerEntity> found = playerRepository.findById(aliasMatches.get(0).getPlayerId());
+        // Without a Cricsheet registry ID, refuse to guess/merge across ambiguous homonyms.
+        Set<UUID> matchedIds = new LinkedHashSet<>();
+        for (PlayerAliasEntity alias : playerAliasRepository.findByNormalizedAlias(norm)) {
+            matchedIds.add(alias.getPlayerId());
+        }
+        for (PlayerEntity candidate : playerRepository.findByNormalizedName(norm)) {
+            matchedIds.add(candidate.getId());
+        }
+        if (matchedIds.size() > 1) {
+            log.warn("Ambiguous player name '{}' without cricsheet_person_id matched {} distinct players; leaving player FK null",
+                    cleanName, matchedIds.size());
+            return null;
+        }
+        if (matchedIds.size() == 1) {
+            Optional<PlayerEntity> found = playerRepository.findById(matchedIds.iterator().next());
             if (found.isPresent()) {
+                ensureAlias(found.get().getId(), cleanName, norm, source, now);
                 return found.get();
             }
-        }
-
-        List<PlayerEntity> nameMatches = playerRepository.findByNormalizedName(norm);
-        if (!nameMatches.isEmpty()) {
-            PlayerEntity found = nameMatches.get(0);
-            ensureAlias(found.getId(), cleanName, norm, source, now);
-            return found;
         }
 
         PlayerEntity created = new PlayerEntity(

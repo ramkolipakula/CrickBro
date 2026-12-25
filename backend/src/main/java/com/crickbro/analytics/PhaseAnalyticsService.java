@@ -138,7 +138,7 @@ public class PhaseAnalyticsService {
                     COUNT(DISTINCT m.id) AS matches_count,
                     COUNT(DISTINCT (m.id::text || ':' || b.innings_number::text)) AS innings_count,
                     COALESCE(SUM(b.total_runs), 0) AS runs,
-                    COALESCE(SUM(CASE WHEN b.wicket THEN 1 ELSE 0 END), 0) AS wickets,
+                    COALESCE(SUM(CASE WHEN b.wicket AND (b.dismissal_type IS NULL OR b.dismissal_type <> 'RETIRED_HURT') THEN 1 ELSE 0 END), 0) AS wickets,
                     COALESCE(SUM(CASE WHEN b.legal_delivery THEN 1 ELSE 0 END), 0) AS legal_balls,
                     COALESCE(SUM(CASE WHEN b.legal_delivery OR b.extra_type = 'NO_BALL' THEN 1 ELSE 0 END), 0) AS balls_faced,
                     COALESCE(SUM(CASE WHEN b.batter_runs IN (4, 6) THEN 1 ELSE 0 END), 0) AS boundary_count,

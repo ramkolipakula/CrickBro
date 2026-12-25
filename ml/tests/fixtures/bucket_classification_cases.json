@@ -1,0 +1,17 @@
+[
+  { "format": "T20", "competition": "Indian Premier League", "raw_match_type": "T20", "team_type": "club", "gender": "male", "expected": "IPL" },
+  { "format": "T20", "competition": "IPL", "raw_match_type": "T20", "team_type": null, "gender": "male", "expected": "IPL" },
+  { "format": "T20", "competition": "ICC Men's T20 World Cup", "raw_match_type": "IT20", "team_type": "international", "gender": "male", "expected": "T20I" },
+  { "format": "T20", "competition": "Bilateral Series", "raw_match_type": "T20", "team_type": "international", "gender": "male", "expected": "T20I" },
+  { "format": "T20", "competition": "Bilateral Series", "raw_match_type": "IT20", "team_type": null, "gender": "male", "expected": "T20I" },
+  { "format": "ODI", "competition": "ICC Cricket World Cup", "raw_match_type": "ODI", "team_type": "international", "gender": "male", "expected": "ODI" },
+  { "format": "T20", "competition": "Big Bash League", "raw_match_type": "T20", "team_type": "club", "gender": "male", "expected": "T20_DOMESTIC" },
+  { "format": "ODI", "competition": "Domestic List A", "raw_match_type": "ODM", "team_type": "club", "gender": "male", "expected": "ODM" },
+  { "format": "T20", "competition": "Women's Premier League", "raw_match_type": "T20", "team_type": "club", "gender": "female", "expected": "WOMENS" },
+  { "format": "ODI", "competition": "ICC Women's World Cup", "raw_match_type": "ODI", "team_type": "international", "gender": "female", "expected": "WOMENS" },
+  { "format": "TEST", "competition": "Border-Gavaskar Trophy", "raw_match_type": "TEST", "team_type": "international", "gender": "male", "expected": "TEST" },
+  { "format": "TEST", "competition": "County Championship", "raw_match_type": "MDM", "team_type": "club", "gender": "male", "expected": "MDM" },
+  { "format": "T20", "competition": "Unknown Cup", "raw_match_type": "T20", "team_type": null, "gender": null, "expected": "UNKNOWN" },
+  { "format": "ODI", "competition": "Unknown Cup", "raw_match_type": "ODI", "team_type": null, "gender": "male", "expected": "UNKNOWN" },
+  { "format": "T20", "competition": "Indian Premier League", "raw_match_type": "T20", "team_type": "international", "gender": "male", "expected": "UNKNOWN" }
+]

@@ -364,7 +364,16 @@ def train_format_pipelines(
         if fmt == "T20":
             diag_snaps = []
             for s in split.test:
-                bucket = str(s.get("competition_bucket") or classify_competition_bucket("T20", s.get("competition")))
+                bucket = str(
+                    s.get("competition_bucket")
+                    or classify_competition_bucket(
+                        str(s.get("format") or "T20"),
+                        s.get("competition"),
+                        raw_match_type=s.get("raw_match_type"),
+                        team_type=s.get("team_type"),
+                        gender=s.get("gender"),
+                    )
+                )
                 diag_snaps.append({**s, "format": bucket})
             comp_diagnostics = evaluate_by_format(diag_snaps, test_probs)
 
@@ -390,6 +399,19 @@ def train_format_pipelines(
 
             eval_report_name = "evaluation_report.json"
             eval_report_stage = staging_dir / eval_report_name
+            selected_match_ids = sorted({str(s["match_id"]) for s in (split.train + split.validation + split.test)})
+            actual_snapshot_hash = hashlib.sha256("\n".join(selected_match_ids).encode("utf-8")).hexdigest()
+            effective_metadata = dict(dataset_metadata or {})
+            effective_metadata["format_selected_match_count"] = len(selected_match_ids)
+            effective_metadata["format_dataset_snapshot_hash"] = actual_snapshot_hash
+            if outcome_summary and outcome_summary.dataset_snapshot_hash:
+                effective_metadata["dataset_snapshot_hash"] = outcome_summary.dataset_snapshot_hash
+                if (
+                    dataset_metadata
+                    and dataset_metadata.get("dataset_snapshot_hash")
+                    and dataset_metadata.get("dataset_snapshot_hash") != outcome_summary.dataset_snapshot_hash
+                ):
+                    effective_metadata["snapshot_hash_mismatch_detected"] = True
             eval_report_stage.write_text(
                 json.dumps(
                     {
@@ -397,7 +419,7 @@ def train_format_pipelines(
                         "format": fmt,
                         "version": resolved_version,
                         "algorithm": algo_name,
-                        "dataset_metadata": dataset_metadata or {},
+                        "dataset_metadata": effective_metadata,
                         "outcome_summary": asdict(outcome_summary) if outcome_summary else None,
                         "split_counts": counts,
                         "evaluation": asdict(primary_eval),
@@ -449,7 +471,7 @@ def train_format_pipelines(
                         "feature_names": list(FEATURE_NAMES),
                         "training_config": asdict(cfg),
                         "random_seed": cfg.random_seed,
-                        "dataset_metadata": dataset_metadata or {},
+                        "dataset_metadata": effective_metadata,
                         "outcome_summary": asdict(outcome_summary) if outcome_summary else None,
                         "split_counts": counts,
                         "gate_report": asdict(gate_report),

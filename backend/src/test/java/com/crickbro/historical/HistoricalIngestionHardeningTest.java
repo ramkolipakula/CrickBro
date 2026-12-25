@@ -446,7 +446,8 @@ class HistoricalIngestionHardeningTest extends PostgresIntegrationTestSupport {
         assertThat(rejCov.get("reconciledMatchIds")).isEmpty();
         assertThat(rejCov.get("totalArchiveFiles").asInt()).isEqualTo(2);
         assertThat(rejCov.get("duplicateRecords").asInt()).isEqualTo(1);
-        assertThat(rejCov.get("excludedRecords").asInt()).isEqualTo(1);
+        assertThat(rejCov.get("unsupportedEventQuarantined").asInt()).isEqualTo(1);
+        assertThat(rejCov.get("excludedRecords").asInt()).isZero();
         assertThat(rejCov.get("reconciledMatches").asInt()).isZero();
 
         // M-02: Trigger real PostgreSQL persistence/constraint failure (season > VARCHAR(32)) and assert sanitized diagnostics

@@ -63,8 +63,33 @@ def test_canonical_bowling_over_sql_enforces_reconciled_public_non_manual_and_no
     assert "upper(coalesce(m.source, '')) <> 'manual'" in sql_lower
     assert "b.is_super_over = false" in sql_lower
     assert "reconciledmatchids" in sql_lower
+    assert "m.outcome_type = 'win'" in sql_lower
     assert "player_matchup_stats" not in sql_lower
     assert "historical_tactical_events" not in sql_lower
+
+
+def test_retired_hurt_and_run_out_bowling_wicket_semantics():
+    from crickbro_ml.bowling_features import build_over_outcome_dataset
+
+    ov0_rh = _make_over_rows("m-rh-ro", "T20", 0, "BowlerA", "PACE", wicket_on_last=True)
+    ov0_rh[-1]["dismissal_type"] = "RETIRED_HURT"
+    ov1_ro = _make_over_rows("m-rh-ro", "T20", 1, "BowlerB", "SPIN", wicket_on_last=True)
+    ov1_ro[-1]["dismissal_type"] = "RUN_OUT"
+    ov2_bowled = _make_over_rows("m-rh-ro", "T20", 2, "BowlerA", "PACE", wicket_on_last=True)
+    ov2_bowled[-1]["dismissal_type"] = "BOWLED"
+
+    im_snaps = build_over_start_bowling_snapshots(ov0_rh + ov1_ro + ov2_bowled)
+    # After ov0 RETIRED_HURT: team wickets_prior=0 and BowlerA wickets=0
+    assert im_snaps[1]["state"].wickets_prior == 0
+    # After ov1 RUN_OUT: team wickets_prior=1, BowlerB wickets=0
+    assert im_snaps[2]["state"].wickets_prior == 1
+    bowlers_at_ov2 = {b.bowler: b for b in im_snaps[2]["state"].eligible_bowlers}
+    assert bowlers_at_ov2["BowlerA"].wickets == 0
+
+    out_snaps = build_over_outcome_dataset(ov0_rh + ov1_ro + ov2_bowled)
+    assert out_snaps[0]["wicket_taken_in_over"] == 0  # RETIRED_HURT
+    assert out_snaps[1]["wicket_taken_in_over"] == 0  # RUN_OUT
+    assert out_snaps[2]["wicket_taken_in_over"] == 1  # BOWLED
 
 
 def test_over_start_features_do_not_leak_current_or_future_overs():

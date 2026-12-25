@@ -353,7 +353,7 @@ public class MatchService {
             int legalBalls = 0;
             for (BallEventDto b : balls) {
                 totalRuns += b.totalRuns();
-                if (b.wicket()) wickets++;
+                if (b.wicket() && (b.dismissalType() == null || b.dismissalType().countsAsTeamWicket())) wickets++;
                 if (b.legalDelivery()) legalBalls++;
             }
             String overs = (legalBalls / 6) + "." + (legalBalls % 6);

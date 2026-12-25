@@ -79,7 +79,7 @@ class ReplayAndConcurrencyIntegrationTest extends PostgresIntegrationTestSupport
     void sanitizesUploadedFilenameAgainstPathTraversal() throws Exception {
         String minimalValid = """
                 {
-                  "info": { "match_type": "T20", "overs": 1, "teams": ["T1", "T2"] },
+                  "info": { "match_type": "T20", "overs": 1, "dates": ["2024-04-01"], "teams": ["T1", "T2"] },
                   "innings": [{
                     "team": "T1",
                     "overs": [{

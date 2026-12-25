@@ -14,7 +14,13 @@
       "decision": "bat",
       "winner": "India"
     },
-    "venue": "Kensington Oval"
+    "venue": "Kensington Oval",
+    "registry": {
+      "people": {
+        "V Kohli": "ba607b88",
+        "JJ Bumrah": "462411b3"
+      }
+    }
   },
   "innings": [
     {

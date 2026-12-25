@@ -83,6 +83,73 @@ public interface MatchRepository extends JpaRepository<MatchEntity, UUID> {
             String externalMatchId
     );
 
+    Optional<MatchEntity> findFirstBySourceAndCricsheetMatchIdAndCanonicalArchiveTrue(
+            String source,
+            String cricsheetMatchId
+    );
+
+    List<MatchEntity> findBySourceAndPayloadSha256InAndCanonicalArchiveTrue(
+            String source,
+            java.util.Collection<String> payloadSha256s
+    );
+
+    @Query("""
+            SELECT m FROM MatchEntity m
+            WHERE m.source = :source
+              AND m.canonicalArchive = true
+              AND m.matchDate = :matchDate
+              AND m.format = :format
+              AND LOWER(TRIM(COALESCE(m.matchNumber, ''))) = :matchNumberLower
+              AND (
+                    (LOWER(TRIM(m.teamA)) = :team1Lower AND LOWER(TRIM(m.teamB)) = :team2Lower)
+                 OR (LOWER(TRIM(m.teamA)) = :team2Lower AND LOWER(TRIM(m.teamB)) = :team1Lower)
+              )
+            """)
+    List<MatchEntity> findCanonicalByNaturalMatchKey(
+            @Param("source") String source,
+            @Param("matchDate") java.time.LocalDate matchDate,
+            @Param("format") MatchFormat format,
+            @Param("team1Lower") String team1Lower,
+            @Param("team2Lower") String team2Lower,
+            @Param("matchNumberLower") String matchNumberLower
+    );
+
+    @Query("""
+            SELECT m FROM MatchEntity m
+            WHERE m.source = :source
+              AND m.canonicalArchive = true
+              AND m.externalMatchId LIKE CONCAT(:prefix, '%')
+            """)
+    List<MatchEntity> findCanonicalByExternalIdPrefix(
+            @Param("source") String source,
+            @Param("prefix") String prefix
+    );
+
+    @Query("""
+            SELECT m FROM MatchEntity m
+            WHERE m.source = :source
+              AND m.canonicalArchive = true
+              AND m.matchDate = :matchDate
+              AND m.format = :format
+              AND LOWER(TRIM(COALESCE(m.competition, ''))) = :competitionLower
+              AND LOWER(TRIM(COALESCE(m.season, ''))) = :seasonLower
+              AND LOWER(TRIM(m.battingFirstTeam)) = :battingFirstLower
+              AND (
+                    (LOWER(TRIM(m.teamA)) = :team1Lower AND LOWER(TRIM(m.teamB)) = :team2Lower)
+                 OR (LOWER(TRIM(m.teamA)) = :team2Lower AND LOWER(TRIM(m.teamB)) = :team1Lower)
+              )
+            """)
+    List<MatchEntity> findCanonicalByNaturalMatchKeyWithoutNumber(
+            @Param("source") String source,
+            @Param("matchDate") java.time.LocalDate matchDate,
+            @Param("format") MatchFormat format,
+            @Param("team1Lower") String team1Lower,
+            @Param("team2Lower") String team2Lower,
+            @Param("competitionLower") String competitionLower,
+            @Param("seasonLower") String seasonLower,
+            @Param("battingFirstLower") String battingFirstLower
+    );
+
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT m FROM MatchEntity m WHERE m.id = :id")
     Optional<MatchEntity> findByIdForUpdate(@Param("id") UUID id);

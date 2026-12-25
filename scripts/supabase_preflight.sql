@@ -484,10 +484,10 @@ BEGIN
     END IF;
 
     SELECT COUNT(*) INTO v_ml_select_count
-    FROM (VALUES ('matches'), ('innings'), ('ball_events')) AS req(table_name)
+    FROM (VALUES ('matches'), ('innings'), ('ball_events'), ('dataset_versions')) AS req(table_name)
     WHERE pg_catalog.has_table_privilege('crickbro_ml_ro', format('%I.%I', v_schema, req.table_name), 'SELECT');
-    IF v_ml_select_count <> 3 THEN
-        RAISE EXCEPTION 'PREFLIGHT FAIL: crickbro_ml_ro missing SELECT on matches/innings/ball_events (found %/3)', v_ml_select_count;
+    IF v_ml_select_count <> 4 THEN
+        RAISE EXCEPTION 'PREFLIGHT FAIL: crickbro_ml_ro missing SELECT on matches/innings/ball_events/dataset_versions (found %/4)', v_ml_select_count;
     END IF;
 
     SELECT COUNT(*) INTO v_ml_write_count

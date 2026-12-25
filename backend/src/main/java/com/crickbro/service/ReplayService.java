@@ -97,6 +97,10 @@ public class ReplayService {
         ParsedCricsheetMatch parsed = cricsheetParser.parse(request.cricsheetJson(), tempId);
 
         // Fail-fast dry-run through MatchEngine before persisting match/session
+        if (parsed.matchDate() == null && !parsed.events().isEmpty()) {
+            throw new com.crickbro.domain.UnsupportedCricketRuleException(
+                    "Missing or invalid info.dates on match with deliveries; cannot persist without fabricating event_timestamp");
+        }
         dryRunParsedMatch(tempId, parsed);
 
         MatchEntity match = matchService.createMatchEntity(
@@ -202,6 +206,10 @@ public class ReplayService {
             MatchEntity match = matchRepository.findByIdForUpdate(matchId)
                     .orElseThrow(() -> new ResourceNotFoundException("Match not found: " + matchId));
             ParsedCricsheetMatch parsed = cricsheetParser.parse(cricsheetJson, matchId);
+            if (parsed.matchDate() == null && !parsed.events().isEmpty()) {
+                throw new com.crickbro.domain.UnsupportedCricketRuleException(
+                        "Missing or invalid info.dates on match with deliveries; cannot persist without fabricating event_timestamp");
+            }
             dryRunParsedMatch(matchId, parsed);
 
             Instant now = Instant.now();
@@ -538,6 +546,19 @@ public class ReplayService {
             observed.add(ev.batter());
             observed.add(ev.nonStriker());
             observed.add(ev.bowler());
+            if (ev.dismissedBatter() != null && !ev.dismissedBatter().isBlank()) {
+                observed.add(ev.dismissedBatter());
+            }
+        }
+        if (parsed.superOverEvents() != null) {
+            for (BallEvent ev : parsed.superOverEvents()) {
+                observed.add(ev.batter());
+                observed.add(ev.nonStriker());
+                observed.add(ev.bowler());
+                if (ev.dismissedBatter() != null && !ev.dismissedBatter().isBlank()) {
+                    observed.add(ev.dismissedBatter());
+                }
+            }
         }
         return playerDirectoryService.registerMatchPlayers(parsed.registryPeople(), observed);
     }

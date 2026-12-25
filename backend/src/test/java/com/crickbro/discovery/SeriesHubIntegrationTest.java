@@ -324,10 +324,38 @@ class SeriesHubIntegrationTest extends PostgresIntegrationTestSupport {
                 }
                 """.formatted(tag, tag, mixedComp, tag, tag, tag);
 
-        ingestionService.importRawPayloads(List.of(
+        BatchImportResponse batchResp = ingestionService.importRawPayloads(List.of(
                 new ImportEntry("dls-" + tag + ".json", dlsJson),
                 new ImportEntry("mix-t20-" + tag + ".json", mixedT20Json)
         ));
+        // Phase 24-B Round 2 quarantines D/L matches during Cricsheet ingestion (revised overs unrepresentable in V1-V10)
+        assertThat(batchResp.failedCount()).isEqualTo(1);
+        assertThat(batchResp.importedCount()).isEqualTo(1);
+
+        // Attach a canonical PUBLIC D/L match row directly to verify SeriesStandingsCalculator reports N/A NRR honestly
+        Instant mixNow = Instant.now();
+        UUID dlsMatchId = UUID.randomUUID();
+        jdbcTemplate.update(
+                """
+                INSERT INTO matches (
+                    id, team_a, team_b, batting_first_team, match_date, overs_per_innings, format,
+                    competition, season, match_number, outcome_type, winner_team, result_summary,
+                    source, canonical_archive, visibility, created_at, updated_at
+                ) VALUES (?, ?, ?, ?, ?, 20, 'T20', ?, '2024', '1', 'WIN', ?, ?, 'CRICSHEET', TRUE, 'PUBLIC', ?, ?)
+                """,
+                dlsMatchId, "DlsA-" + tag, "DlsB-" + tag, "DlsA-" + tag,
+                java.sql.Date.valueOf(LocalDate.of(2024, 6, 1)),
+                dlsComp, "DlsA-" + tag, "DlsA-" + tag + " won by 12 runs (D/L)",
+                java.sql.Timestamp.from(mixNow), java.sql.Timestamp.from(mixNow)
+        );
+        jdbcTemplate.update(
+                "INSERT INTO innings (id, match_id, innings_number, batting_team, bowling_team, created_at) VALUES (?, ?, 1, ?, ?, ?)",
+                UUID.randomUUID(), dlsMatchId, "DlsA-" + tag, "DlsB-" + tag, java.sql.Timestamp.from(mixNow)
+        );
+        jdbcTemplate.update(
+                "INSERT INTO innings (id, match_id, innings_number, batting_team, bowling_team, target_runs, created_at) VALUES (?, ?, 2, ?, ?, 18, ?)",
+                UUID.randomUUID(), dlsMatchId, "DlsB-" + tag, "DlsA-" + tag, java.sql.Timestamp.from(mixNow)
+        );
 
         // Phase 16 curated ingestion excludes TEST matches from Cricsheet ingestion (IPL/T20I/ODI only);
         // attach a canonical PUBLIC TEST match to the same V6 competition/season to test mixed-format standings.
@@ -341,7 +369,6 @@ class SeriesHubIntegrationTest extends PostgresIntegrationTestSupport {
                 UUID.class,
                 mixedCompId
         );
-        Instant mixNow = Instant.now();
         jdbcTemplate.update(
                 """
                 INSERT INTO matches (
