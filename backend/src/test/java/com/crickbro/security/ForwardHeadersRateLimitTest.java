@@ -7,7 +7,8 @@ import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.boot.test.web.client.TestRestTemplate;
+import org.springframework.boot.resttestclient.TestRestTemplate;
+import org.springframework.boot.resttestclient.autoconfigure.AutoConfigureTestRestTemplate;
 import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
@@ -72,6 +73,7 @@ class ForwardHeadersRateLimitTest {
 
     @Nested
     @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+    @AutoConfigureTestRestTemplate
     @TestPropertySource(properties = {
             "crickbro.proxy.enabled=true",
             "crickbro.proxy.trusted-cidrs=127.0.0.1/32,10.0.0.0/8,::1/128",
@@ -115,6 +117,7 @@ class ForwardHeadersRateLimitTest {
 
     @Nested
     @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+    @AutoConfigureTestRestTemplate
     @TestPropertySource(properties = {
             "crickbro.proxy.enabled=true",
             // Only 10.200.0.0/24 is trusted; localhost test caller (127.0.0.1) is UNTRUSTED

@@ -7,6 +7,9 @@ server:
 spring:
   application:
     name: crickbro-backend
+  http:
+    converters:
+      preferred-json-mapper: jackson2
   config:
     import:
       - optional:file:${crickbro.env-file:.env}[.properties]

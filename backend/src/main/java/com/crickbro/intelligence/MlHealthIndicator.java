@@ -4,8 +4,8 @@ import com.crickbro.intelligence.MlInferenceClient.RegistryHealthOutcome;
 import com.crickbro.intelligence.MlInferenceClient.RegistrySlotSummary;
 import com.crickbro.intelligence.ModelRegistrySyncService.RegistryStatusReport;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.actuate.health.Health;
-import org.springframework.boot.actuate.health.HealthIndicator;
+import org.springframework.boot.health.contributor.Health;
+import org.springframework.boot.health.contributor.HealthIndicator;
 import org.springframework.stereotype.Component;
 
 import java.util.Map;
