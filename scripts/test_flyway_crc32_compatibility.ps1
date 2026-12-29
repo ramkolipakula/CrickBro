@@ -81,7 +81,9 @@ public class CheckCrc {
 
     if ($mismatches -gt 0) { throw "FAIL: $mismatches checksum mismatch(es) detected" }
     if ($negativeCount -eq 0) { throw "FAIL: expected at least one negative signed Int32 checksum" }
-    Write-Host "=== ALL $($allFiles.Count) FILES (6 fixtures + 10 migrations, $negativeCount negative Int32) MATCHED FLYWAY 10.20.1 EXACTLY ==="
+    Write-Host "=== ALL $($allFiles.Count) FILES ($($fixturePaths.Count) fixtures + $($migFiles.Count) migrations, $negativeCount negative Int32) MATCHED FLYWAY 10.20.1 EXACTLY ==="
+    $global:LASTEXITCODE = 0
 } finally {
     Remove-Item -Recurse -Force $tmp -ErrorAction SilentlyContinue
 }
+exit 0

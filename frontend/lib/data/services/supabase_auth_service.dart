@@ -102,6 +102,21 @@ class SupabaseAuthService {
     return _parseAndPersist(response);
   }
 
+  Future<AuthSession> refreshSession(String refreshToken) async {
+    _ensureConfigured();
+    final trimmed = refreshToken.trim();
+    if (trimmed.isEmpty) {
+      throw const AuthException('Refresh token is missing.');
+    }
+    final uri = Uri.parse('${_cleanUrl()}/auth/v1/token?grant_type=refresh_token');
+    final response = await _http.post(
+      uri,
+      headers: _headers(),
+      body: jsonEncode({'refresh_token': trimmed}),
+    );
+    return _parseAndPersist(response);
+  }
+
   Future<void> signOut() async {
     await _storage.delete(key: _kAccessToken);
     await _storage.delete(key: _kRefreshToken);

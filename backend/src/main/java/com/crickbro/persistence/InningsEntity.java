@@ -41,6 +41,9 @@ public class InningsEntity {
     @Column(name = "target_runs")
     private Integer targetRuns;
 
+    @Column(name = "revised_max_legal_balls")
+    private Integer revisedMaxLegalBalls;
+
     @Column(name = "created_at", nullable = false)
     private Instant createdAt;
 
@@ -84,6 +87,7 @@ public class InningsEntity {
     public boolean isForfeited() { return forfeited; }
     public boolean isFollowOn() { return followOn; }
     public Integer getTargetRuns() { return targetRuns; }
+    public Integer getRevisedMaxLegalBalls() { return revisedMaxLegalBalls; }
     public Instant getCreatedAt() { return createdAt; }
 
     public void setBattingTeam(String battingTeam) { this.battingTeam = battingTeam; }
@@ -92,4 +96,5 @@ public class InningsEntity {
     public void setForfeited(boolean forfeited) { this.forfeited = forfeited; }
     public void setFollowOn(boolean followOn) { this.followOn = followOn; }
     public void setTargetRuns(Integer targetRuns) { this.targetRuns = targetRuns; }
+    public void setRevisedMaxLegalBalls(Integer revisedMaxLegalBalls) { this.revisedMaxLegalBalls = revisedMaxLegalBalls; }
 }

@@ -70,6 +70,18 @@ public class MatchEntity {
     @Column(name = "cricsheet_match_id", length = 120)
     private String cricsheetMatchId;
 
+    @Column(name = "canonical_match_key", length = 120, insertable = false, updatable = false)
+    private String canonicalMatchKey;
+
+    @Column(name = "tie_breaker_method", length = 24)
+    private String tieBreakerMethod;
+
+    @Column(name = "tie_breaker_winner", length = 120)
+    private String tieBreakerWinner;
+
+    @Column(name = "outcome_method", length = 24)
+    private String outcomeMethod;
+
     @Column(name = "payload_sha256", length = 64)
     private String payloadSha256;
 
@@ -184,6 +196,13 @@ public class MatchEntity {
     public String getSource() { return source; }
     public String getExternalMatchId() { return externalMatchId; }
     public String getCricsheetMatchId() { return cricsheetMatchId; }
+    public String getCanonicalMatchKey() { return canonicalMatchKey; }
+    public String getTieBreakerMethod() { return tieBreakerMethod; }
+    public void setTieBreakerMethod(String tieBreakerMethod) { this.tieBreakerMethod = tieBreakerMethod; }
+    public String getTieBreakerWinner() { return tieBreakerWinner; }
+    public void setTieBreakerWinner(String tieBreakerWinner) { this.tieBreakerWinner = tieBreakerWinner; }
+    public String getOutcomeMethod() { return outcomeMethod; }
+    public void setOutcomeMethod(String outcomeMethod) { this.outcomeMethod = outcomeMethod; }
     public String getPayloadSha256() { return payloadSha256; }
     public boolean isCanonicalArchive() { return canonicalArchive; }
     public Integer getDaysScheduled() { return daysScheduled; }

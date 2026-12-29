@@ -55,6 +55,24 @@ class _MatchHighlightsScreenState extends State<MatchHighlightsScreen> {
             ),
           ),
           const SizedBox(height: CrickSpacing.md),
+          if (filtered.isEmpty)
+            const CrickCard(
+              padding: EdgeInsets.all(CrickSpacing.lg),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'No match highlights published',
+                    style: TextStyle(fontWeight: FontWeight.w600),
+                  ),
+                  SizedBox(height: 4),
+                  Text(
+                    'Video highlights require configured media storage / LiveKit credentials.',
+                    style: TextStyle(fontSize: 13, color: CrickColors.inkSecondary),
+                  ),
+                ],
+              ),
+            ),
           ...filtered.map(
             (h) => Padding(
               padding: const EdgeInsets.only(bottom: CrickSpacing.md),

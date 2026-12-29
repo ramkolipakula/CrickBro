@@ -102,7 +102,7 @@ class AdvancedAnalyticsIntegrationTest extends PostgresIntegrationTestSupport {
         ));
         ballEventRepository.saveAllAndFlush(List.of(
                 BallEventEntity.fromDomain(new BallEvent(UUID.randomUUID(), "p1", pubId, 1, 1, 0, 1, "BatA", "BatB", "Bowl1", 6, 0, ExtraType.NONE, 6, true, false, null, null, null, now), now),
-                BallEventEntity.fromDomain(new BallEvent(UUID.randomUUID(), "p2", pubId, 1, 2, 16, 1, "BatA", "BatB", "Bowl2", 4, 0, ExtraType.NONE, 4, true, true, DismissalType.BOWLED, "BatA", null, now), now),
+                BallEventEntity.fromDomain(new BallEvent(UUID.randomUUID(), "p2", pubId, 1, 2, 16, 1, "BatB", "BatA", "Bowl2", 4, 0, ExtraType.NONE, 4, true, true, DismissalType.BOWLED, "BatB", null, now), now),
                 BallEventEntity.fromDomain(new BallEvent(UUID.randomUUID(), "pr1", privId, 1, 1, 0, 1, "PrivBat", "PrivB", "Bowl1", 6, 0, ExtraType.NONE, 6, true, false, null, null, null, now), now),
                 BallEventEntity.fromDomain(new BallEvent(UUID.randomUUID(), "mn1", manId, 1, 1, 0, 1, "ManBat", "ManB", "Bowl1", 6, 0, ExtraType.NONE, 6, true, false, null, null, null, now), now)
         ));
@@ -126,7 +126,9 @@ class AdvancedAnalyticsIntegrationTest extends PostgresIntegrationTestSupport {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("READY"))
                 .andExpect(jsonPath("$.averagePartnershipBalls").value(2.0))
-                .andExpect(jsonPath("$.highestPartnerships[0].runs").value(10));
+                .andExpect(jsonPath("$.highestPartnerships[0].runs").value(10))
+                .andExpect(jsonPath("$.highestPartnerships[0].batterA").value("BatA"))
+                .andExpect(jsonPath("$.highestPartnerships[0].batterB").value("BatB"));
 
         String ownerToken = "Bearer " + JwtTestHelper.signHs256Subject(
                 ownerId.toString(), JwtTestHelper.TEST_ISSUER, List.of("authenticated"), Instant.now().plusSeconds(300));

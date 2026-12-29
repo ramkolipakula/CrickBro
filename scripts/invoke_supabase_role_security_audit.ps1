@@ -31,6 +31,7 @@ if ($migUser -ne "postgres.$ExpectedProjectRef") {
 $auditSql = Join-Path $PSScriptRoot "supabase_role_security_audit.sql"
 $preflightScript = Join-Path $PSScriptRoot "supabase_preflight.ps1"
 $migLibpq = & $preflightScript -TestConvertJdbcUrl $migUrl
+if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($migLibpq)) { throw "AUDIT BLOCKED: JDBC URL conversion failed (exit=$LASTEXITCODE)." }
 
 $prevPw = $env:PGPASSWORD
 $prevTo = $env:PGCONNECT_TIMEOUT
@@ -46,3 +47,5 @@ try {
     if ($null -eq $prevPw) { Remove-Item Env:PGPASSWORD -ErrorAction SilentlyContinue } else { $env:PGPASSWORD = $prevPw }
     if ($null -eq $prevTo) { Remove-Item Env:PGCONNECT_TIMEOUT -ErrorAction SilentlyContinue } else { $env:PGCONNECT_TIMEOUT = $prevTo }
 }
+$global:LASTEXITCODE = 0
+exit 0

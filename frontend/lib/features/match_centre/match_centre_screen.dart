@@ -61,6 +61,23 @@ class _MatchCentreScreenState extends State<MatchCentreScreen> {
   }
 
   @override
+  void didUpdateWidget(covariant MatchCentreScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.matchId != widget.matchId || oldWidget.isLocal != widget.isLocal) {
+      _stopReplayPolling();
+      _data = null;
+      _activeInsight = null;
+      _selectedBall = null;
+      _replayStatus = null;
+      _replayError = null;
+      _loading = true;
+      _loadInFlight = false;
+      _tabIndex = 0;
+      _load(refresh: true);
+    }
+  }
+
+  @override
   void dispose() {
     _stopReplayPolling();
     super.dispose();

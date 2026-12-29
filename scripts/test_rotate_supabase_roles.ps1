@@ -68,7 +68,9 @@ $env:PGCONNECT_TIMEOUT = "99"
 try {
     $sentinel = "SENTINEL_ROT_PW_123456"
     $out = & psql "postgresql://127.0.0.1:5432/postgres" -U "postgres.mmvsqckeoklyopzjsedi" -q -v "ON_ERROR_STOP=1" 2>&1 | Out-String
-    if ($LASTEXITCODE -ne 3) { throw "FAIL: expected exit 3, got $LASTEXITCODE" }
+    $mockExit = $LASTEXITCODE
+    $global:LASTEXITCODE = 0
+    if ($mockExit -ne 3) { throw "FAIL: expected exit 3, got $mockExit" }
     if ($out -match $sentinel) { throw "FAIL: sentinel leaked in CLI args" }
     if ($env:PGPASSWORD -ne "orig-pg-password" -or $env:PGCONNECT_TIMEOUT -ne "99") { throw "FAIL: env not preserved" }
     Write-Host "[PASS] Mock psql nonzero exit propagation, sentinel non-disclosure, and env restoration verified"
@@ -80,3 +82,5 @@ try {
 }
 
 Write-Host "=== All 8 rotate_supabase_roles.ps1 offline tests PASSED ==="
+$global:LASTEXITCODE = 0
+exit 0

@@ -476,12 +476,29 @@ class Phase24CricsheetIntegrationTest extends PostgresIntegrationTestSupport {
         }
     }
 
+    private static String validPositiveTag(long seed) {
+        return String.valueOf(100_000L + Math.floorMod(seed, 899_999L));
+    }
+
+    @Test
+    void fixtureTagsNeverProduceLeadingZeroJsonIntegers() throws Exception {
+        com.fasterxml.jackson.databind.ObjectMapper strictMapper = new com.fasterxml.jackson.databind.ObjectMapper();
+        for (long seed : new long[]{0L, 1L, 100_000L, 899_999L, 1_000_000L, 1_000_001L, Long.MIN_VALUE, Long.MAX_VALUE}) {
+            String tag = validPositiveTag(seed);
+            assertThat(tag).matches("^[1-9][0-9]{5}$");
+            String json = oneOverWinJson("T20", "club", "male", "Indian Premier League", "TA-" + tag, "TB-" + tag, 6, "", false)
+                    .replace("\"match_number\": 1", "\"match_number\": " + tag);
+            assertThat(strictMapper.readTree(json).path("info").path("event").path("match_number").asInt())
+                    .isEqualTo(Integer.parseInt(tag));
+        }
+    }
+
     @Test
     void round2RenamedIdNaturalKeyConflictUnlinkedHomonymRetryLinkageAndRetiredHurtAnalytics() throws Exception {
         authenticateAdmin();
         try {
-            String numId = String.valueOf(200_000_000L + Math.abs(System.nanoTime()) % 99_999_999L);
-            String tag = numId.substring(numId.length() - 6);
+            String numId = String.valueOf(200_000_000L + Math.floorMod(System.nanoTime(), 99_999_999L));
+            String tag = validPositiveTag(Long.parseLong(numId));
             String teamA = "R2A-" + tag;
             String teamB = "R2B-" + tag;
             String baseJson = oneOverWinJson("T20", "club", "male", "Indian Premier League", teamA, teamB, 6, "", true)
@@ -612,8 +629,8 @@ class Phase24CricsheetIntegrationTest extends PostgresIntegrationTestSupport {
         authenticateAdmin();
         try {
             // 1. Reversed upload order: 1082591_v2.json FIRST -> 1082591.json SECOND (same & modified payloads)
-            String numId = String.valueOf(300_000_000L + Math.abs(System.nanoTime()) % 99_999_999L);
-            String tag = numId.substring(numId.length() - 6);
+            String numId = String.valueOf(300_000_000L + Math.floorMod(System.nanoTime(), 99_999_999L));
+            String tag = validPositiveTag(Long.parseLong(numId));
             String tA = "RevA-" + tag;
             String tB = "RevB-" + tag;
             String baseJson = oneOverWinJson("T20", "club", "male", "Indian Premier League", tA, tB, 6, "", false)
@@ -659,8 +676,8 @@ class Phase24CricsheetIntegrationTest extends PostgresIntegrationTestSupport {
             assertThat(revCount).isEqualTo(1);
 
             // 2. Concurrent race between <raceId>_v2.json and <raceId>.json with modified payloads
-            String raceId = String.valueOf(400_000_000L + Math.abs(System.nanoTime()) % 99_999_999L);
-            String rTag = raceId.substring(raceId.length() - 6);
+            String raceId = String.valueOf(400_000_000L + Math.floorMod(System.nanoTime(), 99_999_999L));
+            String rTag = validPositiveTag(Long.parseLong(raceId));
             String rJsonA = oneOverWinJson("T20", "club", "male", "Indian Premier League", "RcA-" + rTag, "RcB-" + rTag, 6, "", false)
                     .replace("\"match_number\": 1", "\"match_number\": " + rTag);
             String rJsonB = rJsonA.replace("Phase 24 Test Ground", "Concurrent Variant Ground");

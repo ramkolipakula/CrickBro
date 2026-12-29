@@ -8,6 +8,8 @@ import com.crickbro.service.ResourceNotFoundException;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
@@ -36,6 +38,7 @@ public class StreamingMatchmakingService {
 
     private final CricketDataCacheService cacheService;
     private final FanConnectReportRepository reportRepository;
+    private final boolean seedDemoData;
     private final Map<String, ActiveSession> sessions = new ConcurrentHashMap<>();
     private final AtomicInteger peerSeq = new AtomicInteger(4820);
 
@@ -45,8 +48,18 @@ public class StreamingMatchmakingService {
             CricketDataCacheService cacheService,
             FanConnectReportRepository reportRepository
     ) {
+        this(cacheService, reportRepository, false);
+    }
+
+    @Autowired
+    public StreamingMatchmakingService(
+            CricketDataCacheService cacheService,
+            FanConnectReportRepository reportRepository,
+            @Value("${crickbro.seed.demo-data:false}") boolean seedDemoData
+    ) {
         this.cacheService = cacheService;
         this.reportRepository = reportRepository;
+        this.seedDemoData = seedDemoData;
     }
 
     public StreamingHubResponse getStreamingHub() {
@@ -64,12 +77,14 @@ public class StreamingMatchmakingService {
             ));
         }
 
-        List<HighlightClipDto> highlights = List.of(
-                new HighlightClipDto("hl-1", "Gill's fluent 90", "Batting", "4:12", "1.8M views", "batsman_action"),
-                new HighlightClipDto("hl-2", "Kohli anchors the chase", "Batting", "4:28", "842K views", "stadium_day"),
-                new HighlightClipDto("hl-3", "Starc's opening burst", "Bowling", "3:56", "521K views", "stadium_night"),
-                new HighlightClipDto("hl-4", "Maxwell clears the rope", "Batting", "0:42", "304K views", "batsman_field")
-        );
+        List<HighlightClipDto> highlights = seedDemoData
+                ? List.of(
+                        new HighlightClipDto("hl-1", "Gill's fluent 90", "Batting", "4:12", "1.8M views", "batsman_action"),
+                        new HighlightClipDto("hl-2", "Kohli anchors the chase", "Batting", "4:28", "842K views", "stadium_day"),
+                        new HighlightClipDto("hl-3", "Starc's opening burst", "Bowling", "3:56", "521K views", "stadium_night"),
+                        new HighlightClipDto("hl-4", "Maxwell clears the rope", "Batting", "0:42", "304K views", "batsman_field")
+                )
+                : List.of();
 
         return new StreamingHubResponse(
                 streams,

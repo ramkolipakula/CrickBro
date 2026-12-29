@@ -212,7 +212,8 @@ public class SecurityConfig {
                 status.getReasonPhrase(),
                 message,
                 request.getRequestURI(),
-                null
+                null,
+                org.slf4j.MDC.get("correlationId")
         );
         objectMapper.writeValue(response.getOutputStream(), body);
     }

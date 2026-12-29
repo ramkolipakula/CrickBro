@@ -228,6 +228,11 @@ def test_canonical_snapshot_sql_filters_cricsheet_source_and_valid_outcomes() ->
         assert "dv.source_name = 'CRICSHEET'" in sql
         assert "m.match_date IS NOT NULL" in sql
         assert "m.outcome_type = 'WIN'" in sql
+        assert "m.outcome_method IS NULL" in sql
+        assert "revised_max_legal_balls IS NOT NULL" in sql
+        assert "FROM match_replacements mr" in sql
+        assert "nb.non_boundary = TRUE" in sql
+        assert "b.non_boundary = FALSE" in sql
         assert "LOWER(TRIM(m.winner_team)) IN (LOWER(TRIM(m.team_a)), LOWER(TRIM(m.team_b)))" in sql
         assert "WIN_BY_RUNS" not in sql
         assert "b.dismissal_type" in sql

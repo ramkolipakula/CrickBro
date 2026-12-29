@@ -560,6 +560,16 @@ public class ReplayService {
                 }
             }
         }
+        if (parsed.replacements() != null) {
+            for (CricsheetParser.ParsedReplacement rep : parsed.replacements()) {
+                if (rep.playerInName() != null && !rep.playerInName().isBlank()) {
+                    observed.add(rep.playerInName());
+                }
+                if (rep.playerOutName() != null && !rep.playerOutName().isBlank()) {
+                    observed.add(rep.playerOutName());
+                }
+            }
+        }
         return playerDirectoryService.registerMatchPlayers(parsed.registryPeople(), observed);
     }
 

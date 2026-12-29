@@ -54,6 +54,8 @@ try {
     $sentinelApp = "SENTINEL_APP_PW_123456"
     $sentinelMl = "SENTINEL_ML_PW_123456"
     $out = & psql "postgresql://127.0.0.1:5432/postgres" -U "postgres.test" -q -v "ON_ERROR_STOP=1" 2>&1 | Out-String
+    if ($LASTEXITCODE -ne 0) { throw "FAIL: mock psql exited with code $LASTEXITCODE" }
+    $global:LASTEXITCODE = 0
     if ($out -match $sentinelApp -or $out -match $sentinelMl) {
         throw "FAIL: sentinel password leaked in psql args/output"
     }
@@ -64,3 +66,5 @@ try {
 }
 
 Write-Host "=== All 6 invoke_supabase_bootstrap.ps1 checks PASSED ==="
+$global:LASTEXITCODE = 0
+exit 0

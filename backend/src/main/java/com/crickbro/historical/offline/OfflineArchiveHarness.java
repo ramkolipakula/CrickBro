@@ -67,8 +67,11 @@ import java.util.zip.ZipInputStream;
  */
 public final class OfflineArchiveHarness {
 
-    public static final String MANIFEST_SCHEMA_VERSION = "phase24c-manifest-v1";
-    public static final String REPORT_SCHEMA_VERSION = "phase24c-quality-report-v1";
+    public static final String MANIFEST_SCHEMA_VERSION = "phase24d-manifest-v2";
+    public static final String REPORT_SCHEMA_VERSION = "phase24d-quality-report-v2";
+    public static final String HARNESS_VERSION = "2.0.0";
+    public static final String PARSER_VERSION = "cricsheet-parser-v2";
+    public static final String CLASSIFICATION_RULE_VERSION = "phase24d-rules-v2";
     public static final double PHASE_24D_MIN_RECONCILIATION_RATE = 0.995d;
     private static final long MIN_BYTES_FOR_RATIO_CHECK = 64L * 1024;
     private static final Pattern DRIVE_PREFIX_PATTERN = Pattern.compile("^[A-Za-z]:.*");
@@ -139,8 +142,56 @@ public final class OfflineArchiveHarness {
             String validationResult,
             boolean mlEligible,
             List<String> quarantineReasons,
-            List<String> unusualFlags
+            List<String> unusualFlags,
+            List<String> metadataWarnings
     ) {
+        public ManifestEntry(
+                String sourceFilename,
+                String entrySha256,
+                String canonicalJsonSha256,
+                String formatClassification,
+                String matchDate,
+                List<String> teams,
+                MatchIdCandidates matchIdCandidates,
+                String validationResult,
+                boolean mlEligible,
+                List<String> quarantineReasons,
+                List<String> unusualFlags
+        ) {
+            this(sourceFilename, entrySha256, canonicalJsonSha256, formatClassification, matchDate, teams,
+                    matchIdCandidates, validationResult, mlEligible, quarantineReasons, unusualFlags, List.of());
+        }
+    }
+
+    public record RunMetadata(
+            String harnessVersion,
+            String sourceCommit,
+            String parserVersion,
+            String classificationRuleVersion,
+            String cliCommand,
+            String runTimestamp
+    ) {
+        public static RunMetadata deterministicDefault() {
+            return new RunMetadata(
+                    HARNESS_VERSION,
+                    "unspecified",
+                    PARSER_VERSION,
+                    CLASSIFICATION_RULE_VERSION,
+                    null,
+                    null
+            );
+        }
+
+        public static RunMetadata forCli(String sourceCommit, String cliCommand, String runTimestamp) {
+            return new RunMetadata(
+                    HARNESS_VERSION,
+                    sourceCommit != null && !sourceCommit.isBlank() ? sourceCommit.trim() : "unknown",
+                    PARSER_VERSION,
+                    CLASSIFICATION_RULE_VERSION,
+                    cliCommand,
+                    runTimestamp
+            );
+        }
     }
 
     public record ArchiveManifest(
@@ -154,7 +205,9 @@ public final class OfflineArchiveHarness {
             int nonJsonEntryCount,
             long totalDecompressedBytes,
             List<String> archiveErrors,
-            List<ManifestEntry> entries
+            List<ManifestEntry> entries,
+            String deterministicContentSha256,
+            RunMetadata runMetadata
     ) {
     }
 
@@ -215,8 +268,11 @@ public final class OfflineArchiveHarness {
             List<DuplicateIdentityRecord> duplicateIdentityReport,
             Map<String, Integer> unsupportedEventCounts,
             Map<String, List<String>> unsupportedEventSamples,
+            Map<String, Integer> metadataWarningCounts,
             DatasetEligibilityReport datasetEligibilityReport,
-            Phase24dApprovalSummary phase24dApprovalSummary
+            Phase24dApprovalSummary phase24dApprovalSummary,
+            String deterministicContentSha256,
+            RunMetadata runMetadata
     ) {
     }
 
@@ -228,6 +284,14 @@ public final class OfflineArchiveHarness {
         public String reportJson() {
             return toDeterministicJson(report);
         }
+
+        public String deterministicManifestJson() {
+            return toDeterministicJson(stripManifestRunMetadata(manifest));
+        }
+
+        public String deterministicReportJson() {
+            return toDeterministicJson(stripReportRunMetadata(report));
+        }
     }
 
     private record RawZipJsonEntry(
@@ -238,6 +302,11 @@ public final class OfflineArchiveHarness {
     }
 
     public ValidationResult validateArchive(Path archivePath) throws IOException {
+        return validateArchive(archivePath, RunMetadata.deterministicDefault());
+    }
+
+    public ValidationResult validateArchive(Path archivePath, RunMetadata runMetadata) throws IOException {
+        RunMetadata resolvedMetadata = runMetadata != null ? runMetadata : RunMetadata.deterministicDefault();
         if (archivePath == null) {
             throw new IllegalArgumentException("Archive path must not be null");
         }
@@ -247,18 +316,20 @@ public final class OfflineArchiveHarness {
 
         if (!Files.exists(archivePath) || !Files.isRegularFile(archivePath)) {
             return invalidArchiveResult(archiveName, 0L, "", "MISSING_OR_NOT_FILE",
-                    List.of("Archive path does not exist or is not a regular file: " + archiveName));
+                    List.of("Archive path does not exist or is not a regular file: " + archiveName),
+                    resolvedMetadata);
         }
 
         long archiveSizeBytes = Files.size(archivePath);
         String archiveSha256 = sha256File(archivePath);
         if (archiveSizeBytes == 0L) {
             return invalidArchiveResult(archiveName, 0L, archiveSha256, "INVALID_ZIP",
-                    List.of("Archive file is empty (0 bytes)"));
+                    List.of("Archive file is empty (0 bytes)"), resolvedMetadata);
         }
         if (archiveSizeBytes > limits.maxArchiveBytes()) {
             return invalidArchiveResult(archiveName, archiveSizeBytes, archiveSha256, "INVALID_ZIP",
-                    List.of("Archive exceeds maxArchiveBytes limit (" + archiveSizeBytes + " > " + limits.maxArchiveBytes() + ")"));
+                    List.of("Archive exceeds maxArchiveBytes limit (" + archiveSizeBytes + " > " + limits.maxArchiveBytes() + ")"),
+                    resolvedMetadata);
         }
 
         List<RawZipJsonEntry> rawEntries = new ArrayList<>();
@@ -274,14 +345,13 @@ public final class OfflineArchiveHarness {
             archiveErrors.addAll(extracted.errors());
         } catch (IllegalArgumentException ex) {
             return invalidArchiveResult(archiveName, archiveSizeBytes, archiveSha256, "INVALID_ZIP",
-                    List.of(ex.getMessage() != null ? ex.getMessage() : "Invalid ZIP archive"));
+                    List.of(ex.getMessage() != null ? ex.getMessage() : "Invalid ZIP archive"),
+                    resolvedMetadata);
         }
 
         if (rawEntries.isEmpty() && archiveErrors.isEmpty()) {
-            ArchiveManifest emptyManifest = new ArchiveManifest(
-                    MANIFEST_SCHEMA_VERSION,
+            ArchiveManifest emptyManifest = createManifest(
                     archiveName,
-                    "CRICSHEET_ZIP",
                     archiveSizeBytes,
                     archiveSha256,
                     "EMPTY",
@@ -289,7 +359,8 @@ public final class OfflineArchiveHarness {
                     nonJsonCount,
                     totalDecompressedBytes,
                     List.of(),
-                    List.of()
+                    List.of(),
+                    resolvedMetadata
             );
             ArchiveQualityReport emptyReport = buildQualityReport(
                     emptyManifest,
@@ -300,7 +371,8 @@ public final class OfflineArchiveHarness {
                     List.of(),
                     new TreeMap<>(),
                     new TreeMap<>(),
-                    new TreeMap<>()
+                    new TreeMap<>(),
+                    resolvedMetadata
             );
             return new ValidationResult(emptyManifest, emptyReport);
         }
@@ -318,6 +390,7 @@ public final class OfflineArchiveHarness {
         List<DuplicateIdentityRecord> duplicates = new ArrayList<>();
         Map<String, Integer> unusualCounts = new TreeMap<>();
         Map<String, Set<String>> unusualSamples = new TreeMap<>();
+        Map<String, Integer> metadataWarningCounts = new TreeMap<>();
 
         // Deterministic in-memory deduplication registries
         Map<String, SeenEntry> seenFilenames = new TreeMap<>();
@@ -490,26 +563,40 @@ public final class OfflineArchiveHarness {
             }
             seenCanonicalHashes.put(canonicalSha, currentSeen);
 
-            // Dry-run MatchEngine replay in memory (no DB writes)
+            // Evaluate pre-flight guards BEFORE MatchEngine replay so unsupported D/L, revised-overs,
+            // non-6-ball, missing-date, and scoring-critical info.missing matches are deterministically
+            // quarantined as UNSUPPORTED_EVENT and can never fail mid-replay as CRITICAL_MISMATCH.
+            List<String> metadataWarnings = adapter.extractNonScoringMissingWarnings(parsed);
+            for (String w : metadataWarnings) {
+                metadataWarningCounts.merge(w, 1, Integer::sum);
+            }
+            List<String> preFlightReasons = adapter.evaluatePreFlightGuards(parsed, bucket);
             ReconciliationResult rec;
-            try {
-                MatchState replayed = dryRunReplay(deterministicMatchId, parsed);
-                rec = adapter.reconcileWithReplayedState(parsed, replayed);
-            } catch (UnsupportedCricketRuleException ex) {
+            if (!preFlightReasons.isEmpty()) {
                 rec = ReconciliationResult.of(
-                        RecordStatus.UNSUPPORTED_EVENT, bucket, false,
-                        List.of(safeMessage(ex, "Unsupported cricket rule during replay")), List.of()
+                        RecordStatus.UNSUPPORTED_EVENT, bucket, false, preFlightReasons, List.of()
                 );
-            } catch (InvalidMatchStateException ex) {
-                rec = ReconciliationResult.of(
-                        RecordStatus.CRITICAL_MISMATCH, bucket, false,
-                        List.of(safeMessage(ex, "Invalid match state during replay")), List.of()
-                );
-            } catch (RuntimeException ex) {
-                rec = ReconciliationResult.of(
-                        RecordStatus.CRITICAL_MISMATCH, bucket, false,
-                        List.of(safeMessage(ex, "Unexpected replay error")), List.of()
-                );
+            } else {
+                // Dry-run MatchEngine replay in memory (no DB writes)
+                try {
+                    MatchState replayed = dryRunReplay(deterministicMatchId, parsed);
+                    rec = adapter.reconcileWithReplayedState(parsed, replayed);
+                } catch (UnsupportedCricketRuleException ex) {
+                    rec = ReconciliationResult.of(
+                            RecordStatus.UNSUPPORTED_EVENT, bucket, false,
+                            List.of(safeMessage(ex, "Unsupported cricket rule during replay")), List.of()
+                    );
+                } catch (InvalidMatchStateException ex) {
+                    rec = ReconciliationResult.of(
+                            RecordStatus.CRITICAL_MISMATCH, bucket, false,
+                            List.of(safeMessage(ex, "Invalid match state during replay")), List.of()
+                    );
+                } catch (RuntimeException ex) {
+                    rec = ReconciliationResult.of(
+                            RecordStatus.CRITICAL_MISMATCH, bucket, false,
+                            List.of(safeMessage(ex, "Unexpected replay error")), List.of()
+                    );
+                }
             }
 
             boolean mlEligible = CricsheetReconciliationAdapter.isMlEligibleWin(parsed, rec.curatedBucket(), rec.status());
@@ -524,16 +611,15 @@ public final class OfflineArchiveHarness {
                     new ManifestEntry(
                             raw.normalizedFilename(), raw.entrySha256(), canonicalSha,
                             rec.curatedBucket(), matchDateStr, teams, candidates,
-                            rec.status().name(), mlEligible, List.copyOf(sortedReasons), sortedFlags
+                            rec.status().name(), mlEligible, List.copyOf(sortedReasons), sortedFlags,
+                            metadataWarnings
                     )
             );
         }
 
         String archiveStatus = archiveErrors.isEmpty() ? "VALID" : "VALIDATION_ERRORS";
-        ArchiveManifest manifest = new ArchiveManifest(
-                MANIFEST_SCHEMA_VERSION,
+        ArchiveManifest manifest = createManifest(
                 archiveName,
-                "CRICSHEET_ZIP",
                 archiveSizeBytes,
                 archiveSha256,
                 archiveStatus,
@@ -541,7 +627,8 @@ public final class OfflineArchiveHarness {
                 nonJsonCount,
                 totalDecompressedBytes,
                 List.copyOf(archiveErrors),
-                List.copyOf(manifestEntries)
+                List.copyOf(manifestEntries),
+                resolvedMetadata
         );
         Map<String, List<String>> sampleLists = new TreeMap<>();
         for (Map.Entry<String, Set<String>> e : unusualSamples.entrySet()) {
@@ -549,7 +636,7 @@ public final class OfflineArchiveHarness {
         }
         ArchiveQualityReport report = buildQualityReport(
                 manifest, overallCounts, bucketCounts, mlEligibleByFormat, quarantineBreakdown,
-                duplicates, unusualCounts, sampleLists, new TreeMap<>()
+                duplicates, unusualCounts, sampleLists, metadataWarningCounts, resolvedMetadata
         );
         return new ValidationResult(manifest, report);
     }
@@ -625,19 +712,23 @@ public final class OfflineArchiveHarness {
         }
     }
 
-    private static String categorizeReason(String reason) {
+    static String categorizeReason(String reason) {
+        if (reason == null || reason.isBlank()) {
+            return "other";
+        }
         String r = reason.toLowerCase(Locale.ROOT);
         if (r.contains("balls_per_over")) return "non_six_ball_overs";
         if (r.contains("adjusted-method") || r.contains("revised target")) return "dl_or_revised_overs";
-        if (r.contains("info.dates") || r.contains("date")) return "missing_or_invalid_date";
+        if (r.contains("no_result")) return "no_result";
+        if (r.contains("zero-delivery") || r.contains("zero regulation")) return "zero_deliveries";
+        if (r.contains("missing info.dates") || r.contains("invalid info.dates")
+                || r.contains("missing date") || r.contains("invalid date")) return "missing_or_invalid_date";
         if (r.contains("info.missing")) return "info_missing_metadata";
         if (r.contains("penalty_runs")) return "innings_penalty_runs";
         if (r.contains("absent_hurt")) return "absent_hurt";
         if (r.contains("replacements")) return "replacements";
         if (r.contains("non_boundary")) return "non_boundary_runs";
         if (r.contains("super over")) return "super_over";
-        if (r.contains("zero-delivery") || r.contains("zero regulation")) return "zero_deliveries";
-        if (r.contains("no_result")) return "no_result";
         if (r.contains("malformed json") || r.contains("invalid json")) return "invalid_json";
         if (r.contains("utf-8")) return "invalid_utf8";
         if (r.contains("identity")) return "invalid_identity";
@@ -755,7 +846,8 @@ public final class OfflineArchiveHarness {
             List<DuplicateIdentityRecord> duplicates,
             Map<String, Integer> unusualCounts,
             Map<String, List<String>> unusualSamples,
-            Map<String, Integer> unused
+            Map<String, Integer> metadataWarningCounts,
+            RunMetadata runMetadata
     ) {
         int overallEligible = overall.getEligibleMatches();
         Double overallRate = computeRate(overall.getReconciledMatches(), overallEligible);
@@ -821,6 +913,25 @@ public final class OfflineArchiveHarness {
                 List.copyOf(blockers)
         );
 
+        ArchiveQualityReport baseReport = new ArchiveQualityReport(
+                REPORT_SCHEMA_VERSION,
+                manifest.archiveName(),
+                manifest.archiveSha256(),
+                manifest.archiveStatus(),
+                overallEligible,
+                overallRate,
+                formatMetrics,
+                new TreeMap<>(quarantineBreakdown),
+                List.copyOf(duplicates),
+                new TreeMap<>(unusualCounts),
+                new TreeMap<>(unusualSamples),
+                new TreeMap<>(metadataWarningCounts),
+                eligibility,
+                approval,
+                null,
+                null
+        );
+        String detHash = sha256Bytes(toDeterministicJson(baseReport).getBytes(StandardCharsets.UTF_8));
         return new ArchiveQualityReport(
                 REPORT_SCHEMA_VERSION,
                 manifest.archiveName(),
@@ -833,8 +944,95 @@ public final class OfflineArchiveHarness {
                 List.copyOf(duplicates),
                 new TreeMap<>(unusualCounts),
                 new TreeMap<>(unusualSamples),
+                new TreeMap<>(metadataWarningCounts),
                 eligibility,
-                approval
+                approval,
+                detHash,
+                runMetadata
+        );
+    }
+
+    private ArchiveManifest createManifest(
+            String archiveName,
+            long archiveSizeBytes,
+            String archiveSha256,
+            String archiveStatus,
+            int entryCount,
+            int nonJsonCount,
+            long totalDecompressedBytes,
+            List<String> archiveErrors,
+            List<ManifestEntry> entries,
+            RunMetadata runMetadata
+    ) {
+        ArchiveManifest base = new ArchiveManifest(
+                MANIFEST_SCHEMA_VERSION,
+                archiveName,
+                "CRICSHEET_ZIP",
+                archiveSizeBytes,
+                archiveSha256,
+                archiveStatus,
+                entryCount,
+                nonJsonCount,
+                totalDecompressedBytes,
+                archiveErrors,
+                entries,
+                null,
+                null
+        );
+        String detHash = sha256Bytes(toDeterministicJson(base).getBytes(StandardCharsets.UTF_8));
+        return new ArchiveManifest(
+                MANIFEST_SCHEMA_VERSION,
+                archiveName,
+                "CRICSHEET_ZIP",
+                archiveSizeBytes,
+                archiveSha256,
+                archiveStatus,
+                entryCount,
+                nonJsonCount,
+                totalDecompressedBytes,
+                archiveErrors,
+                entries,
+                detHash,
+                runMetadata
+        );
+    }
+
+    private static ArchiveManifest stripManifestRunMetadata(ArchiveManifest manifest) {
+        return new ArchiveManifest(
+                manifest.schemaVersion(),
+                manifest.archiveName(),
+                manifest.archiveFormat(),
+                manifest.archiveSizeBytes(),
+                manifest.archiveSha256(),
+                manifest.archiveStatus(),
+                manifest.entryCount(),
+                manifest.nonJsonEntryCount(),
+                manifest.totalDecompressedBytes(),
+                manifest.archiveErrors(),
+                manifest.entries(),
+                manifest.deterministicContentSha256(),
+                null
+        );
+    }
+
+    private static ArchiveQualityReport stripReportRunMetadata(ArchiveQualityReport report) {
+        return new ArchiveQualityReport(
+                report.schemaVersion(),
+                report.archiveName(),
+                report.archiveSha256(),
+                report.archiveStatus(),
+                report.overallEligibleMatches(),
+                report.overallReconciliationRate(),
+                report.formatMetrics(),
+                report.quarantineBreakdown(),
+                report.duplicateIdentityReport(),
+                report.unsupportedEventCounts(),
+                report.unsupportedEventSamples(),
+                report.metadataWarningCounts(),
+                report.datasetEligibilityReport(),
+                report.phase24dApprovalSummary(),
+                report.deterministicContentSha256(),
+                null
         );
     }
 
@@ -843,15 +1041,16 @@ public final class OfflineArchiveHarness {
             long sizeBytes,
             String sha256,
             String status,
-            List<String> errors
+            List<String> errors,
+            RunMetadata runMetadata
     ) {
-        ArchiveManifest manifest = new ArchiveManifest(
-                MANIFEST_SCHEMA_VERSION, archiveName, "CRICSHEET_ZIP", sizeBytes, sha256,
-                status, 0, 0, 0L, List.copyOf(errors), List.of()
+        ArchiveManifest manifest = createManifest(
+                archiveName, sizeBytes, sha256, status, 0, 0, 0L, List.copyOf(errors), List.of(), runMetadata
         );
         ArchiveQualityReport report = buildQualityReport(
                 manifest, new FormatBucketCounts(), new TreeMap<>(), new TreeMap<>(),
-                new TreeMap<>(), List.of(), new TreeMap<>(), new TreeMap<>(), new TreeMap<>()
+                new TreeMap<>(), List.of(), new TreeMap<>(), new TreeMap<>(), new TreeMap<>(),
+                runMetadata
         );
         return new ValidationResult(manifest, report);
     }

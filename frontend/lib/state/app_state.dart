@@ -51,6 +51,7 @@ class AppState extends ChangeNotifier {
         loadPreferences();
         loadSavedEntities();
         loadNotifications();
+        loadAiConversations();
       }
     }
     notifyListeners();
@@ -145,6 +146,8 @@ class AppState extends ChangeNotifier {
   String? _aiLastBowlerName;
 
   StreamingHubModel? streamingHub;
+  bool streamingHubLoading = false;
+  String? streamingHubError;
   FanSessionModel? fanSession;
   bool fanConnecting = false;
   bool fanMicOn = true;
@@ -186,10 +189,12 @@ class AppState extends ChangeNotifier {
       refreshHomeDashboard(),
       loadReels(),
       loadStreamingHub(),
-      loadPreferences(),
-      loadSavedEntities(),
-      loadNotifications(),
-      loadAiConversations(),
+      if (isAuthenticated) ...[
+        loadPreferences(),
+        loadSavedEntities(),
+        loadNotifications(),
+        loadAiConversations(),
+      ],
     ]);
   }
 
@@ -599,46 +604,47 @@ class AppState extends ChangeNotifier {
   }
 
   Future<void> loadStreamingHub() async {
+    streamingHubLoading = true;
+    streamingHubError = null;
+    notifyListeners();
     try {
       streamingHub = await api.fetchStreamingHub();
-    } catch (_) {
-      streamingHub = StreamingHubModel(
-        liveStreams: const [
-          WatchAlongStreamModel(
-            matchId: SampleDataRepository.sampleMatchId,
-            title: 'India vs Australia',
-            subtitle: 'ODI · Watch the chase',
-            statusText: 'LIVE · 2nd ODI',
-            live: true,
-            qualityLabel: 'HD',
-            thumbnailKey: 'stadium_night',
-          ),
-        ],
-        upcomingMatches: SampleDataRepository.sampleMatches()
-            .where((m) => m.category == 'UPCOMING')
-            .toList(),
-        highlights: const [
-          HighlightClipModel(
-            id: 'hl-1',
-            title: "Gill's fluent 90",
-            category: 'Batting',
-            duration: '4:12',
-            viewsLabel: '1.8M views',
-            thumbnailKey: 'batsman_action',
-          ),
-          HighlightClipModel(
-            id: 'hl-2',
-            title: "Maxwell's big hit",
-            category: 'Batting',
-            duration: '3:48',
-            viewsLabel: '521K views',
-            thumbnailKey: 'batsman_field',
-          ),
-        ],
-        infrastructureNote:
-            'Offline demonstration mode; connect backend + LiveKit SFU for live broadcast streams.',
-      );
+    } catch (e) {
+      if (feedStatus == DataFeedStatus.offlineSample) {
+        streamingHub = StreamingHubModel(
+          liveStreams: const [
+            WatchAlongStreamModel(
+              matchId: SampleDataRepository.sampleMatchId,
+              title: 'India vs Australia (Sample)',
+              subtitle: 'Demo Preview · Not a live broadcast',
+              statusText: 'SAMPLE PREVIEW',
+              live: false,
+              qualityLabel: 'DEMO',
+              thumbnailKey: 'stadium_night',
+            ),
+          ],
+          upcomingMatches: SampleDataRepository.sampleMatches()
+              .where((m) => m.category == 'UPCOMING')
+              .toList(),
+          highlights: const [
+            HighlightClipModel(
+              id: 'hl-1',
+              title: "Sample batting highlight",
+              category: 'Demo',
+              duration: '4:12',
+              viewsLabel: 'Demo preview',
+              thumbnailKey: 'batsman_action',
+            ),
+          ],
+          infrastructureNote:
+              'Demo Preview mode · Labeled sample items only. Connect backend + LiveKit SFU for live streams.',
+        );
+      } else {
+        streamingHub = null;
+        streamingHubError = 'Unable to load streaming hub: $e';
+      }
     }
+    streamingHubLoading = false;
     notifyListeners();
   }
 
@@ -894,6 +900,12 @@ class AppState extends ChangeNotifier {
   }) async {
     engagementActionError = null;
     final normalizedSource = matchSource.trim().toUpperCase();
+    // Sample Demo Preview items must never persist into real user records or call authenticated APIs.
+    if (matchId.startsWith('sample-') || normalizedSource == 'SAMPLE_DEMO') {
+      engagementActionError = 'Sample demo matches cannot be saved to your account.';
+      notifyListeners();
+      return false;
+    }
     final currentlySaved = isMatchSaved(matchId, normalizedSource);
     try {
       if (currentlySaved) {

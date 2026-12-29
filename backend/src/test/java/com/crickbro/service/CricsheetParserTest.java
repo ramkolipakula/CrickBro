@@ -289,7 +289,7 @@ class CricsheetParserTest {
                         "deliveries": [{
                           "batter": "A1", "non_striker": "A2", "bowler": "B1",
                           "runs": { "batter": 4, "extras": 0, "total": 4, "non_boundary": true },
-                          "replacements": { "role": [{ "in": "A3", "out": "A1", "reason": "impact" }] }
+                          "replacements": { "role": [{ "in": "A3", "out": "A1", "reason": "impact", "role": "batter" }] }
                         }]
                       }]
                     },
