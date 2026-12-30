@@ -1,10 +1,15 @@
 name: CrickBro Phase 10 Isolated ML Candidate Assessment (Manual Only)
 
-# Isolated, manual-only workflow to evaluate ML candidate base images and revalidate
-# Phase 8 fixes WITHOUT modifying ml/Dockerfile, ci.yml, release-build.yml, or .trivyignore.
-# Does NOT run automatically on push or pull_request.
+# Isolated workflow to evaluate ML candidate base images and revalidate Phase 8 fixes
+# WITHOUT modifying ml/Dockerfile, ci.yml, release-build.yml, or .trivyignore.
+# Temporary push trigger strictly scoped to release/v1.0.0-rc1 and this workflow file only.
 on:
   workflow_dispatch:
+  push:
+    branches:
+      - release/v1.0.0-rc1
+    paths:
+      - '.github/workflows/ml-candidate-assessment.yml'
 
 permissions:
   contents: read
@@ -70,7 +75,7 @@ jobs:
           COPY --from=builder --chown=10001:10001 /opt/venv /opt/venv
           COPY --from=builder --chown=10001:10001 /app/artifacts /app/artifacts
           USER 10001:10001
-          RUN ["/usr/bin/python", "-c", "import crickbro_ml.app, crickbro_ml.db, uvicorn, fastapi, pydantic, numpy, scipy, sklearn.ensemble, sklearn.linear_model, sklearn.calibration, joblib, psycopg2"]
+          RUN ["/usr/bin/python", "-c", "import crickbro_ml.app, crickbro_ml.db, uvicorn, fastapi, pydantic, pydantic_core, uvloop, httptools, websockets, yaml, click, anyio, numpy, scipy, sklearn.ensemble, sklearn.linear_model, sklearn.calibration, joblib, psycopg2; import numpy as np; from sklearn.linear_model import LogisticRegression; from sklearn.ensemble import HistGradientBoostingClassifier; X=np.array([[0.,1.],[1.,0.],[0.2,0.8],[0.8,0.2]]); y=np.array([0,1,0,1]); m1=LogisticRegression().fit(X,y); m2=HistGradientBoostingClassifier(max_iter=5, min_samples_leaf=1).fit(X,y); print('SMOKE_OK', m1.predict_proba(X[:1]).tolist(), m2.predict_proba(X[:1]).tolist())"]
           EXPOSE 8000
           HEALTHCHECK --interval=10s --timeout=3s --start-period=15s --retries=3 \
               CMD ["/usr/bin/python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=2)"]
@@ -213,7 +218,7 @@ jobs:
           COPY --from=builder --chown=10001:10001 /opt/venv /opt/venv
           COPY --from=builder --chown=10001:10001 /app/artifacts /app/artifacts
           USER 10001:10001
-          RUN ["/usr/bin/python3.13", "-c", "import crickbro_ml.app, crickbro_ml.db, uvicorn, fastapi, pydantic, numpy, scipy, sklearn.ensemble, sklearn.linear_model, sklearn.calibration, joblib, psycopg2"]
+          RUN ["/usr/bin/python3.13", "-c", "import crickbro_ml.app, crickbro_ml.db, uvicorn, fastapi, pydantic, pydantic_core, uvloop, httptools, websockets, yaml, click, anyio, numpy, scipy, sklearn.ensemble, sklearn.linear_model, sklearn.calibration, joblib, psycopg2; import numpy as np; from sklearn.linear_model import LogisticRegression; from sklearn.ensemble import HistGradientBoostingClassifier; X=np.array([[0.,1.],[1.,0.],[0.2,0.8],[0.8,0.2]]); y=np.array([0,1,0,1]); m1=LogisticRegression().fit(X,y); m2=HistGradientBoostingClassifier(max_iter=5, min_samples_leaf=1).fit(X,y); print('SMOKE_OK', m1.predict_proba(X[:1]).tolist(), m2.predict_proba(X[:1]).tolist())"]
           EXPOSE 8000
           HEALTHCHECK --interval=10s --timeout=3s --start-period=15s --retries=3 \
               CMD ["/usr/bin/python3.13", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=2)"]
