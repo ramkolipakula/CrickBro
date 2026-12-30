@@ -140,7 +140,7 @@ def disposable_pg(tmp_path_factory: pytest.TempPathFactory):
     pw_file.write_text(admin_pw, encoding="utf-8")
 
     try:
-        subprocess.run(
+        init_res = subprocess.run(
             [
                 initdb,
                 "-D",
@@ -153,27 +153,69 @@ def disposable_pg(tmp_path_factory: pytest.TempPathFactory):
                 "--encoding=UTF8",
                 "--no-locale",
             ],
-            check=True,
+            check=False,
             stdin=subprocess.DEVNULL,
             capture_output=True,
             text=True,
         )
+        if init_res.returncode != 0:
+            raise RuntimeError(
+                f"initdb failed (rc={init_res.returncode})\nstdout:\n{init_res.stdout}\nstderr:\n{init_res.stderr}"
+            )
     finally:
         pw_file.unlink(missing_ok=True)
 
     port = _free_port()
     pg_conf = data_dir / "postgresql.conf"
+    extra_conf = [
+        "",
+        "listen_addresses = '127.0.0.1'",
+        f"port = {port}",
+        "password_encryption = 'scram-sha-256'",
+    ]
+    if os.name != "nt":
+        # Ubuntu/Debian packaged PostgreSQL defaults unix_socket_directories to /var/run/postgresql,
+        # which is not writable by unprivileged CI runner users.
+        sock_dir = base_dir / "sock"
+        sock_dir_str = str(sock_dir)
+        if len(sock_dir_str) < 90:
+            sock_dir.mkdir(mode=0o700, exist_ok=True)
+            escaped_sock = sock_dir_str.replace("'", "''")
+            extra_conf.append(f"unix_socket_directories = '{escaped_sock}'")
+        else:
+            extra_conf.append("unix_socket_directories = ''")
     with pg_conf.open("a", encoding="utf-8") as f:
-        f.write(f"\nlisten_addresses = '127.0.0.1'\nport = {port}\npassword_encryption = 'scram-sha-256'\n")
+        f.write("\n".join(extra_conf) + "\n")
 
-    subprocess.run(
-        [pg_ctl, "-D", str(data_dir), "-l", str(log_file), "-w", "start"],
-        check=True,
-        stdin=subprocess.DEVNULL,
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL,
-        timeout=30,
-    )
+    # Redirect pg_ctl stdout/stderr to a regular file (NOT a pipe!) so Windows child postgres.exe
+    # inheriting descriptors cannot block subprocess.run() waiting for EOF on a pipe.
+    pg_ctl_log = base_dir / "pg_ctl_start.log"
+    try:
+        with pg_ctl_log.open("w", encoding="utf-8") as ctl_f:
+            start_res = subprocess.run(
+                [pg_ctl, "-D", str(data_dir), "-l", str(log_file), "-w", "start"],
+                check=False,
+                stdin=subprocess.DEVNULL,
+                stdout=ctl_f,
+                stderr=subprocess.STDOUT,
+                timeout=30,
+            )
+        if start_res.returncode != 0:
+            ctl_text = pg_ctl_log.read_text(encoding="utf-8", errors="replace") if pg_ctl_log.exists() else ""
+            pg_log_text = log_file.read_text(encoding="utf-8", errors="replace") if log_file.exists() else ""
+            raise RuntimeError(
+                f"Disposable PostgreSQL pg_ctl start failed (rc={start_res.returncode})\n"
+                f"pg_ctl output:\n{ctl_text}\n"
+                f"postgres.log ({log_file}):\n{pg_log_text}"
+            )
+    except subprocess.TimeoutExpired as exc:
+        ctl_text = pg_ctl_log.read_text(encoding="utf-8", errors="replace") if pg_ctl_log.exists() else ""
+        pg_log_text = log_file.read_text(encoding="utf-8", errors="replace") if log_file.exists() else ""
+        raise RuntimeError(
+            f"Disposable PostgreSQL pg_ctl start timed out: {exc}\n"
+            f"pg_ctl output:\n{ctl_text}\n"
+            f"postgres.log ({log_file}):\n{pg_log_text}"
+        ) from exc
 
     passwords = {
         "postgres": admin_pw,
@@ -433,13 +475,17 @@ def disposable_pg(tmp_path_factory: pytest.TempPathFactory):
             "hba_methods": hba_methods,
         }
     finally:
-        subprocess.run(
-            [pg_ctl, "-D", str(data_dir), "-m", "fast", "-w", "stop"],
-            stdin=subprocess.DEVNULL,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-            timeout=30,
-        )
+        try:
+            subprocess.run(
+                [pg_ctl, "-D", str(data_dir), "-m", "fast", "-w", "stop"],
+                check=False,
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                timeout=30,
+            )
+        except Exception:
+            pass
 
 
 def test_real_pg_read_only_connection_scram_and_write_enforcement(disposable_pg, monkeypatch: pytest.MonkeyPatch) -> None:

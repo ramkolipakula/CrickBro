@@ -58,15 +58,39 @@ def main() -> int:
         assert not r and len(f) == 1 and f[0]["allowlist_id"] == expected_id, f"Allowlist failed for {path}: r={r} f={f}"
     print("[PASS] 7. All 3 exact narrow false-positive patterns allowlisted transparently")
 
-    # 8. Real repo scan exits 0 with 0 real findings and exactly 5 allowlisted false positives
+    # 8. Real repo scan exits 0 with 0 real findings and exactly 6 allowlisted false positives
+    # (3 working-tree + 2 in commit 7349a304d469 + 1 in commit c2ffb61df392 for scripts/verify_pg17_m7_m13.py)
     proc = subprocess.run([sys.executable, str(Path(__file__).with_name("run_local_secret_scan.py"))], capture_output=True, text=True)
     payload = json.loads(proc.stdout)
     assert proc.returncode == 0, f"Expected exit 0, got {proc.returncode}: {proc.stdout}"
     assert payload["real_findings_count"] == 0, f"Unexpected real findings: {payload['findings']}"
     assert payload["env_file_tracked_in_git"] is False
-    assert payload["allowlisted_false_positives_count"] == 5, f"Expected 5 allowlisted FPs, got {payload['allowlisted_false_positives_count']}"
-    print("[PASS] 8. Full repo secret scan returns exit=0 (0 real secrets, 5 transparently listed FPs)")
-    print("=== ALL 8/8 secret-scan regression tests PASSED ===")
+    assert payload["allowlisted_false_positives_count"] == 6, f"Expected 6 allowlisted FPs, got {payload['allowlisted_false_positives_count']}"
+    print("[PASS] 8. Full repo secret scan returns exit=0 (0 real secrets, 6 transparently listed FPs)")
+    # 9. Validate .gitleaksignore contains strictly 4 exact <40-hex-sha>:<path>:<rule>:<line> fingerprints
+    import re
+    gli = Path(__file__).resolve().parents[1] / ".gitleaksignore"
+    assert gli.exists(), ".gitleaksignore missing"
+    entries = [l.strip() for l in gli.read_text(encoding="utf-8").splitlines() if l.strip() and not l.strip().startswith("#")]
+    fp_re = re.compile(r"^[0-9a-f]{40}:backend/src/test/java/com/crickbro/[A-Za-z0-9_/]+\.java:generic-api-key:[1-9][0-9]*$")
+    expected_fps = {
+        "89c0343e400ea5009eab59377aea8e37c7f5d295:backend/src/test/java/com/crickbro/DemoSeedingIntegrationTest.java:generic-api-key:37",
+        "13f429f8fd5e4e884b2a4f12edf8b88c00af4dce:backend/src/test/java/com/crickbro/persistence/V6MigrationCompatibilityTest.java:generic-api-key:17",
+        "4fc81e0803245b1921f3f94c42e0a7bb29ece250:backend/src/test/java/com/crickbro/DemoSeedingIntegrationTest.java:generic-api-key:65",
+        "4fc81e0803245b1921f3f94c42e0a7bb29ece250:backend/src/test/java/com/crickbro/support/JwtTestHelper.java:generic-api-key:22",
+    }
+    assert len(entries) == 4 and set(entries) == expected_fps, f"Unexpected .gitleaksignore entries: {entries}"
+    assert all(fp_re.match(e) and "*" not in e for e in entries)
+    # Confirm real synthetic secret placed in one of those exact files is STILL caught
+    for p in (
+        "backend/src/test/java/com/crickbro/DemoSeedingIntegrationTest.java",
+        "backend/src/test/java/com/crickbro/persistence/V6MigrationCompatibilityTest.java",
+        "backend/src/test/java/com/crickbro/support/JwtTestHelper.java",
+    ):
+        r, f = scanner.scan_text_lines(p, f'k = "{fake_aws}"', "test")
+        assert len(r) == 1 and r[0]["rule"] == "aws_access_key" and not f, f"Missed synthetic secret in {p}"
+    print("[PASS] 9. .gitleaksignore restricted to 4 exact historical fingerprints; synthetic secrets still caught in those files")
+    print("=== ALL 9/9 secret-scan regression tests PASSED ===")
     return 0
 
 

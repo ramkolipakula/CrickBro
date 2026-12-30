@@ -1,0 +1,18 @@
+# Narrow fingerprint-only allowlist for 4 verified pre-existing synthetic test-only HS256 JWT literals
+# identified by Gitleaks v8.24.3 in hosted CI run 52535551103 (0 findings in commit c2ffb61).
+# Audit: docs/release/GITLEAKS_HISTORICAL_FINDINGS_AUDIT.md
+#
+# Rules preserved:
+# - Default Gitleaks rules remain 100% enabled.
+# - NO blanket path exclusions, NO whole-commit exclusions, NO wildcards.
+# - Any new or modified secret literal anywhere (including inside these 3 files) still fails CI.
+#
+# Verified literals (redacted; SHA-256 prefixes in audit doc):
+# - F1/F3/F4: synthetic human-readable test-only HS256 placeholder (47 chars, entropy 3.95, sha256[0:16]=10ab41de0322adc7)
+# - F2: synthetic human-readable Spring test placeholder (45 chars, entropy < 4.0)
+# - Supabase/staging/prod enforce allow-hs256=false (ES256/RS256 JWKS only).
+
+89c0343e400ea5009eab59377aea8e37c7f5d295:backend/src/test/java/com/crickbro/DemoSeedingIntegrationTest.java:generic-api-key:37
+13f429f8fd5e4e884b2a4f12edf8b88c00af4dce:backend/src/test/java/com/crickbro/persistence/V6MigrationCompatibilityTest.java:generic-api-key:17
+4fc81e0803245b1921f3f94c42e0a7bb29ece250:backend/src/test/java/com/crickbro/DemoSeedingIntegrationTest.java:generic-api-key:65
+4fc81e0803245b1921f3f94c42e0a7bb29ece250:backend/src/test/java/com/crickbro/support/JwtTestHelper.java:generic-api-key:22
