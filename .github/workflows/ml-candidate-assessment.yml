@@ -57,7 +57,6 @@ jobs:
               && mkdir -p /app/artifacts
 
           FROM builder AS test-stage
-          COPY tests/ tests/
           RUN python -m venv /opt/test-venv \
               && /opt/test-venv/bin/pip install --upgrade "pip==26.3.1" "setuptools==84.2.1" "wheel==0.48.0" \
               && /opt/test-venv/bin/pip install --no-build-isolation ".[dev]"
@@ -116,9 +115,10 @@ jobs:
         run: |
           set -euo pipefail
           docker run --rm --network host \
+            -v "${PWD}/ml/tests:/build/tests:ro" \
             -v "${RUNNER_TEMP}/phase10-cg:/out" \
             "${CANDIDATE_TEST_TAG}" \
-            /opt/test-venv/bin/pytest -v -k "not test_postgres_integration" --junitxml=/out/pytest-chainguard.xml
+            /opt/test-venv/bin/pytest -v -o cache_dir=/tmp/pytest_cache -k "not test_postgres_integration" --junitxml=/out/pytest-chainguard.xml
 
       # exit-code: '0' exports full JSON before the mandatory fail-closed exit-code: '1' gate right below.
       - name: Export Trivy JSON report for Chainguard candidate (no waivers, ignore-unfixed false)
@@ -200,7 +200,6 @@ jobs:
               && mkdir -p /app/artifacts
 
           FROM builder AS test-stage
-          COPY tests/ tests/
           RUN python3 -m venv /opt/test-venv \
               && /opt/test-venv/bin/pip install --upgrade "pip==26.3.1" "setuptools==84.2.1" "wheel==0.48.0" \
               && /opt/test-venv/bin/pip install --no-build-isolation ".[dev]"
@@ -253,9 +252,10 @@ jobs:
         run: |
           set -euo pipefail
           docker run --rm --network host \
+            -v "${PWD}/ml/tests:/build/tests:ro" \
             -v "${RUNNER_TEMP}/phase10-d13:/out" \
             "${CANDIDATE_TEST_TAG}" \
-            /opt/test-venv/bin/pytest -v -k "not test_postgres_integration" --junitxml=/out/pytest-distroless13.xml
+            /opt/test-venv/bin/pytest -v -o cache_dir=/tmp/pytest_cache -k "not test_postgres_integration" --junitxml=/out/pytest-distroless13.xml
 
       # exit-code: '0' exports full JSON before the mandatory fail-closed exit-code: '1' gate right below.
       - name: Export Trivy JSON report for Distroless Debian 13 candidate (no waivers, ignore-unfixed false)
