@@ -1,0 +1,393 @@
+name: CrickBro Phase 10 Isolated ML Candidate Assessment (Manual Only)
+
+# Isolated, manual-only workflow to evaluate ML candidate base images and revalidate
+# Phase 8 fixes WITHOUT modifying ml/Dockerfile, ci.yml, release-build.yml, or .trivyignore.
+# Does NOT run automatically on push or pull_request.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  candidate-chainguard:
+    runs-on: ubuntu-latest
+    env:
+      CANDIDATE_TAG: crickbro-ml-candidate-chainguard:sha-${{ github.sha }}
+      CANDIDATE_TEST_TAG: crickbro-ml-candidate-chainguard-test:sha-${{ github.sha }}
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: ci_ephemeral_scram_password_only
+          POSTGRES_INITDB_ARGS: "--auth-host=scram-sha-256 --auth-local=scram-sha-256"
+        options: >-
+          --health-cmd="pg_isready -U postgres"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=10
+        ports:
+          - 5432:5432
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Write isolated Chainguard candidate Dockerfile in runner temp dir
+        run: |
+          set -euo pipefail
+          mkdir -p "${RUNNER_TEMP}/phase10-cg"
+          cat > "${RUNNER_TEMP}/phase10-cg/Dockerfile" <<'EOF'
+          FROM cgr.dev/chainguard/python:latest-dev@sha256:c6925a0e006d1af22d2aef250d0dc6720b0d58c183860c2f34ab67c5887e24fb AS builder
+          WORKDIR /build
+          ENV PYTHONDONTWRITEBYTECODE=1 \
+              PIP_NO_CACHE_DIR=1 \
+              PIP_DISABLE_PIP_VERSION_CHECK=1
+          USER root
+          COPY pyproject.toml ./
+          COPY src/ src/
+          RUN python -m venv /opt/venv \
+              && /opt/venv/bin/pip install --upgrade "pip==26.3.1" "setuptools==84.2.1" "wheel==0.48.0" \
+              && /opt/venv/bin/pip install --no-build-isolation . \
+              && /opt/venv/bin/pip uninstall -y setuptools wheel pip \
+              && mkdir -p /app/artifacts
+
+          FROM builder AS test-stage
+          COPY tests/ tests/
+          RUN python -m venv /opt/test-venv \
+              && /opt/test-venv/bin/pip install --upgrade "pip==26.3.1" "setuptools==84.2.1" "wheel==0.48.0" \
+              && /opt/test-venv/bin/pip install --no-build-isolation ".[dev]"
+          ENV PATH="/opt/test-venv/bin:${PATH}"
+
+          FROM cgr.dev/chainguard/python:latest@sha256:07604424bf6426df2ad2f71f054ffa896a2a3a5a030a90cbcb6e79d1ae787b86 AS runtime
+          WORKDIR /app
+          ENV PYTHONDONTWRITEBYTECODE=1 \
+              PYTHONUNBUFFERED=1 \
+              PATH="/opt/venv/bin:/usr/bin:/bin" \
+              PYTHONPATH="/opt/venv/lib/python3.15/site-packages" \
+              CRICKBRO_ML_ENABLED=false \
+              CRICKBRO_TOURNAMENT_SIM_ENABLED=false \
+              CRICKBRO_REGISTRY_POLL_INTERVAL_SECONDS=1.0
+          COPY --from=builder --chown=10001:10001 /opt/venv /opt/venv
+          COPY --from=builder --chown=10001:10001 /app/artifacts /app/artifacts
+          USER 10001:10001
+          RUN ["/usr/bin/python", "-c", "import crickbro_ml.app, crickbro_ml.db, uvicorn, fastapi, pydantic, numpy, scipy, sklearn.ensemble, sklearn.linear_model, sklearn.calibration, joblib, psycopg2"]
+          EXPOSE 8000
+          HEALTHCHECK --interval=10s --timeout=3s --start-period=15s --retries=3 \
+              CMD ["/usr/bin/python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=2)"]
+          ENTRYPOINT []
+          CMD ["/usr/bin/python", "-m", "uvicorn", "crickbro_ml.app:app", "--host", "0.0.0.0", "--port", "8000", "--workers", "1", "--timeout-graceful-shutdown", "15"]
+          EOF
+
+      - name: Build isolated Chainguard runtime & test images
+        run: |
+          set -euo pipefail
+          docker build --target runtime -f "${RUNNER_TEMP}/phase10-cg/Dockerfile" -t "${CANDIDATE_TAG}" ./ml
+          docker build --target test-stage -f "${RUNNER_TEMP}/phase10-cg/Dockerfile" -t "${CANDIDATE_TEST_TAG}" ./ml
+          docker image inspect "${CANDIDATE_TAG}" > "${RUNNER_TEMP}/phase10-cg/inspect.json"
+          docker run --rm --entrypoint /usr/bin/python "${CANDIDATE_TAG}" -c "import sys, platform, json, glob, os; print(json.dumps({'python': sys.version, 'machine': platform.machine(), 'libc': platform.libc_ver(), 'sklearn_libs': glob.glob('/opt/venv/lib/python*/site-packages/scikit_learn.libs/*'), 'sh_exists': os.path.exists('/bin/sh'), 'apt_exists': os.path.exists('/usr/bin/apt-get'), 'dpkg_exists': os.path.exists('/usr/bin/dpkg'), 'apk_exists': os.path.exists('/sbin/apk')}, indent=2))" | tee "${RUNNER_TEMP}/phase10-cg/runtime-metadata.json"
+
+      - name: Verify non-root, ML-off, internal-only networking, /health, and PG17 SCRAM driver
+        env:
+          PGHOST: 127.0.0.1
+          PGPORT: '5432'
+          PGUSER: postgres
+          PGPASSWORD: ci_ephemeral_scram_password_only
+        run: |
+          set -euo pipefail
+          test "$(docker inspect -f '{{.Config.User}}' "${CANDIDATE_TAG}")" = "10001:10001"
+          docker network create --internal crickbro-p10-cg
+          trap 'docker rm -f p10-cg-smoke >/dev/null 2>&1; docker network rm crickbro-p10-cg >/dev/null 2>&1' EXIT
+          docker run -d --name p10-cg-smoke \
+            --network crickbro-p10-cg \
+            --read-only \
+            --tmpfs /tmp:size=64m,mode=1777 \
+            "${CANDIDATE_TAG}"
+          sleep 3
+          docker exec p10-cg-smoke /usr/bin/python -c "import urllib.request, json; d=json.loads(urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=2).read()); print(json.dumps(d)); assert d['ml_enabled'] is False; assert d['tournament_sim_enabled'] is False"
+          docker run --rm --network host "${CANDIDATE_TAG}" /usr/bin/python -c "import psycopg2; c=psycopg2.connect(host='127.0.0.1', port=5432, user='postgres', password='ci_ephemeral_scram_password_only', dbname='postgres'); cur=c.cursor(); cur.execute('SHOW password_encryption'); pe=cur.fetchone()[0]; print('password_encryption=', pe); assert pe=='scram-sha-256'; c.close()"
+          echo "Note: running candidate runtime pytest (non-PG cluster); PG17 SCRAM psycopg2 driver verified above."
+
+      - name: Run ML pytest inside Chainguard Python 3.15 test stage (non-PG + note on PG cluster tests)
+        run: |
+          set -euo pipefail
+          docker run --rm --network host \
+            -v "${RUNNER_TEMP}/phase10-cg:/out" \
+            "${CANDIDATE_TEST_TAG}" \
+            /opt/test-venv/bin/pytest -v -k "not test_postgres_integration" --junitxml=/out/pytest-chainguard.xml
+
+      # exit-code: '0' exports full JSON before the mandatory fail-closed exit-code: '1' gate right below.
+      - name: Export Trivy JSON report for Chainguard candidate (no waivers, ignore-unfixed false)
+        id: trivy-cg-json
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        env:
+          TRIVY_IMAGE_SRC: docker
+        with:
+          image-ref: "${{ env.CANDIDATE_TAG }}"
+          format: json
+          output: "${{ runner.temp }}/phase10-cg/trivy-chainguard.json"
+          exit-code: '0'
+          ignore-unfixed: false
+          vuln-type: 'os,library'
+          scanners: 'vuln,secret'
+          severity: 'CRITICAL,HIGH'
+
+      - name: Fail-closed Trivy table scan for Chainguard candidate (exact release policy)
+        id: trivy-cg-gate
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        env:
+          TRIVY_IMAGE_SRC: docker
+        with:
+          image-ref: "${{ env.CANDIDATE_TAG }}"
+          format: table
+          exit-code: '1'
+          ignore-unfixed: false
+          vuln-type: 'os,library'
+          scanners: 'vuln,secret'
+          severity: 'CRITICAL,HIGH'
+
+      - name: Upload Chainguard candidate evidence artifacts
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: phase10-candidate-chainguard-${{ github.sha }}
+          if-no-files-found: warn
+          retention-days: 30
+          path: ${{ runner.temp }}/phase10-cg/**
+
+  candidate-distroless-debian13:
+    runs-on: ubuntu-latest
+    env:
+      CANDIDATE_TAG: crickbro-ml-candidate-distroless13:sha-${{ github.sha }}
+      CANDIDATE_TEST_TAG: crickbro-ml-candidate-distroless13-test:sha-${{ github.sha }}
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: ci_ephemeral_scram_password_only
+          POSTGRES_INITDB_ARGS: "--auth-host=scram-sha-256 --auth-local=scram-sha-256"
+        options: >-
+          --health-cmd="pg_isready -U postgres"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=10
+        ports:
+          - 5432:5432
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Write isolated Distroless Debian 13 candidate Dockerfile in runner temp dir
+        run: |
+          set -euo pipefail
+          mkdir -p "${RUNNER_TEMP}/phase10-d13"
+          cat > "${RUNNER_TEMP}/phase10-d13/Dockerfile" <<'EOF'
+          FROM python:3.13-slim-trixie@sha256:8ecf205d1da0963036b80808e1d91b2a92c6eb305ecf9e663b5b4934e33d0f1f AS builder
+          WORKDIR /build
+          ENV PYTHONDONTWRITEBYTECODE=1 \
+              PIP_NO_CACHE_DIR=1 \
+              PIP_DISABLE_PIP_VERSION_CHECK=1
+          COPY pyproject.toml ./
+          COPY src/ src/
+          RUN python3 -m venv /opt/venv \
+              && /opt/venv/bin/pip install --upgrade "pip==26.3.1" "setuptools==84.2.1" "wheel==0.48.0" \
+              && /opt/venv/bin/pip install --no-build-isolation . \
+              && /opt/venv/bin/pip uninstall -y setuptools wheel pip \
+              && mkdir -p /app/artifacts
+
+          FROM builder AS test-stage
+          COPY tests/ tests/
+          RUN python3 -m venv /opt/test-venv \
+              && /opt/test-venv/bin/pip install --upgrade "pip==26.3.1" "setuptools==84.2.1" "wheel==0.48.0" \
+              && /opt/test-venv/bin/pip install --no-build-isolation ".[dev]"
+          ENV PATH="/opt/test-venv/bin:${PATH}"
+
+          FROM gcr.io/distroless/python3-debian13:nonroot@sha256:ea9e345788506e3b546f48ac256f461ab4c98bd08360878ae27fb1ec500304f0 AS runtime
+          WORKDIR /app
+          ENV PYTHONDONTWRITEBYTECODE=1 \
+              PYTHONUNBUFFERED=1 \
+              PATH="/opt/venv/bin:/usr/bin:/bin" \
+              PYTHONPATH="/opt/venv/lib/python3.13/site-packages" \
+              CRICKBRO_ML_ENABLED=false \
+              CRICKBRO_TOURNAMENT_SIM_ENABLED=false \
+              CRICKBRO_REGISTRY_POLL_INTERVAL_SECONDS=1.0
+          COPY --from=builder --chown=10001:10001 /opt/venv /opt/venv
+          COPY --from=builder --chown=10001:10001 /app/artifacts /app/artifacts
+          USER 10001:10001
+          RUN ["/usr/bin/python3.13", "-c", "import crickbro_ml.app, crickbro_ml.db, uvicorn, fastapi, pydantic, numpy, scipy, sklearn.ensemble, sklearn.linear_model, sklearn.calibration, joblib, psycopg2"]
+          EXPOSE 8000
+          HEALTHCHECK --interval=10s --timeout=3s --start-period=15s --retries=3 \
+              CMD ["/usr/bin/python3.13", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=2)"]
+          ENTRYPOINT []
+          CMD ["/usr/bin/python3.13", "-m", "uvicorn", "crickbro_ml.app:app", "--host", "0.0.0.0", "--port", "8000", "--workers", "1", "--timeout-graceful-shutdown", "15"]
+          EOF
+
+      - name: Build isolated Distroless Debian 13 runtime & test images
+        run: |
+          set -euo pipefail
+          docker build --target runtime -f "${RUNNER_TEMP}/phase10-d13/Dockerfile" -t "${CANDIDATE_TAG}" ./ml
+          docker build --target test-stage -f "${RUNNER_TEMP}/phase10-d13/Dockerfile" -t "${CANDIDATE_TEST_TAG}" ./ml
+          docker image inspect "${CANDIDATE_TAG}" > "${RUNNER_TEMP}/phase10-d13/inspect.json"
+          docker run --rm --entrypoint /usr/bin/python3.13 "${CANDIDATE_TAG}" -c "import sys, platform, json, glob, os; print(json.dumps({'python': sys.version, 'machine': platform.machine(), 'libc': platform.libc_ver(), 'sklearn_libs': glob.glob('/opt/venv/lib/python*/site-packages/scikit_learn.libs/*'), 'sh_exists': os.path.exists('/bin/sh'), 'apt_exists': os.path.exists('/usr/bin/apt-get'), 'dpkg_exists': os.path.exists('/usr/bin/dpkg')}, indent=2))" | tee "${RUNNER_TEMP}/phase10-d13/runtime-metadata.json"
+
+      - name: Verify non-root, ML-off, internal-only networking, /health, and PG17 SCRAM driver
+        run: |
+          set -euo pipefail
+          test "$(docker inspect -f '{{.Config.User}}' "${CANDIDATE_TAG}")" = "10001:10001"
+          docker network create --internal crickbro-p10-d13
+          trap 'docker rm -f p10-d13-smoke >/dev/null 2>&1; docker network rm crickbro-p10-d13 >/dev/null 2>&1' EXIT
+          docker run -d --name p10-d13-smoke \
+            --network crickbro-p10-d13 \
+            --read-only \
+            --tmpfs /tmp:size=64m,mode=1777 \
+            "${CANDIDATE_TAG}"
+          sleep 3
+          docker exec p10-d13-smoke /usr/bin/python3.13 -c "import urllib.request, json; d=json.loads(urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=2).read()); print(json.dumps(d)); assert d['ml_enabled'] is False; assert d['tournament_sim_enabled'] is False"
+          docker run --rm --network host "${CANDIDATE_TAG}" /usr/bin/python3.13 -c "import psycopg2; c=psycopg2.connect(host='127.0.0.1', port=5432, user='postgres', password='ci_ephemeral_scram_password_only', dbname='postgres'); cur=c.cursor(); cur.execute('SHOW password_encryption'); pe=cur.fetchone()[0]; print('password_encryption=', pe); assert pe=='scram-sha-256'; c.close()"
+
+      - name: Run ML pytest inside Distroless Debian 13 Python 3.13 test stage
+        run: |
+          set -euo pipefail
+          docker run --rm --network host \
+            -v "${RUNNER_TEMP}/phase10-d13:/out" \
+            "${CANDIDATE_TEST_TAG}" \
+            /opt/test-venv/bin/pytest -v -k "not test_postgres_integration" --junitxml=/out/pytest-distroless13.xml
+
+      # exit-code: '0' exports full JSON before the mandatory fail-closed exit-code: '1' gate right below.
+      - name: Export Trivy JSON report for Distroless Debian 13 candidate (no waivers, ignore-unfixed false)
+        id: trivy-d13-json
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        env:
+          TRIVY_IMAGE_SRC: docker
+        with:
+          image-ref: "${{ env.CANDIDATE_TAG }}"
+          format: json
+          output: "${{ runner.temp }}/phase10-d13/trivy-distroless13.json"
+          exit-code: '0'
+          ignore-unfixed: false
+          vuln-type: 'os,library'
+          scanners: 'vuln,secret'
+          severity: 'CRITICAL,HIGH'
+
+      - name: Fail-closed Trivy table scan for Distroless Debian 13 candidate (exact release policy)
+        id: trivy-d13-gate
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        env:
+          TRIVY_IMAGE_SRC: docker
+        with:
+          image-ref: "${{ env.CANDIDATE_TAG }}"
+          format: table
+          exit-code: '1'
+          ignore-unfixed: false
+          vuln-type: 'os,library'
+          scanners: 'vuln,secret'
+          severity: 'CRITICAL,HIGH'
+
+      - name: Upload Distroless Debian 13 candidate evidence artifacts
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: phase10-candidate-distroless13-${{ github.sha }}
+          if-no-files-found: warn
+          retention-days: 30
+          path: ${{ runner.temp }}/phase10-d13/**
+
+  revalidate-phase8-web:
+    runs-on: ubuntu-latest
+    env:
+      WEB_TAG: crickbro-web-p10:sha-${{ github.sha }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build frontend Web Docker image (Phase 8 nginx 1.30.9)
+        run: |
+          set -euo pipefail
+          mkdir -p "${RUNNER_TEMP}/phase10-web"
+          docker build \
+            --build-arg CRICKBRO_API_BASE_URL=https://api.crickbro.example \
+            --build-arg SUPABASE_URL=https://example.supabase.co \
+            --build-arg SUPABASE_ANON_KEY=ci-placeholder-anon-key \
+            -t "${WEB_TAG}" ./frontend
+          docker image inspect "${WEB_TAG}" > "${RUNNER_TEMP}/phase10-web/inspect.json"
+
+      - name: Smoke-test non-root nginx 1.30.9 /healthz & loopback absence
+        run: |
+          set -euo pipefail
+          test "$(docker inspect -f '{{.Config.User}}' "${WEB_TAG}")" = "101"
+          docker run --rm --entrypoint /usr/sbin/nginx "${WEB_TAG}" -v 2>&1 | tee "${RUNNER_TEMP}/phase10-web/nginx-version.txt"
+          docker run -d --name p10-web-smoke -p 127.0.0.1:8080:8080 --read-only --tmpfs /tmp:size=16m,mode=1777 --tmpfs /var/cache/nginx:size=32m,mode=1777 --tmpfs /var/run:size=4m,mode=1777 "${WEB_TAG}"
+          trap 'docker rm -f p10-web-smoke >/dev/null 2>&1' EXIT
+          sleep 2
+          curl -fsS http://127.0.0.1:8080/healthz | grep -qx "ok"
+
+      # exit-code: '0' exports full JSON before the mandatory fail-closed exit-code: '1' gate right below.
+      - name: Export Trivy JSON report for Web image
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        env:
+          TRIVY_IMAGE_SRC: docker
+        with:
+          image-ref: "${{ env.WEB_TAG }}"
+          format: json
+          output: "${{ runner.temp }}/phase10-web/trivy-web.json"
+          exit-code: '0'
+          ignore-unfixed: false
+          vuln-type: 'os,library'
+          scanners: 'vuln,secret'
+          severity: 'CRITICAL,HIGH'
+
+      - name: Fail-closed Trivy scan & assert 6 prior nginx CVEs resolved
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        env:
+          TRIVY_IMAGE_SRC: docker
+        with:
+          image-ref: "${{ env.WEB_TAG }}"
+          format: table
+          exit-code: '1'
+          ignore-unfixed: false
+          vuln-type: 'os,library'
+          scanners: 'vuln,secret'
+          severity: 'CRITICAL,HIGH'
+
+      - name: Verify 6 Phase 7 nginx CVEs absent from Trivy JSON
+        run: |
+          python3 -c "import json, os; d=json.load(open(os.environ['RUNNER_TEMP']+'/phase10-web/trivy-web.json')); prior={'CVE-2026-113425','CVE-2026-121810','CVE-2026-123007','CVE-2026-123633','CVE-2026-118899','CVE-2026-123634'}; found={v['VulnerabilityID'] for r in d.get('Results',[]) for v in (r.get('Vulnerabilities') or [])}; hit=sorted(prior & found); print('Prior 6 nginx CVEs found:', hit); assert not hit, hit"
+
+      - name: Upload Phase 8 Web revalidation artifacts
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: phase10-web-revalidation-${{ github.sha }}
+          if-no-files-found: warn
+          retention-days: 30
+          path: ${{ runner.temp }}/phase10-web/**
+
+  revalidate-phase8-backend:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+      - name: Run full backend clean verify
+        run: ./mvnw -B clean verify
+      - name: Revalidate PlayerMatchupAndTacticalIntegrationTest across random seeds 1..5
+        run: |
+          set -euo pipefail
+          for seed in 1 2 3 4 5; do
+            echo "=== SEED=${seed} ==="
+            ./mvnw -B -Dtest=PlayerMatchupAndTacticalIntegrationTest \
+              -Djunit.jupiter.testmethod.order.default=org.junit.jupiter.api.MethodOrderer\$Random \
+              -Djunit.jupiter.execution.order.random.seed="${seed}" test
+          done
+      - name: Upload backend Surefire reports
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: phase10-backend-revalidation-${{ github.sha }}
+          if-no-files-found: warn
+          retention-days: 30
+          path: backend/target/surefire-reports/**
