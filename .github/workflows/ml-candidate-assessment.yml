@@ -115,10 +115,11 @@ jobs:
         run: |
           set -euo pipefail
           docker run --rm --network host \
+            --entrypoint /opt/test-venv/bin/python \
             -v "${PWD}/ml/tests:/build/tests:ro" \
             -v "${RUNNER_TEMP}/phase10-cg:/out" \
             "${CANDIDATE_TEST_TAG}" \
-            /opt/test-venv/bin/pytest -v -o cache_dir=/tmp/pytest_cache -k "not test_postgres_integration" --junitxml=/out/pytest-chainguard.xml
+            -m pytest -v -o cache_dir=/tmp/pytest_cache -k "not test_postgres_integration" --junitxml=/out/pytest-chainguard.xml
 
       # exit-code: '0' exports full JSON before the mandatory fail-closed exit-code: '1' gate right below.
       - name: Export Trivy JSON report for Chainguard candidate (no waivers, ignore-unfixed false)
