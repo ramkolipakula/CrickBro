@@ -47,6 +47,10 @@ jobs:
 
   ml:
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ['3.12', '3.15']
     defaults:
       run:
         working-directory: ml
@@ -54,17 +58,19 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
-          python-version: '3.12'
+          python-version: ${{ matrix.python-version }}
+      - name: Show Python version
+        run: python --version
       - name: Install Python ML dependencies
         run: pip install -e ".[dev]"
       - name: Run Python ML leakage, threshold, and inference tests
-        # Real PostgreSQL 16/17 SCRAM integration tests run fail-closed in postgres-matrix.
+        # Real PostgreSQL 16/17 SCRAM integration tests run fail-closed in postgres-matrix on Python 3.12 and 3.15.
         run: pytest -v --junitxml=pytest-junit.xml
       - name: Upload ML pytest JUnit report
         if: ${{ always() }}
         uses: actions/upload-artifact@v4
         with:
-          name: ml-pytest-report
+          name: ml-pytest-report-py${{ matrix.python-version }}
           if-no-files-found: warn
           retention-days: 14
           path: ml/pytest-junit.xml
@@ -101,6 +107,7 @@ jobs:
       fail-fast: false
       matrix:
         pg-version: ['16', '17']
+        python-version: ['3.12', '3.15']
     services:
       postgres:
         image: postgres:${{ matrix.pg-version }}
@@ -119,8 +126,8 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
-          python-version: '3.12'
-      - name: Verify bootstrap, V1-V12 migrations, SCRAM & real PG integration on PostgreSQL ${{ matrix.pg-version }}
+          python-version: ${{ matrix.python-version }}
+      - name: Verify bootstrap, V1-V12 migrations, SCRAM & real PG integration on PostgreSQL ${{ matrix.pg-version }} (Python ${{ matrix.python-version }})
         env:
           CRICKBRO_EXPECTED_PG_MAJOR: ${{ matrix.pg-version }}
           CRICKBRO_REQUIRE_PG_TESTS: 'true'

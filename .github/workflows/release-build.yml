@@ -73,9 +73,23 @@ jobs:
         with:
           python-version: '3.12'
 
-      - name: Verify Python ML bytecode & tests
+      - name: Verify Python 3.12 ML bytecode & tests
         working-directory: ml
         run: |
+          python --version
+          pip install -e ".[dev]"
+          python -m compileall -q src tests
+          pytest -v
+
+      - name: Set up Python 3.15 (runtime image parity)
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.15'
+
+      - name: Verify Python 3.15 ML bytecode & tests
+        working-directory: ml
+        run: |
+          python --version
           pip install -e ".[dev]"
           python -m compileall -q src tests
           pytest -v
@@ -129,15 +143,32 @@ jobs:
             --build-arg SUPABASE_ANON_KEY=ci-placeholder-anon-key \
             -t "crickbro-web:${IMAGE_TAG}" ./frontend
 
-      - name: Smoke-test ML uvicorn /health & non-root UIDs
+      - name: Smoke-test ML uvicorn /health, read-only internal net & non-root UIDs
         if: ${{ !cancelled() && steps.build-backend-image.outcome == 'success' && steps.build-ml-image.outcome == 'success' }}
         run: |
           test "$(docker inspect -f '{{.Config.User}}' "crickbro-backend:${IMAGE_TAG}")" = "10001:10001"
           test "$(docker inspect -f '{{.Config.User}}' "crickbro-ml:${IMAGE_TAG}")" = "10001:10001"
-          docker run -d --name ml-smoke -p 127.0.0.1:8000:8000 "crickbro-ml:${IMAGE_TAG}"
-          trap 'docker rm -f ml-smoke' EXIT
+          docker image inspect "crickbro-backend:${IMAGE_TAG}" "crickbro-ml:${IMAGE_TAG}" > "${RUNNER_TEMP}/image-inspect-backend-ml.json"
+          docker network create --internal crickbro-ml-smoke
+          trap 'docker rm -f ml-smoke >/dev/null 2>&1; docker network rm crickbro-ml-smoke >/dev/null 2>&1' EXIT
+          docker run -d --name ml-smoke --network crickbro-ml-smoke --read-only --tmpfs /tmp:size=64m,mode=1777 "crickbro-ml:${IMAGE_TAG}"
           sleep 3
-          curl -fsS http://127.0.0.1:8000/health | grep -q '"ml_enabled":false'
+          docker exec ml-smoke /usr/bin/python -c "import urllib.request, json; d=json.loads(urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=2).read()); print(json.dumps(d)); assert d['ml_enabled'] is False; assert d['tournament_sim_enabled'] is False"
+
+      - name: Smoke-test non-root Web nginx /healthz (read-only + tmpfs)
+        if: ${{ !cancelled() && steps.build-web-image.outcome == 'success' }}
+        run: |
+          test "$(docker inspect -f '{{.Config.User}}' "crickbro-web:${IMAGE_TAG}")" = "101"
+          docker image inspect "crickbro-web:${IMAGE_TAG}" > "${RUNNER_TEMP}/image-inspect-web.json"
+          docker run -d --name web-smoke -p 127.0.0.1:8080:8080 \
+            --read-only \
+            --tmpfs /tmp:size=16m,mode=1777 \
+            --tmpfs /var/cache/nginx:size=32m,mode=1777 \
+            --tmpfs /var/run:size=4m,mode=1777 \
+            "crickbro-web:${IMAGE_TAG}"
+          trap 'docker rm -f web-smoke >/dev/null 2>&1' EXIT
+          sleep 2
+          curl -fsS http://127.0.0.1:8080/healthz | grep -qx "ok"
 
       - name: Assert security & build gates did not skip unexpectedly
         if: ${{ !cancelled() && steps.build-backend-image.outcome == 'success' && steps.build-ml-image.outcome == 'success' && steps.build-web-image.outcome == 'success' }}
@@ -154,6 +185,22 @@ jobs:
           image-ref: "crickbro-backend:${{ env.IMAGE_TAG }}"
           format: table
           exit-code: '1'
+          ignore-unfixed: false
+          vuln-type: 'os,library'
+          scanners: 'vuln,secret'
+          severity: 'CRITICAL,HIGH'
+
+      # Export JSON report for archival right before the fail-closed exit-code: '1' gate below.
+      - name: Export Trivy JSON report (ML image)
+        if: ${{ !cancelled() && steps.build-ml-image.outcome == 'success' }}
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        env:
+          TRIVY_IMAGE_SRC: docker
+        with:
+          image-ref: "crickbro-ml:${{ env.IMAGE_TAG }}"
+          format: json
+          output: "${{ runner.temp }}/trivy-ml.json"
+          exit-code: '0'
           ignore-unfixed: false
           vuln-type: 'os,library'
           scanners: 'vuln,secret'
@@ -196,6 +243,18 @@ jobs:
           test "${{ steps.trivy-ml.outcome }}" = "success"
           test "${{ steps.trivy-web.outcome }}" = "success"
 
+      - name: Upload image inspect & ML Trivy JSON evidence
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: crickbro-security-evidence-${{ env.IMAGE_TAG }}
+          if-no-files-found: warn
+          retention-days: 30
+          path: |
+            ${{ runner.temp }}/image-inspect-backend-ml.json
+            ${{ runner.temp }}/image-inspect-web.json
+            ${{ runner.temp }}/trivy-ml.json
+
       - name: Generate release artifact SHA-256 checksums
         run: |
           sha256sum \
@@ -224,6 +283,7 @@ jobs:
       fail-fast: false
       matrix:
         pg-version: ['16', '17']
+        python-version: ['3.12', '3.15']
     services:
       postgres:
         image: postgres:${{ matrix.pg-version }}
@@ -242,8 +302,8 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
-          python-version: '3.12'
-      - name: Verify bootstrap, V1-V12 migrations, SCRAM & real PG integration on PostgreSQL ${{ matrix.pg-version }}
+          python-version: ${{ matrix.python-version }}
+      - name: Verify bootstrap, V1-V12 migrations, SCRAM & real PG integration on PostgreSQL ${{ matrix.pg-version }} (Python ${{ matrix.python-version }})
         env:
           CRICKBRO_EXPECTED_PG_MAJOR: ${{ matrix.pg-version }}
           CRICKBRO_REQUIRE_PG_TESTS: 'true'
