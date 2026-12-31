@@ -39,7 +39,8 @@ DECLARE
     v_owned_objects   INT;
     v_ml_tables TEXT[] := ARRAY[
         'matches', 'innings', 'ball_events', 'teams', 'venues',
-        'competitions', 'seasons', 'dataset_versions', 'ml_model_versions', 'ml_evaluations'
+        'competitions', 'seasons', 'dataset_versions', 'ml_model_versions', 'ml_evaluations',
+        'match_replacements'
     ];
 BEGIN
     -- 1. Create target schema owned by current migration owner
@@ -58,6 +59,7 @@ BEGIN
         ALTER ROLE crickbro_app WITH LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS;
     END IF;
     EXECUTE 'ALTER ROLE crickbro_app SET statement_timeout = ''15s''';
+    EXECUTE format('ALTER ROLE crickbro_app SET search_path = %I, public', v_schema);
 
     -- 3. Provision or safely converge crickbro_ml_ro (never silently rotate existing password)
     IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'crickbro_ml_ro') THEN
@@ -72,6 +74,7 @@ BEGIN
         ALTER ROLE crickbro_ml_ro WITH LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS;
     END IF;
     EXECUTE 'ALTER ROLE crickbro_ml_ro SET statement_timeout = ''15s''';
+    EXECUTE format('ALTER ROLE crickbro_ml_ro SET search_path = %I, public', v_schema);
 
     -- 4. Fail safely if existing roles have incompatible memberships or object ownership
     SELECT COUNT(*) INTO v_bad_memberships

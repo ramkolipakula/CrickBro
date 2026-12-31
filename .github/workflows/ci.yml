@@ -1,14 +1,56 @@
 name: CrickBro Stage 2 CI
 
 on:
+  workflow_dispatch:
   push:
     branches: [main]
   pull_request:
     branches: [main]
 
+permissions:
+  contents: read
+
 jobs:
+  integrity:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify protected engine & V1-V10 migration SHA-256 baseline
+        run: |
+          sha256sum -c <<'EOF'
+          2268fa13edeb3100955f358e546ec257a61829d9419a1a1dda815f6367265a14  backend/src/main/java/com/crickbro/domain/MatchEngine.java
+          bf5bb369d4e571b9096afa73d3f83a83f891bb81bf13fcd330ceb3c9656d4172  backend/src/main/java/com/crickbro/intelligence/WinProbabilityService.java
+          fe1fc7457f5dfa3b16f0423794f3440b4e10d493c072f33bf94afc2289c685b5  backend/src/main/resources/db/migration/V1__init_schema.sql
+          a675ff9d8806777cc7b5687b41df5ecb922ad680d17cd81ed4bd716118b1295e  backend/src/main/resources/db/migration/V2__cricket_intelligence_phase1.sql
+          07184b292783abc0bb3dd3183a8005139869f32b9cdf7399d729445c44aca15f  backend/src/main/resources/db/migration/V3__fan_engagement_and_ai.sql
+          87a7b452337312c7dd304aa8086169ca6d4284f3738f1f4615deebce6750c078  backend/src/main/resources/db/migration/V4__stage1_query_indexes.sql
+          604c9d07fdfdd5473de3aacc916c198519ac03e9e79092175e263f3f358a17d0  backend/src/main/resources/db/migration/V5__stage15_auth_ownership_and_rls.sql
+          9a263a1f06393087a8561e1fd91554bf11bcd6dddb0ffec07edd6d1b73bed62a  backend/src/main/resources/db/migration/V6__stage2_canonical_expansion.sql
+          fabb7ede17a3ea8aa3a4cbd8f5f4a8cd5d03e57085185cf2bf28f8cd426f8980  backend/src/main/resources/db/migration/V7__stage2_ml_registry_and_predictions.sql
+          0c79b1f4186044e2e143c53ee04b4cbacabb3e00361a5c67908086f7edb34761  backend/src/main/resources/db/migration/V8__stage2_audit_rls_hardening.sql
+          11fa5da0a91ae62c1d02c9b9fe02af5e41ffd376f9950aad7128001661c0d725  backend/src/main/resources/db/migration/V9__stage3_phase11_remediation.sql
+          b67368927c6e4f8854781747afb60a357bf4d95e816d4324a245d5ed736c9fbf  backend/src/main/resources/db/migration/V10__stage3_user_saved_and_notifications.sql
+          EOF
+      - name: Verify ML, tournament simulation, and polling disabled by default
+        run: |
+          grep -q 'CRICKBRO_ML_ENABLED:false' backend/src/main/resources/application.yml
+          grep -q 'CRICKBRO_ML_ENABLED:false' backend/src/main/resources/application-supabase.yml
+          grep -q 'CRICKBRO_ML_ENABLED=false' backend/Dockerfile
+          grep -q 'CRICKBRO_ML_ENABLED=false' ml/Dockerfile
+          grep -q 'CRICKBRO_TOURNAMENT_SIM_ENABLED=false' ml/Dockerfile
+          grep -q 'CRICKET_API_POLLING_ENABLED:false' backend/src/main/resources/application-supabase.yml
+      - name: Verify Flyway migration ordering is contiguous V1..V12
+        run: |
+          actual="$(ls backend/src/main/resources/db/migration/V*.sql | xargs -n1 basename | sed -E 's/^V([0-9]+)__.*/\1/' | sort -n | tr '\n' ' ' | sed 's/ $//')"
+          echo "Detected migrations: $actual"
+          test "$actual" = "1 2 3 4 5 6 7 8 9 10 11 12"
+
   ml:
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ['3.12', '3.15']
     defaults:
       run:
         working-directory: ml
@@ -16,11 +58,24 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
-          python-version: '3.12'
-      - name: Install Python ML dependencies
-        run: pip install -e ".[dev]"
+          python-version: ${{ matrix.python-version }}
+      - name: Show Python version
+        run: python --version
+      - name: Install Python ML dependencies (hash-pinned lockfile)
+        run: |
+          pip install --require-hashes --no-deps -r requirements-dev.lock
+          pip install --no-deps -e .
       - name: Run Python ML leakage, threshold, and inference tests
-        run: pytest -v
+        # Real PostgreSQL 16/17 SCRAM integration tests run fail-closed in postgres-matrix on Python 3.12 and 3.15.
+        run: pytest -v --junitxml=pytest-junit.xml
+      - name: Upload ML pytest JUnit report
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: ml-pytest-report-py${{ matrix.python-version }}
+          if-no-files-found: warn
+          retention-days: 14
+          path: ml/pytest-junit.xml
 
   backend:
     runs-on: ubuntu-latest
@@ -36,6 +91,91 @@ jobs:
           cache: maven
       - name: Verify backend build, tests, RLS, and JaCoCo report
         run: ./mvnw clean verify
+      - name: Upload backend Surefire & JaCoCo reports
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: backend-test-reports
+          if-no-files-found: warn
+          retention-days: 14
+          path: |
+            backend/target/surefire-reports/**
+            backend/target/site/jacoco/**
+
+  postgres-matrix:
+    runs-on: ubuntu-latest
+    needs: [integrity, ml, backend]
+    strategy:
+      fail-fast: false
+      matrix:
+        pg-version: ['16', '17']
+        python-version: ['3.12', '3.15']
+    services:
+      postgres:
+        image: postgres:${{ matrix.pg-version }}
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: ci_ephemeral_scram_password_only
+          POSTGRES_INITDB_ARGS: "--auth-host=scram-sha-256 --auth-local=scram-sha-256"
+        options: >-
+          --health-cmd="pg_isready -U postgres"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=10
+        ports:
+          - 5432:5432
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+      - name: Verify bootstrap, V1-V12 migrations, SCRAM & real PG integration on PostgreSQL ${{ matrix.pg-version }} (Python ${{ matrix.python-version }})
+        env:
+          CRICKBRO_EXPECTED_PG_MAJOR: ${{ matrix.pg-version }}
+          CRICKBRO_REQUIRE_PG_TESTS: 'true'
+          PGHOST: 127.0.0.1
+          PGPORT: '5432'
+          PGUSER: postgres
+          PGPASSWORD: ci_ephemeral_scram_password_only
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y postgresql-common ca-certificates curl
+          if ! apt-cache show "postgresql-${{ matrix.pg-version }}" >/dev/null 2>&1; then
+            sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
+            sudo apt-get update
+          fi
+          # Prevent apt from auto-starting a local cluster that would conflict with the service container on port 5432.
+          printf '#!/bin/sh\nexit 101\n' | sudo tee /usr/sbin/policy-rc.d >/dev/null
+          sudo chmod +x /usr/sbin/policy-rc.d
+          sudo apt-get install -y "postgresql-${{ matrix.pg-version }}" "postgresql-client-${{ matrix.pg-version }}"
+          sudo rm -f /usr/sbin/policy-rc.d
+          export PATH="/usr/lib/postgresql/${{ matrix.pg-version }}/bin:$PATH"
+          psql -v ON_ERROR_STOP=1 -c "SELECT version();" -c "SHOW password_encryption;"
+          APP_PW="$(python -c 'import secrets; print(secrets.token_urlsafe(24))')"
+          ML_PW="$(python -c 'import secrets; print(secrets.token_urlsafe(24))')"
+          echo "::add-mask::$APP_PW"
+          echo "::add-mask::$ML_PW"
+          {
+            printf "\\set target_schema 'crickbro'\n"
+            printf "\\set app_password '%s'\n" "$APP_PW"
+            printf "\\set ml_ro_password '%s'\n" "$ML_PW"
+            cat scripts/supabase_bootstrap_roles.sql
+          } | psql -v ON_ERROR_STOP=1
+          for f in $(ls backend/src/main/resources/db/migration/V*.sql | sort -V); do
+            echo "Applying $f on PG ${{ matrix.pg-version }}..."
+            PGOPTIONS="-c search_path=crickbro,public" psql -v ON_ERROR_STOP=1 -f "$f"
+          done
+          {
+            printf "\\set target_schema 'crickbro'\n"
+            cat scripts/supabase_bootstrap_roles.sql
+          } | psql -v ON_ERROR_STOP=1
+          psql -v ON_ERROR_STOP=1 -c "SELECT rolname, rolconfig FROM pg_roles WHERE rolname IN ('crickbro_app','crickbro_ml_ro') ORDER BY rolname;"
+          PGPASSWORD="$APP_PW" psql -U crickbro_app -d postgres -v ON_ERROR_STOP=1 -tAc "SHOW search_path;" | grep -qx "crickbro, public"
+          PGPASSWORD="$ML_PW" psql -U crickbro_ml_ro -d postgres -v ON_ERROR_STOP=1 -tAc "SHOW search_path;" | grep -qx "crickbro, public"
+          BAD_GRANTS="$(psql -v ON_ERROR_STOP=1 -tAc "SELECT COUNT(*) FROM information_schema.role_table_grants WHERE table_schema='crickbro' AND grantee IN ('PUBLIC','anon','authenticated');")"
+          test "$BAD_GRANTS" = "0"
+          cd ml && pip install --require-hashes --no-deps -r requirements-dev.lock && pip install --no-deps -e . && pytest -v tests/test_postgres_integration.py
 
   frontend:
     runs-on: ubuntu-latest
@@ -44,15 +184,35 @@ jobs:
         working-directory: frontend
     steps:
       - uses: actions/checkout@v4
-      - uses: subosito/flutter-action@v2
+      - name: Set up Flutter (pinned to match frontend/Dockerfile)
+        # Pinned to verified upstream commit for subosito/flutter-action v2.24.0 (tag v2, 2026-12-13).
+        uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2.24.0
         with:
+          flutter-version: '3.50.4'
           channel: stable
           cache: true
       - name: Install Flutter dependencies
         run: flutter pub get
       - name: Analyze Flutter
-        run: flutter analyze --no-fatal-infos --no-fatal-warnings --no-pub
+        # Existing baseline has 84 info notices and 0 warnings/errors; fail on any warning or error.
+        run: flutter analyze --no-fatal-infos --no-pub
       - name: Run Flutter tests with coverage
         run: flutter test --coverage --no-pub
-      - name: Build Flutter web
-        run: flutter build web --no-pub
+      - name: Upload Flutter coverage report
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: frontend-coverage-report
+          if-no-files-found: warn
+          retention-days: 14
+          path: frontend/coverage/lcov.info
+      - name: Build Flutter HTTPS release web bundle and reject loopback URLs
+        run: |
+          flutter build web --release --no-pub \
+            --dart-define=CRICKBRO_API_BASE_URL=https://api.crickbro.example \
+            --dart-define=SUPABASE_URL=https://example.supabase.co \
+            --dart-define=SUPABASE_ANON_KEY=ci-placeholder-anon-key
+          if grep -qE "http://(localhost|127\.0\.0\.1)|127\.0\.0\.1:8080|localhost:8080" build/web/main.dart.js; then
+            echo "ERROR: loopback URL leaked into release main.dart.js"
+            exit 1
+          fi

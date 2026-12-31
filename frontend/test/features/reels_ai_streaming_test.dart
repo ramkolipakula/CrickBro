@@ -129,6 +129,7 @@ void main() {
     addTearDown(tester.view.resetPhysicalSize);
 
     final state = buildTestState();
+    state.enterDemoPreviewMode();
     await state.loadStreamingHub();
 
     var openedPlayer = false;
@@ -183,7 +184,7 @@ void main() {
     await tester.tap(find.text('Watch Live'));
     await tester.pumpAndSettle();
     expect(find.text('Watch Along Live'), findsOneWidget);
-    expect(find.text("Gill's fluent 90"), findsOneWidget);
+    expect(find.text('Sample batting highlight'), findsOneWidget);
 
     await tester.tap(find.text('Watch Now').first);
     await tester.pumpAndSettle();

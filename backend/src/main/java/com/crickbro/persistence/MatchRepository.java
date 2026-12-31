@@ -78,9 +78,21 @@ public interface MatchRepository extends JpaRepository<MatchEntity, UUID> {
 
     Optional<MatchEntity> findFirstByPayloadSha256AndCanonicalArchiveTrue(String payloadSha256);
 
+    @Query("""
+            SELECT m FROM MatchEntity m
+            WHERE m.source = :source
+              AND m.canonicalArchive = true
+              AND m.externalMatchId IS NOT NULL
+              AND LOWER(TRIM(m.externalMatchId)) = LOWER(TRIM(:externalMatchId))
+            """)
     Optional<MatchEntity> findFirstBySourceAndExternalMatchIdAndCanonicalArchiveTrue(
+            @Param("source") String source,
+            @Param("externalMatchId") String externalMatchId
+    );
+
+    Optional<MatchEntity> findFirstBySourceAndCanonicalMatchKeyAndCanonicalArchiveTrue(
             String source,
-            String externalMatchId
+            String canonicalMatchKey
     );
 
     Optional<MatchEntity> findFirstBySourceAndCricsheetMatchIdAndCanonicalArchiveTrue(

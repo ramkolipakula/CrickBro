@@ -214,7 +214,7 @@ class SettingsScreen extends StatelessWidget {
                 ListTile(
                   title: const Text('About'),
                   trailing: Text(
-                    'CrickBro · v2.4.1',
+                    'CrickBro · v1.0.0+1',
                     style: Theme.of(context).textTheme.bodySmall,
                   ),
                 ),

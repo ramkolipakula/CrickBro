@@ -219,7 +219,7 @@ class OfflineArchiveHarnessTest {
                 .replace("\"outcome\": { \"winner\": \"IND\", \"by\": { \"runs\": 4 } }",
                         "\"outcome\": { \"winner\": \"IND\", \"method\": \"D/L\", \"by\": { \"runs\": 4 } }");
         String missingInfo = validOneOverJson("T20", "international", "male", "T20I Series", "NZ", "SA", 15, 6,
-                ", \"missing\": { \"powerplays\": [\"all\"] }", "", "Auckland");
+                ", \"missing\": { \"innings\": [\"all\"] }", "", "Auckland");
         String innPenalty = validOneOverJson("T20", "club", "male", "Indian Premier League", "GT", "LSG", 16, 6,
                 "", ", \"penalty_runs\": { \"pre\": 5 }", "Ahmedabad");
         String missingDate = validOneOverJson("T20", "club", "male", "Indian Premier League", "CSK", "MI", 17, 6, "", "", "Chepauk")
@@ -278,11 +278,34 @@ class OfflineArchiveHarnessTest {
         assertThat(r1.report().formatMetrics()).isEqualTo(rRev.report().formatMetrics());
         assertThat(r1.report().phase24dApprovalSummary().decision()).isEqualTo("READY_FOR_PHASE_24D_REVIEW");
 
-        // CLI writes deterministic artifacts and rejects remote URLs
+        // CLI writes v2 provenance artifacts whose deterministic section matches r1 byte-for-byte
         Path outDir = tempDir.resolve("cli-out");
-        OfflineArchiveHarnessCli.main(new String[]{"--archive", zForward.toString(), "--out-dir", outDir.toString()});
-        assertThat(Files.readString(outDir.resolve("manifest.json"), StandardCharsets.UTF_8)).isEqualTo(r1.manifestJson());
-        assertThat(Files.readString(outDir.resolve("quality_report.json"), StandardCharsets.UTF_8)).isEqualTo(r1.reportJson());
+        OfflineArchiveHarnessCli.main(new String[]{
+                "--archive", zForward.toString(),
+                "--out-dir", outDir.toString(),
+                "--source-commit", "test-commit-sha"
+        });
+        String cliManifest = Files.readString(outDir.resolve("manifest.json"), StandardCharsets.UTF_8);
+        String cliReport = Files.readString(outDir.resolve("quality_report.json"), StandardCharsets.UTF_8);
+        com.fasterxml.jackson.databind.ObjectMapper om = new com.fasterxml.jackson.databind.ObjectMapper()
+                .configure(com.fasterxml.jackson.databind.SerializationFeature.ORDER_MAP_ENTRIES_BY_KEYS, true)
+                .enable(com.fasterxml.jackson.databind.SerializationFeature.INDENT_OUTPUT);
+        var mNode = (com.fasterxml.jackson.databind.node.ObjectNode) om.readTree(cliManifest);
+        var rNode = (com.fasterxml.jackson.databind.node.ObjectNode) om.readTree(cliReport);
+        assertThat(mNode.path("schemaVersion").asText()).isEqualTo("phase24d-manifest-v2");
+        assertThat(rNode.path("schemaVersion").asText()).isEqualTo("phase24d-quality-report-v2");
+        assertThat(mNode.path("runMetadata").path("sourceCommit").asText()).isEqualTo("test-commit-sha");
+        assertThat(mNode.path("runMetadata").path("harnessVersion").asText()).isEqualTo("2.0.0");
+        assertThat(mNode.path("runMetadata").path("runTimestamp").asText()).isNotBlank();
+        assertThat(mNode.path("runMetadata").path("cliCommand").asText()).contains("OfflineArchiveHarnessCli");
+        assertThat(mNode.path("deterministicContentSha256").asText()).isEqualTo(r1.manifest().deterministicContentSha256());
+        assertThat(rNode.path("deterministicContentSha256").asText()).isEqualTo(r1.report().deterministicContentSha256());
+        mNode.putNull("runMetadata");
+        rNode.putNull("runMetadata");
+        var r1M = (com.fasterxml.jackson.databind.node.ObjectNode) om.readTree(r1.deterministicManifestJson());
+        var r1R = (com.fasterxml.jackson.databind.node.ObjectNode) om.readTree(r1.deterministicReportJson());
+        assertThat(mNode).isEqualTo(r1M);
+        assertThat(rNode).isEqualTo(r1R);
 
         assertThatThrownBy(() -> OfflineArchiveHarnessCli.main(
                 new String[]{"--archive", "https://cricsheet.org/downloads/ipl_json.zip", "--out-dir", outDir.toString()}
@@ -405,6 +428,166 @@ class OfflineArchiveHarnessTest {
         assertThat(exclRes.report().overallEligibleMatches()).isZero();
         assertThat(exclRes.report().overallReconciliationRate()).isNull();
         assertThat(exclRes.report().phase24dApprovalSummary().decision()).isEqualTo("BLOCKED");
+    }
+
+    @Test
+    void categorizesNoResultMissingAndInvalidDatesAndOverlappingTextAccurately() throws Exception {
+        // Direct unit checks covering overlapping substrings ("validated" contains "date")
+        assertThat(OfflineArchiveHarness.categorizeReason(
+                "NO_RESULT match validated against raw totals and preserved, excluded from ML-eligible reconciled IDs"
+        )).isEqualTo("no_result");
+        assertThat(OfflineArchiveHarness.categorizeReason(
+                "Zero-delivery NO_RESULT match preserved but excluded from ML-eligible reconciled IDs"
+        )).isEqualTo("no_result");
+        assertThat(OfflineArchiveHarness.categorizeReason(
+                "Zero-delivery match preserved but excluded from ML-eligible reconciled IDs"
+        )).isEqualTo("zero_deliveries");
+        assertThat(OfflineArchiveHarness.categorizeReason(
+                "Missing info.dates on match with deliveries; cannot persist ball_events without fabricating event_timestamp (NOT NULL in V1)"
+        )).isEqualTo("missing_or_invalid_date");
+        assertThat(OfflineArchiveHarness.categorizeReason(
+                "Invalid info.dates value; cannot ingest without a valid match date or fabricate event_timestamp"
+        )).isEqualTo("missing_or_invalid_date");
+        assertThat(OfflineArchiveHarness.categorizeReason(
+                "Match contains runs.non_boundary deliveries (updated metadata count=1)"
+        )).isEqualTo("non_boundary_runs");
+
+        // End-to-end archive check: NO_RESULT + missing date + invalid date keep exact counts & distinct labels
+        OfflineArchiveHarness harness = new OfflineArchiveHarness();
+        String ok = validOneOverJson("T20", "club", "male", "Indian Premier League", "MI", "CSK", 1, 6, "", "", "Wankhede");
+        String noResult = validOneOverJson("T20", "club", "male", "Indian Premier League", "RR", "KKR", 2, 6, "", "", "Jaipur")
+                .replace("\"outcome\": { \"winner\": \"RR\", \"by\": { \"runs\": 4 } }", "\"outcome\": { \"result\": \"no result\" }");
+        String missingDate = validOneOverJson("T20", "club", "male", "Indian Premier League", "DC", "PBKS", 3, 6, "", "", "Delhi")
+                .replace("\"dates\": [\"2025-04-01\"],", "");
+        String invalidDate = validOneOverJson("T20", "club", "male", "Indian Premier League", "RCB", "SRH", 4, 6, "", "", "Bengaluru")
+                .replace("\"dates\": [\"2025-04-01\"],", "\"dates\": [\"2025-99-99\"],");
+
+        Path z = writeZip(tempDir.resolve("categorize.zip"), List.of(
+                Map.entry("1.json", ok),
+                Map.entry("2.json", noResult),
+                Map.entry("3.json", missingDate),
+                Map.entry("4.json", invalidDate)
+        ));
+        ValidationResult res = harness.validateArchive(z);
+        assertThat(res.report().quarantineBreakdown())
+                .containsEntry("EXCLUDED: no_result", 1)
+                .containsEntry("UNSUPPORTED_EVENT: missing_or_invalid_date", 2)
+                .doesNotContainKey("EXCLUDED: missing_or_invalid_date");
+        assertThat(res.report().overallEligibleMatches()).isEqualTo(3);
+        assertThat(res.report().datasetEligibilityReport().reconciledMatches()).isEqualTo(1);
+        assertThat(res.report().datasetEligibilityReport().excludedRecords()).isEqualTo(1);
+        assertThat(res.report().datasetEligibilityReport().unsupportedEventQuarantined()).isEqualTo(2);
+        assertThat(res.report().datasetEligibilityReport().mlEligibleMatches()).isEqualTo(1);
+        assertThat(res.report().phase24dApprovalSummary().minReconciliationRateThreshold()).isEqualTo(0.995d);
+    }
+
+    @Test
+    void preFlightGuardsRejectDlBeforeReplayAndWhitelistOnlyNonScoringInfoMissingWithWarnings() throws Exception {
+        OfflineArchiveHarness harness = new OfflineArchiveHarness();
+
+        // 1. D/L match where inn2 has an extra ball beyond the revised target would throw InvalidMatchStateException
+        //    ("Cannot apply event: match is already completed") if replayed first. Pre-flight MUST reject it as UNSUPPORTED_EVENT.
+        String dlOvershoot = validOneOverJson("ODI", "international", "male", "Bilateral ODI", "ZIM", "SCO", 20, 6, "", "", "Harare")
+                .replace("\"overs\": 1,", "\"overs\": 2,")
+                .replace("\"outcome\": { \"winner\": \"ZIM\", \"by\": { \"runs\": 4 } }",
+                        "\"outcome\": { \"winner\": \"ZIM\", \"method\": \"D/L\", \"by\": { \"runs\": 4 } }")
+                .replace("\"target\": { \"overs\": 1, \"runs\": 5 }",
+                        "\"target\": { \"overs\": 1, \"runs\": 1 }")
+                .replace("{ \"batter\": \"B2\", \"non_striker\": \"B3\", \"bowler\": \"A4\", \"runs\": { \"batter\": 0, \"extras\": 0, \"total\": 0 } },",
+                        "{ \"batter\": \"B2\", \"non_striker\": \"B3\", \"bowler\": \"A4\", \"runs\": { \"batter\": 2, \"extras\": 0, \"total\": 2 } },");
+
+        // 2. All 4 whitelisted non-scoring info.missing forms (incl. list-of-object powerplays) reconcile with warnings
+        String missUmpires = validOneOverJson("T20", "international", "male", "T20I Series", "A1", "B1", 21, 6,
+                ", \"missing\": [\"umpires\", \"umpires\"]", "", "G1");
+        String missPom = validOneOverJson("T20", "international", "male", "T20I Series", "A2", "B2", 22, 6,
+                ", \"missing\": [\"player_of_match\"]", "", "G2");
+        String missReviews = validOneOverJson("T20", "international", "male", "T20I Series", "A3", "B3", 23, 6,
+                ", \"missing\": [\"reviews\"]", "", "G3");
+        String missPowerplaysDict = validOneOverJson("ODI", "international", "male", "ODI Series", "A4", "B4", 24, 6,
+                ", \"missing\": [{\"powerplays\": {\"2\": [\"fielding\"]}}]", "", "G4");
+
+        // 3. Scoring-critical and mixed info.missing entries remain strictly QUARANTINED
+        String missScoring = validOneOverJson("T20", "international", "male", "T20I Series", "A5", "B5", 25, 6,
+                ", \"missing\": [\"deliveries\"]", "", "G5");
+        String missMixed = validOneOverJson("T20", "international", "male", "T20I Series", "A6", "B6", 26, 6,
+                ", \"missing\": [\"umpires\", \"outcome\"]", "", "G6");
+        String missUnknownKey = validOneOverJson("T20", "international", "male", "T20I Series", "A7", "B7", 27, 6,
+                ", \"missing\": [\"custom_unknown\"]", "", "G7");
+
+        Path z = writeZip(tempDir.resolve("preflight-and-missing.zip"), List.of(
+                Map.entry("dl.json", dlOvershoot),
+                Map.entry("m-ump.json", missUmpires),
+                Map.entry("m-pom.json", missPom),
+                Map.entry("m-rev.json", missReviews),
+                Map.entry("m-pp.json", missPowerplaysDict),
+                Map.entry("m-del.json", missScoring),
+                Map.entry("m-mix.json", missMixed),
+                Map.entry("m-unk.json", missUnknownKey)
+        ));
+
+        ValidationResult res = harness.validateArchive(z);
+        Map<String, OfflineArchiveHarness.ManifestEntry> byName = new LinkedHashMap<>();
+        for (var e : res.manifest().entries()) {
+            byName.put(e.sourceFilename(), e);
+        }
+
+        // D/L overshoot MUST be UNSUPPORTED_EVENT (never CRITICAL_MISMATCH)
+        assertThat(byName.get("dl.json").validationResult()).isEqualTo("UNSUPPORTED_EVENT");
+        assertThat(byName.get("dl.json").quarantineReasons()).anyMatch(r -> r.contains("Adjusted-method match (D/L)"));
+        assertThat(res.report().datasetEligibilityReport().criticalMismatches()).isZero();
+
+        // Non-scoring whitelisted omissions reconcile with explicit metadata warnings
+        assertThat(byName.get("m-ump.json").validationResult()).isEqualTo("RECONCILED");
+        assertThat(byName.get("m-ump.json").metadataWarnings())
+                .containsExactly("Non-scoring metadata omitted in info.missing: umpires");
+        assertThat(byName.get("m-pom.json").validationResult()).isEqualTo("RECONCILED");
+        assertThat(byName.get("m-pom.json").metadataWarnings())
+                .containsExactly("Non-scoring metadata omitted in info.missing: player_of_match");
+        assertThat(byName.get("m-rev.json").validationResult()).isEqualTo("RECONCILED");
+        assertThat(byName.get("m-rev.json").metadataWarnings())
+                .containsExactly("Non-scoring metadata omitted in info.missing: reviews");
+        assertThat(byName.get("m-pp.json").validationResult()).isEqualTo("RECONCILED");
+        assertThat(byName.get("m-pp.json").metadataWarnings())
+                .containsExactly("Non-scoring metadata omitted in info.missing: powerplays");
+        assertThat(res.report().metadataWarningCounts())
+                .containsEntry("Non-scoring metadata omitted in info.missing: umpires", 2) // m-ump + m-mix
+                .containsEntry("Non-scoring metadata omitted in info.missing: player_of_match", 1)
+                .containsEntry("Non-scoring metadata omitted in info.missing: reviews", 1)
+                .containsEntry("Non-scoring metadata omitted in info.missing: powerplays", 1);
+
+        // Scoring-critical, mixed, and unknown keys remain UNSUPPORTED_EVENT
+        assertThat(byName.get("m-del.json").validationResult()).isEqualTo("UNSUPPORTED_EVENT");
+        assertThat(byName.get("m-mix.json").validationResult()).isEqualTo("UNSUPPORTED_EVENT");
+        assertThat(byName.get("m-mix.json").quarantineReasons()).anyMatch(r -> r.contains("outcome"));
+        assertThat(byName.get("m-unk.json").validationResult()).isEqualTo("UNSUPPORTED_EVENT");
+    }
+
+    @Test
+    void v2SchemaSeparatesVariableRunMetadataFromDeterministicPayloadHash() throws Exception {
+        OfflineArchiveHarness harness = new OfflineArchiveHarness();
+        String ok = validOneOverJson("T20", "club", "male", "Indian Premier League", "MI", "CSK", 1, 6, "", "", "Wankhede");
+        Path z = writeZip(tempDir.resolve("prov.zip"), List.of(Map.entry("1082591.json", ok)));
+
+        var meta1 = OfflineArchiveHarness.RunMetadata.forCli("7349a304d469", "cmd run-a", "2026-12-26T15:00:00Z");
+        var meta2 = OfflineArchiveHarness.RunMetadata.forCli("7349a304d469", "cmd run-b", "2026-12-26T15:05:00Z");
+
+        ValidationResult r1 = harness.validateArchive(z, meta1);
+        ValidationResult r2 = harness.validateArchive(z, meta2);
+
+        assertThat(r1.manifest().schemaVersion()).isEqualTo("phase24d-manifest-v2");
+        assertThat(r1.report().schemaVersion()).isEqualTo("phase24d-quality-report-v2");
+        assertThat(r1.manifest().runMetadata().harnessVersion()).isEqualTo("2.0.0");
+        assertThat(r1.manifest().runMetadata().parserVersion()).isEqualTo("cricsheet-parser-v2");
+        assertThat(r1.manifest().runMetadata().classificationRuleVersion()).isEqualTo("phase24d-rules-v2");
+        assertThat(r1.manifest().runMetadata().sourceCommit()).isEqualTo("7349a304d469");
+        assertThat(r1.manifest().runMetadata().cliCommand()).isEqualTo("cmd run-a");
+        assertThat(r2.manifest().runMetadata().cliCommand()).isEqualTo("cmd run-b");
+
+        assertThat(r1.manifestJson()).isNotEqualTo(r2.manifestJson());
+        assertThat(r1.deterministicManifestJson()).isEqualTo(r2.deterministicManifestJson());
+        assertThat(r1.deterministicReportJson()).isEqualTo(r2.deterministicReportJson());
+        assertThat(r1.manifest().deterministicContentSha256()).isEqualTo(r2.manifest().deterministicContentSha256());
+        assertThat(r1.report().deterministicContentSha256()).isEqualTo(r2.report().deterministicContentSha256());
     }
 
     private static int indexOfSignature(byte[] data, byte[] sig) {

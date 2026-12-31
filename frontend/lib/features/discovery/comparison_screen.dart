@@ -89,6 +89,32 @@ class _ComparisonScreenState extends State<ComparisonScreen> {
   }
 
   @override
+  void didUpdateWidget(covariant ComparisonScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.initialTab != widget.initialTab ||
+        oldWidget.initialFirst != widget.initialFirst ||
+        oldWidget.initialSecond != widget.initialSecond) {
+      _tabIndex = widget.initialTab == 1 ? 1 : 0;
+      if (_tabIndex == 0) {
+        _playerAController.text = widget.initialFirst ?? '';
+        _playerBController.text = widget.initialSecond ?? '';
+        if (_playerAController.text.trim().isNotEmpty &&
+            _playerBController.text.trim().isNotEmpty) {
+          _compare();
+        }
+      } else {
+        _teamAController.text = widget.initialFirst ?? '';
+        _teamBController.text = widget.initialSecond ?? '';
+        if (_teamAController.text.trim().isNotEmpty &&
+            _teamBController.text.trim().isNotEmpty) {
+          _compare();
+        }
+      }
+      setState(() {});
+    }
+  }
+
+  @override
   void dispose() {
     _playerADebounce?.cancel();
     _playerBDebounce?.cancel();

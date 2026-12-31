@@ -220,7 +220,7 @@ class Phase16PostgresIntegrationTest extends PostgresIntegrationTestSupport {
                                 CREATE ROLE crickbro_ml_ro LOGIN PASSWORD 'crickbro_ml_ro_test' NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS;
                             END IF;
                             GRANT USAGE ON SCHEMA public TO crickbro_ml_ro;
-                            GRANT SELECT ON matches, innings, ball_events, dataset_versions TO crickbro_ml_ro;
+                            GRANT SELECT ON matches, innings, ball_events, dataset_versions, match_replacements TO crickbro_ml_ro;
                         END $$;
                         """);
             }

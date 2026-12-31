@@ -22,9 +22,27 @@ jobs:
           fetch-depth: 0
 
       - name: Secret scan repository (Gitleaks)
-        uses: gitleaks/gitleaks-action@v2
+        # Pinned to verified official upstream commit for gitleaks/gitleaks-action v2.3.9 (tag v2, 2025-04-17).
+        uses: gitleaks/gitleaks-action@ff98106e4c7b2bc287b24eaf42907196329070c7 # v2.3.9
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Verify protected engine & V1-V10 migration SHA-256 baseline
+        run: |
+          sha256sum -c <<'EOF'
+          2268fa13edeb3100955f358e546ec257a61829d9419a1a1dda815f6367265a14  backend/src/main/java/com/crickbro/domain/MatchEngine.java
+          bf5bb369d4e571b9096afa73d3f83a83f891bb81bf13fcd330ceb3c9656d4172  backend/src/main/java/com/crickbro/intelligence/WinProbabilityService.java
+          fe1fc7457f5dfa3b16f0423794f3440b4e10d493c072f33bf94afc2289c685b5  backend/src/main/resources/db/migration/V1__init_schema.sql
+          a675ff9d8806777cc7b5687b41df5ecb922ad680d17cd81ed4bd716118b1295e  backend/src/main/resources/db/migration/V2__cricket_intelligence_phase1.sql
+          07184b292783abc0bb3dd3183a8005139869f32b9cdf7399d729445c44aca15f  backend/src/main/resources/db/migration/V3__fan_engagement_and_ai.sql
+          87a7b452337312c7dd304aa8086169ca6d4284f3738f1f4615deebce6750c078  backend/src/main/resources/db/migration/V4__stage1_query_indexes.sql
+          604c9d07fdfdd5473de3aacc916c198519ac03e9e79092175e263f3f358a17d0  backend/src/main/resources/db/migration/V5__stage15_auth_ownership_and_rls.sql
+          9a263a1f06393087a8561e1fd91554bf11bcd6dddb0ffec07edd6d1b73bed62a  backend/src/main/resources/db/migration/V6__stage2_canonical_expansion.sql
+          fabb7ede17a3ea8aa3a4cbd8f5f4a8cd5d03e57085185cf2bf28f8cd426f8980  backend/src/main/resources/db/migration/V7__stage2_ml_registry_and_predictions.sql
+          0c79b1f4186044e2e143c53ee04b4cbacabb3e00361a5c67908086f7edb34761  backend/src/main/resources/db/migration/V8__stage2_audit_rls_hardening.sql
+          11fa5da0a91ae62c1d02c9b9fe02af5e41ffd376f9950aad7128001661c0d725  backend/src/main/resources/db/migration/V9__stage3_phase11_remediation.sql
+          b67368927c6e4f8854781747afb60a357bf4d95e816d4324a245d5ed736c9fbf  backend/src/main/resources/db/migration/V10__stage3_user_saved_and_notifications.sql
+          EOF
 
       - name: Set up Java 21
         uses: actions/setup-java@v4
@@ -55,16 +73,34 @@ jobs:
         with:
           python-version: '3.12'
 
-      - name: Verify Python ML bytecode & tests
+      - name: Verify Python 3.12 ML bytecode & tests
         working-directory: ml
         run: |
-          pip install -e ".[dev]"
+          python --version
+          pip install --require-hashes --no-deps -r requirements-dev.lock
+          pip install --no-deps -e .
           python -m compileall -q src tests
           pytest -v
 
-      - name: Set up Flutter
-        uses: subosito/flutter-action@v2
+      - name: Set up Python 3.15 (runtime image parity)
+        uses: actions/setup-python@v5
         with:
+          python-version: '3.15'
+
+      - name: Verify Python 3.15 ML bytecode & tests
+        working-directory: ml
+        run: |
+          python --version
+          pip install --require-hashes --no-deps -r requirements-dev.lock
+          pip install --no-deps -e .
+          python -m compileall -q src tests
+          pytest -v
+
+      - name: Set up Flutter (pinned to match frontend/Dockerfile)
+        # Pinned to verified upstream commit for subosito/flutter-action v2.24.0 (tag v2, 2026-12-13).
+        uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2.24.0
+        with:
+          flutter-version: '3.50.4'
           channel: stable
           cache: true
 
@@ -72,20 +108,32 @@ jobs:
         working-directory: frontend
         run: |
           flutter pub get
-          flutter analyze --no-fatal-infos --no-fatal-warnings --no-pub
+          # Existing baseline has 84 info notices and 0 warnings/errors; fail on any warning or error.
+          flutter analyze --no-fatal-infos --no-pub
           flutter test --coverage --no-pub
           flutter build web --release --no-pub \
             --dart-define=CRICKBRO_API_BASE_URL=https://api.crickbro.example \
             --dart-define=SUPABASE_URL=https://example.supabase.co \
             --dart-define=SUPABASE_ANON_KEY=ci-placeholder-anon-key
+          if grep -qE "http://(localhost|127\.0\.0\.1)|127\.0\.0\.1:8080|localhost:8080" build/web/main.dart.js; then
+            echo "ERROR: loopback URL leaked into release main.dart.js"
+            exit 1
+          fi
 
       - name: Verify ML & tournament simulation disabled by default
         run: |
           grep -q 'CRICKBRO_ML_ENABLED:false' backend/src/main/resources/application.yml
+          grep -q 'CRICKBRO_ML_ENABLED:false' backend/src/main/resources/application-supabase.yml
           grep -q 'CRICKBRO_ML_ENABLED=false' backend/Dockerfile
           grep -q 'CRICKBRO_ML_ENABLED=false' ml/Dockerfile
           grep -q 'CRICKBRO_TOURNAMENT_SIM_ENABLED=false' ml/Dockerfile
           grep -q 'CRICKET_API_POLLING_ENABLED:false' backend/src/main/resources/application-supabase.yml
+
+      - name: Verify Flyway migration ordering is contiguous V1..V12
+        run: |
+          actual="$(ls backend/src/main/resources/db/migration/V*.sql | xargs -n1 basename | sed -E 's/^V([0-9]+)__.*/\1/' | sort -n | tr '\n' ' ' | sed 's/ $//')"
+          echo "Detected migrations: $actual"
+          test "$actual" = "1 2 3 4 5 6 7 8 9 10 11 12"
 
       - name: Build backend Docker image (immutable SHA tag)
         id: build-backend-image
@@ -106,17 +154,70 @@ jobs:
             --build-arg SUPABASE_ANON_KEY=ci-placeholder-anon-key \
             -t "crickbro-web:${IMAGE_TAG}" ./frontend
 
-      - name: Smoke-test ML uvicorn /health & non-root UIDs
+      - name: Smoke-test ML uvicorn /health, read-only internal net & non-root UIDs
         if: ${{ !cancelled() && steps.build-backend-image.outcome == 'success' && steps.build-ml-image.outcome == 'success' }}
         run: |
           test "$(docker inspect -f '{{.Config.User}}' "crickbro-backend:${IMAGE_TAG}")" = "10001:10001"
           test "$(docker inspect -f '{{.Config.User}}' "crickbro-ml:${IMAGE_TAG}")" = "10001:10001"
-          docker run -d --name ml-smoke -p 127.0.0.1:8000:8000 "crickbro-ml:${IMAGE_TAG}"
-          trap 'docker rm -f ml-smoke' EXIT
-          sleep 3
-          curl -fsS http://127.0.0.1:8000/health | grep -q '"ml_enabled":false'
+          docker image inspect "crickbro-backend:${IMAGE_TAG}" "crickbro-ml:${IMAGE_TAG}" > "${RUNNER_TEMP}/image-inspect-backend-ml.json"
+          docker network create --internal crickbro-ml-smoke
+          trap 'docker rm -f ml-smoke >/dev/null 2>&1; docker network rm crickbro-ml-smoke >/dev/null 2>&1' EXIT
+          docker run -d --name ml-smoke --network crickbro-ml-smoke --read-only --tmpfs /tmp:size=64m,mode=1777 "crickbro-ml:${IMAGE_TAG}"
+          ready=0
+          for attempt in $(seq 1 15); do
+            if docker exec ml-smoke /usr/bin/python -c "import urllib.request, json; d=json.loads(urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=2).read()); print(json.dumps(d)); assert d['ml_enabled'] is False; assert d['tournament_sim_enabled'] is False"; then
+              ready=1
+              break
+            fi
+            sleep 1
+          done
+          test "$ready" = "1"
+
+      - name: Smoke-test non-root Web nginx /healthz (read-only + tmpfs)
+        if: ${{ !cancelled() && steps.build-web-image.outcome == 'success' }}
+        run: |
+          test "$(docker inspect -f '{{.Config.User}}' "crickbro-web:${IMAGE_TAG}")" = "101"
+          docker image inspect "crickbro-web:${IMAGE_TAG}" > "${RUNNER_TEMP}/image-inspect-web.json"
+          docker run -d --name web-smoke -p 127.0.0.1:8080:8080 \
+            --read-only \
+            --tmpfs /tmp:size=16m,mode=1777 \
+            --tmpfs /var/cache/nginx:size=32m,mode=1777 \
+            --tmpfs /var/run:size=4m,mode=1777 \
+            "crickbro-web:${IMAGE_TAG}"
+          trap 'docker rm -f web-smoke >/dev/null 2>&1' EXIT
+          ready=0
+          for attempt in $(seq 1 15); do
+            if curl -fsS http://127.0.0.1:8080/healthz | grep -qx "ok"; then
+              ready=1
+              break
+            fi
+            sleep 1
+          done
+          test "$ready" = "1"
+
+      - name: Assert security & build gates did not skip unexpectedly
+        if: ${{ !cancelled() && steps.build-backend-image.outcome == 'success' && steps.build-ml-image.outcome == 'success' && steps.build-web-image.outcome == 'success' }}
+        run: |
+          echo "All 3 container images built; Trivy gates must execute below without skipping."
+
+      # Export JSON report for archival right before the fail-closed exit-code: '1' gate below.
+      - name: Export Trivy JSON report (Backend image)
+        if: ${{ !cancelled() && steps.build-backend-image.outcome == 'success' }}
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        env:
+          TRIVY_IMAGE_SRC: docker
+        with:
+          image-ref: "crickbro-backend:${{ env.IMAGE_TAG }}"
+          format: json
+          output: "${{ runner.temp }}/trivy-backend.json"
+          exit-code: '0'
+          ignore-unfixed: false
+          vuln-type: 'os,library'
+          scanners: 'vuln,secret'
+          severity: 'CRITICAL,HIGH'
 
       - name: Trivy vulnerability & secret scan (HIGH/CRITICAL fail)
+        id: trivy-backend
         if: ${{ !cancelled() && steps.build-backend-image.outcome == 'success' }}
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         env:
@@ -130,7 +231,24 @@ jobs:
           scanners: 'vuln,secret'
           severity: 'CRITICAL,HIGH'
 
+      # Export JSON report for archival right before the fail-closed exit-code: '1' gate below.
+      - name: Export Trivy JSON report (ML image)
+        if: ${{ !cancelled() && steps.build-ml-image.outcome == 'success' }}
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        env:
+          TRIVY_IMAGE_SRC: docker
+        with:
+          image-ref: "crickbro-ml:${{ env.IMAGE_TAG }}"
+          format: json
+          output: "${{ runner.temp }}/trivy-ml.json"
+          exit-code: '0'
+          ignore-unfixed: false
+          vuln-type: 'os,library'
+          scanners: 'vuln,secret'
+          severity: 'CRITICAL,HIGH'
+
       - name: Trivy scan ML image (HIGH/CRITICAL fail)
+        id: trivy-ml
         if: ${{ !cancelled() && steps.build-ml-image.outcome == 'success' }}
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         env:
@@ -144,7 +262,24 @@ jobs:
           scanners: 'vuln,secret'
           severity: 'CRITICAL,HIGH'
 
+      # Export JSON report for archival right before the fail-closed exit-code: '1' gate below.
+      - name: Export Trivy JSON report (Web image)
+        if: ${{ !cancelled() && steps.build-web-image.outcome == 'success' }}
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        env:
+          TRIVY_IMAGE_SRC: docker
+        with:
+          image-ref: "crickbro-web:${{ env.IMAGE_TAG }}"
+          format: json
+          output: "${{ runner.temp }}/trivy-web.json"
+          exit-code: '0'
+          ignore-unfixed: false
+          vuln-type: 'os,library'
+          scanners: 'vuln,secret'
+          severity: 'CRITICAL,HIGH'
+
       - name: Trivy scan Web image (HIGH/CRITICAL fail)
+        id: trivy-web
         if: ${{ !cancelled() && steps.build-web-image.outcome == 'success' }}
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         env:
@@ -157,3 +292,133 @@ jobs:
           vuln-type: 'os,library'
           scanners: 'vuln,secret'
           severity: 'CRITICAL,HIGH'
+
+      - name: Require all 3 Trivy security scans to pass (no silent skip)
+        if: ${{ always() }}
+        run: |
+          test "${{ steps.trivy-backend.outcome }}" = "success"
+          test "${{ steps.trivy-ml.outcome }}" = "success"
+          test "${{ steps.trivy-web.outcome }}" = "success"
+
+      - name: Upload image inspect & Trivy JSON evidence
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: crickbro-security-evidence-${{ env.IMAGE_TAG }}
+          if-no-files-found: warn
+          retention-days: 30
+          path: |
+            ${{ runner.temp }}/image-inspect-backend-ml.json
+            ${{ runner.temp }}/image-inspect-web.json
+            ${{ runner.temp }}/trivy-backend.json
+            ${{ runner.temp }}/trivy-ml.json
+            ${{ runner.temp }}/trivy-web.json
+
+      - name: Generate release artifact SHA-256 checksums
+        run: |
+          sha256sum \
+            backend/target/crickbro-backend-1.0.0-SNAPSHOT.jar \
+            frontend/build/web/main.dart.js \
+            scripts/supabase_bootstrap_roles.sql \
+            backend/src/main/resources/db/migration/V11__tier1_identity_tiebreaker_provenance.sql \
+            backend/src/main/resources/db/migration/V12__tier2_replacements_revised_balls_outcome_method.sql \
+            > release-artifacts.sha256
+          cat release-artifacts.sha256
+
+      - name: Upload release checksums and JAR artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: crickbro-release-${{ env.IMAGE_TAG }}
+          retention-days: 30
+          path: |
+            release-artifacts.sha256
+            backend/target/crickbro-backend-1.0.0-SNAPSHOT.jar
+
+  postgres-matrix:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        pg-version: ['16', '17']
+        python-version: ['3.12', '3.15']
+    services:
+      postgres:
+        image: postgres:${{ matrix.pg-version }}
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: ci_ephemeral_scram_password_only
+          POSTGRES_INITDB_ARGS: "--auth-host=scram-sha-256 --auth-local=scram-sha-256"
+        options: >-
+          --health-cmd="pg_isready -U postgres"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=10
+        ports:
+          - 5432:5432
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+      - name: Verify bootstrap, V1-V12 migrations, SCRAM & real PG integration on PostgreSQL ${{ matrix.pg-version }} (Python ${{ matrix.python-version }})
+        env:
+          CRICKBRO_EXPECTED_PG_MAJOR: ${{ matrix.pg-version }}
+          CRICKBRO_REQUIRE_PG_TESTS: 'true'
+          PGHOST: 127.0.0.1
+          PGPORT: '5432'
+          PGUSER: postgres
+          PGPASSWORD: ci_ephemeral_scram_password_only
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y postgresql-common ca-certificates curl
+          if ! apt-cache show "postgresql-${{ matrix.pg-version }}" >/dev/null 2>&1; then
+            sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
+            sudo apt-get update
+          fi
+          # Prevent apt from auto-starting a local cluster that would conflict with the service container on port 5432.
+          printf '#!/bin/sh\nexit 101\n' | sudo tee /usr/sbin/policy-rc.d >/dev/null
+          sudo chmod +x /usr/sbin/policy-rc.d
+          sudo apt-get install -y "postgresql-${{ matrix.pg-version }}" "postgresql-client-${{ matrix.pg-version }}"
+          sudo rm -f /usr/sbin/policy-rc.d
+          export PATH="/usr/lib/postgresql/${{ matrix.pg-version }}/bin:$PATH"
+          psql -v ON_ERROR_STOP=1 -c "SELECT version();" -c "SHOW password_encryption;"
+          APP_PW="$(python -c 'import secrets; print(secrets.token_urlsafe(24))')"
+          ML_PW="$(python -c 'import secrets; print(secrets.token_urlsafe(24))')"
+          echo "::add-mask::$APP_PW"
+          echo "::add-mask::$ML_PW"
+          {
+            printf "\\set target_schema 'crickbro'\n"
+            printf "\\set app_password '%s'\n" "$APP_PW"
+            printf "\\set ml_ro_password '%s'\n" "$ML_PW"
+            cat scripts/supabase_bootstrap_roles.sql
+          } | psql -v ON_ERROR_STOP=1
+          for f in $(ls backend/src/main/resources/db/migration/V*.sql | sort -V); do
+            echo "Applying $f on PG ${{ matrix.pg-version }}..."
+            PGOPTIONS="-c search_path=crickbro,public" psql -v ON_ERROR_STOP=1 -f "$f"
+          done
+          {
+            printf "\\set target_schema 'crickbro'\n"
+            cat scripts/supabase_bootstrap_roles.sql
+          } | psql -v ON_ERROR_STOP=1
+          PGPASSWORD="$APP_PW" psql -U crickbro_app -d postgres -v ON_ERROR_STOP=1 -tAc "SHOW search_path;" | grep -qx "crickbro, public"
+          PGPASSWORD="$ML_PW" psql -U crickbro_ml_ro -d postgres -v ON_ERROR_STOP=1 -tAc "SHOW search_path;" | grep -qx "crickbro, public"
+          BAD_GRANTS="$(psql -v ON_ERROR_STOP=1 -tAc "SELECT COUNT(*) FROM information_schema.role_table_grants WHERE table_schema='crickbro' AND grantee IN ('PUBLIC','anon','authenticated');")"
+          test "$BAD_GRANTS" = "0"
+          cd ml && pip install --require-hashes --no-deps -r requirements-dev.lock && pip install --no-deps -e . && pytest -v tests/test_postgres_integration.py
+
+  release-gate:
+    runs-on: ubuntu-latest
+    needs: [verify-and-scan, postgres-matrix]
+    if: ${{ always() }}
+    permissions:
+      contents: read
+    steps:
+      - name: Require both verify-and-scan and postgres-matrix to succeed
+        run: |
+          echo "verify-and-scan result: ${{ needs.verify-and-scan.result }}"
+          echo "postgres-matrix result: ${{ needs.postgres-matrix.result }}"
+          test "${{ needs.verify-and-scan.result }}" = "success"
+          test "${{ needs.postgres-matrix.result }}" = "success"

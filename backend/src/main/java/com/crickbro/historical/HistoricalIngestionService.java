@@ -316,6 +316,15 @@ public class HistoricalIngestionService {
                                     outcome.mlEligible(),
                                     outcome.reasons()
                             );
+                            if (outcome.dataVersion() != null || !outcome.metadataWarnings().isEmpty()) {
+                                qualityReport.recordProvenanceMetadata(
+                                        outcome.dataVersion(),
+                                        entry.sourceName(),
+                                        outcome.summary() != null ? outcome.summary().matchId() : null,
+                                        outcome.canonicalMatchKey(),
+                                        outcome.metadataWarnings()
+                                );
+                            }
                             if (outcome.recordStatus() == RecordStatus.DUPLICATE) {
                                 skippedDuplicates++;
                                 if (outcome.payloadSha256() != null) {
@@ -354,13 +363,21 @@ public class HistoricalIngestionService {
                             }
                         }
                     } catch (Exception ex) {
-                        failed++;
-                        errors.add(sanitizeEntryError(entry.sourceName(), ex));
-                        RecordStatus errStatus = (ex instanceof UnsupportedCricketRuleException
-                                || ex instanceof IllegalArgumentException)
-                                ? RecordStatus.UNSUPPORTED_EVENT
-                                : RecordStatus.CRITICAL_MISMATCH;
-                        qualityReport.record(peekFormatBucket(entry.jsonContent()), errStatus);
+                        if (isCanonicalIdentityUniqueViolation(ex)) {
+                            skippedDuplicates++;
+                            hashConflicts++;
+                            String conflictMsg = entry.sourceName() + ": Duplicate canonical identity rejected by database uniqueness constraint";
+                            errors.add(conflictMsg);
+                            qualityReport.record(peekFormatBucket(entry.jsonContent()), RecordStatus.DUPLICATE, null, true);
+                        } else {
+                            failed++;
+                            errors.add(sanitizeEntryError(entry.sourceName(), ex));
+                            RecordStatus errStatus = (ex instanceof UnsupportedCricketRuleException
+                                    || ex instanceof IllegalArgumentException)
+                                    ? RecordStatus.UNSUPPORTED_EVENT
+                                    : RecordStatus.CRITICAL_MISMATCH;
+                            qualityReport.record(peekFormatBucket(entry.jsonContent()), errStatus);
+                        }
                     }
                     if (jobId != null) {
                         renewJobHeartbeat(jobId, operatorId);
@@ -861,6 +878,23 @@ public class HistoricalIngestionService {
         return safeName + ": Match ingestion failed due to unexpected processing error";
     }
 
+    private static boolean isCanonicalIdentityUniqueViolation(Throwable t) {
+        Throwable cursor = t;
+        int depth = 0;
+        while (cursor != null && depth++ < 16) {
+            if (cursor instanceof SQLException sqlEx && "23505".equals(sqlEx.getSQLState())) {
+                String msg = (sqlEx.getMessage() != null ? sqlEx.getMessage() : "").toLowerCase(Locale.ROOT);
+                if (msg.contains("uq_matches_source_canonical_key")
+                        || msg.contains("uq_matches_source_external_id_lower")
+                        || msg.contains("uq_matches_source_cricsheet_id")) {
+                    return true;
+                }
+            }
+            cursor = cursor.getCause();
+        }
+        return false;
+    }
+
     private static boolean hasCause(Throwable t, Class<? extends Throwable> targetType) {
         Throwable cursor = t;
         int depth = 0;
@@ -922,17 +956,19 @@ public class HistoricalIngestionService {
         String secondaryNaturalKey = naturalKey == null ? buildSecondaryNaturalMatchKeyWithoutNumber(parsed) : null;
 
         // Acquire advisory locks in deterministic lexicographical order to prevent deadlock inversion.
+        String normalizedExtId = externalMatchId.trim().toLowerCase(Locale.ROOT);
+        String normalizedLegacyExtId = legacyRawExtId.trim().toLowerCase(Locale.ROOT);
         if (jdbcTemplate != null) {
             TreeSet<String> lockKeys = new TreeSet<>();
-            lockKeys.add("CRICSHEET_ARCHIVE:" + externalMatchId);
+            lockKeys.add("CRICSHEET_ARCHIVE:" + normalizedExtId);
             if (cricsheetMatchId != null) {
                 lockKeys.add("CRICSHEET_ID:" + cricsheetMatchId);
             }
             if (numericPrefixCandidate != null && !numericPrefixCandidate.equals(cricsheetMatchId)) {
                 lockKeys.add("CRICSHEET_ID:" + numericPrefixCandidate);
             }
-            if (!legacyRawExtId.equals(externalMatchId)) {
-                lockKeys.add("CRICSHEET_ARCHIVE:" + legacyRawExtId);
+            if (!normalizedLegacyExtId.equals(normalizedExtId)) {
+                lockKeys.add("CRICSHEET_ARCHIVE:" + normalizedLegacyExtId);
             }
             if (naturalKey != null) {
                 lockKeys.add("CRICSHEET_MATCH_KEY:" + naturalKey);
@@ -970,13 +1006,17 @@ public class HistoricalIngestionService {
                 }
             }
         }
+        if (existingByIdentity.isEmpty() && numericIdentityKey != null) {
+            existingByIdentity = matchRepository
+                    .findFirstBySourceAndCanonicalMatchKeyAndCanonicalArchiveTrue("CRICSHEET_ARCHIVE", numericIdentityKey.toLowerCase(Locale.ROOT));
+        }
         if (existingByIdentity.isEmpty()) {
             existingByIdentity = matchRepository
-                    .findFirstBySourceAndExternalMatchIdAndCanonicalArchiveTrue("CRICSHEET_ARCHIVE", externalMatchId);
+                    .findFirstBySourceAndExternalMatchIdAndCanonicalArchiveTrue("CRICSHEET_ARCHIVE", normalizedExtId);
         }
-        if (existingByIdentity.isEmpty() && !legacyRawExtId.equals(externalMatchId)) {
+        if (existingByIdentity.isEmpty() && !normalizedLegacyExtId.equals(normalizedExtId)) {
             existingByIdentity = matchRepository
-                    .findFirstBySourceAndExternalMatchIdAndCanonicalArchiveTrue("CRICSHEET_ARCHIVE", legacyRawExtId);
+                    .findFirstBySourceAndExternalMatchIdAndCanonicalArchiveTrue("CRICSHEET_ARCHIVE", normalizedLegacyExtId);
         }
         if (existingByIdentity.isEmpty() && naturalKey != null) {
             String t1 = parsed.teamA().trim().toLowerCase(Locale.ROOT);
@@ -1028,6 +1068,30 @@ public class HistoricalIngestionService {
                     parsed.competition(), parsed.matchDate() != null ? parsed.matchDate().getYear() : null, parsed.payloadSha256());
         }
 
+        // Evaluate pre-flight guards BEFORE MatchEngine replay so unsupported D/L/revised-overs/etc.
+        // are deterministically quarantined as UNSUPPORTED_EVENT instead of failing mid-replay.
+        List<String> preFlightReasons = reconciliationAdapter.evaluatePreFlightGuards(parsed, bucket);
+        if (!preFlightReasons.isEmpty()) {
+            String reason = sourceName + ": " + RecordStatus.UNSUPPORTED_EVENT + " - " + String.join("; ", preFlightReasons);
+            return new SingleImportOutcome(
+                    false,
+                    RecordStatus.UNSUPPORTED_EVENT,
+                    bucket,
+                    false,
+                    false,
+                    preFlightReasons,
+                    reason,
+                    null,
+                    parsed.competition(),
+                    parsed.matchDate() != null ? parsed.matchDate().getYear() : null,
+                    parsed.payloadSha256()
+            );
+        }
+        List<String> nonScoringWarnings = reconciliationAdapter.extractNonScoringMissingWarnings(parsed);
+        if (!nonScoringWarnings.isEmpty()) {
+            log.info("{}: {}", sourceName, String.join("; ", nonScoringWarnings));
+        }
+
         // Validate full replayability through MatchEngine and reconcile before persisting
         MatchState replayed = replayService.dryRunParsedMatch(tempId, parsed);
         ReconciliationResult reconciliation = reconciliationAdapter.reconcileWithReplayedState(parsed, replayed);
@@ -1073,6 +1137,7 @@ public class HistoricalIngestionService {
         matchRepository.flush();
         Map<String, UUID> playerIds = replayService.registerPlayersForParsedMatch(parsed);
         linkCanonicalMetadata(match.getId(), parsed);
+        persistRevisedInningsLegalBalls(match.getId(), parsed);
         List<BallEvent> boundEvents = rebindEventsForMatch(match.getId(), parsed.events());
         List<ParsedSuperOverEvent> boundSuperOverDeliveries = rebindSuperOverDeliveriesForMatch(match.getId(), parsed.superOverDeliveries());
 
@@ -1139,7 +1204,11 @@ public class HistoricalIngestionService {
             working = matchEngine.apply(working, boundEvent);
             var innState = working.innings(boundEvent.inningsNumber());
             BallEvent normalized = innState.deliveries().get(innState.deliveries().size() - 1);
-            entities.add(BallEventEntity.fromDomain(normalized, now));
+            BallEventEntity entity = BallEventEntity.fromDomain(normalized, now);
+            if (parsed.isNonBoundary(ev.inningsNumber(), false, 0, ev.eventSequence())) {
+                entity.setNonBoundary(true);
+            }
+            entities.add(entity);
         }
 
         if (!entities.isEmpty()) {
@@ -1147,7 +1216,8 @@ public class HistoricalIngestionService {
             ballEventRepository.flush();
         }
 
-        persistSuperOverInningsAndEvents(match.getId(), parsed.superOverInningsMetadata(), boundSuperOverDeliveries, playerIds, now);
+        persistSuperOverInningsAndEvents(match.getId(), parsed.superOverInningsMetadata(), boundSuperOverDeliveries, parsed, playerIds, now);
+        persistMatchReplacements(match.getId(), parsed.replacements(), playerIds, now);
 
         boolean preserveTieBreaker = parsed.outcomeType() == MatchOutcomeType.TIE
                 && parsed.metadata() != null
@@ -1165,6 +1235,25 @@ public class HistoricalIngestionService {
             match.setWinnerTeam(parsed.winnerTeam());
             match.setResultSummary(truncateFielderOrSummary("resultSummary", parsed.resultSummary(), 255));
         }
+        if (match.getOutcomeType() == MatchOutcomeType.TIE && parsed.metadata() != null) {
+            String tbMethod = parsed.metadata().tieBreakerMethod();
+            String tbWinner = parsed.metadata().tieBreakerWinner();
+            match.setTieBreakerMethod(tbMethod != null && !tbMethod.isBlank() ? tbMethod.trim() : null);
+            match.setTieBreakerWinner(tbWinner != null && !tbWinner.isBlank() ? tbWinner.trim() : null);
+        } else {
+            match.setTieBreakerMethod(null);
+            match.setTieBreakerWinner(null);
+        }
+        String rawOutcomeMethod = parsed.metadata() != null ? parsed.metadata().outcomeMethod() : null;
+        if (rawOutcomeMethod != null && !rawOutcomeMethod.isBlank()) {
+            String trimmedMethod = rawOutcomeMethod.trim();
+            if (!CricsheetParser.isApprovedOutcomeMethod(trimmedMethod)) {
+                throw new IllegalArgumentException("Unsupported outcome.method for persistence: " + trimmedMethod);
+            }
+            match.setOutcomeMethod(trimmedMethod);
+        } else {
+            match.setOutcomeMethod(null);
+        }
         match.setUpdatedAt(now);
         matchRepository.save(match);
 
@@ -1177,6 +1266,10 @@ public class HistoricalIngestionService {
         String excludedNote = reconciliation.status() == RecordStatus.EXCLUDED && !reconciliation.reasons().isEmpty()
                 ? sourceName + ": EXCLUDED (preserved, not ML-eligible) - " + String.join("; ", reconciliation.reasons())
                 : null;
+        String dataVersion = parsed.metadata() != null ? parsed.metadata().dataVersion() : null;
+        String canonicalKey = cricsheetMatchId != null
+                ? cricsheetMatchId.toLowerCase(Locale.ROOT)
+                : (numericPrefixCandidate != null ? numericPrefixCandidate.toLowerCase(Locale.ROOT) : normalizedExtId);
         return new SingleImportOutcome(
                 false,
                 reconciliation.status(),
@@ -1195,7 +1288,10 @@ public class HistoricalIngestionService {
                 ),
                 parsed.competition(),
                 seasonYear,
-                parsed.payloadSha256()
+                parsed.payloadSha256(),
+                dataVersion,
+                canonicalKey,
+                nonScoringWarnings
         );
     }
 
@@ -1548,8 +1644,27 @@ public class HistoricalIngestionService {
             ImportedMatchSummary summary,
             String competition,
             Integer seasonYear,
-            String payloadSha256
+            String payloadSha256,
+            String dataVersion,
+            String canonicalMatchKey,
+            List<String> metadataWarnings
     ) {
+        SingleImportOutcome(
+                boolean duplicate,
+                RecordStatus recordStatus,
+                String formatBucket,
+                boolean hashConflict,
+                boolean mlEligible,
+                List<String> reasons,
+                String rejectionReason,
+                ImportedMatchSummary summary,
+                String competition,
+                Integer seasonYear,
+                String payloadSha256
+        ) {
+            this(duplicate, recordStatus, formatBucket, hashConflict, mlEligible, reasons,
+                    rejectionReason, summary, competition, seasonYear, payloadSha256, null, null, List.of());
+        }
     }
 
     public record ImportedMatchSummary(
@@ -1565,10 +1680,76 @@ public class HistoricalIngestionService {
         }
     }
 
+    void persistRevisedInningsLegalBalls(UUID matchId, ParsedCricsheetMatch parsed) {
+        if (parsed.inningsMetadata() == null || parsed.inningsMetadata().isEmpty()) {
+            return;
+        }
+        int bpo = (parsed.metadata() != null && parsed.metadata().ballsPerOver() != null && parsed.metadata().ballsPerOver() > 0)
+                ? parsed.metadata().ballsPerOver()
+                : CricsheetParser.DEFAULT_BALLS_PER_OVER;
+        Integer scheduledMaxBalls = parsed.oversPerInnings() != null ? parsed.oversPerInnings() * bpo : null;
+        for (ParsedInningsMeta meta : parsed.inningsMetadata()) {
+            if (meta.isSuperOver() || meta.revisedMaxLegalBalls() == null) {
+                continue;
+            }
+            // Only persist revised_max_legal_balls when genuinely different from the scheduled format limit
+            // (Cricsheet emits target.overs == info.overs on ~92% of normal unrevised chases).
+            if (scheduledMaxBalls != null && meta.revisedMaxLegalBalls().equals(scheduledMaxBalls)) {
+                continue;
+            }
+            inningsRepository.findByMatchIdAndInningsNumber(matchId, meta.inningsNumber()).ifPresent(ie -> {
+                ie.setRevisedMaxLegalBalls(meta.revisedMaxLegalBalls());
+                inningsRepository.save(ie);
+            });
+        }
+    }
+
+    private void persistMatchReplacements(
+            UUID matchId,
+            List<CricsheetParser.ParsedReplacement> replacements,
+            Map<String, UUID> playerIds,
+            Instant now
+    ) {
+        if (jdbcTemplate == null || replacements == null || replacements.isEmpty()) {
+            return;
+        }
+        java.time.OffsetDateTime ts = java.time.OffsetDateTime.ofInstant(now, java.time.ZoneOffset.UTC);
+        for (CricsheetParser.ParsedReplacement rep : replacements) {
+            UUID playerInId = rep.playerInName() != null ? playerIds.get(rep.playerInName()) : null;
+            UUID playerOutId = rep.playerOutName() != null ? playerIds.get(rep.playerOutName()) : null;
+            jdbcTemplate.update(
+                    """
+                    INSERT INTO match_replacements (
+                        id, match_id, innings_number, is_super_over, super_over_round,
+                        event_sequence, replacement_index, scope, reason, role_name, team_name,
+                        player_in_name, player_out_name, player_in_id, player_out_id, created_at
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    UUID.randomUUID(),
+                    matchId,
+                    rep.inningsNumber(),
+                    rep.isSuperOver(),
+                    rep.superOverRound(),
+                    rep.eventSequence(),
+                    rep.replacementIndex(),
+                    rep.scope(),
+                    rep.reason(),
+                    rep.roleName(),
+                    rep.teamName(),
+                    rep.playerInName(),
+                    rep.playerOutName(),
+                    playerInId,
+                    playerOutId,
+                    ts
+            );
+        }
+    }
+
     private void persistSuperOverInningsAndEvents(
             UUID matchId,
             List<ParsedInningsMeta> superOverInningsMetadata,
             List<ParsedSuperOverEvent> superOverDeliveries,
+            ParsedCricsheetMatch parsed,
             Map<String, UUID> playerIds,
             Instant now
     ) {
@@ -1607,8 +1788,8 @@ public class HistoricalIngestionService {
                         wides_runs, noballs_runs, byes_runs, legbyes_runs, penalty_runs,
                         total_runs, legal_delivery, wicket, dismissal_type, dismissed_batter,
                         next_batter, fielder_names, event_timestamp, created_at,
-                        is_super_over, super_over_round
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, true, ?)
+                        is_super_over, super_over_round, non_boundary
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, true, ?, ?)
                     """,
                     ev.eventId(),
                     ev.idempotencyKey(),
@@ -1641,7 +1822,8 @@ public class HistoricalIngestionService {
                     ev.fielderNames(),
                     java.time.OffsetDateTime.ofInstant(ev.eventTimestamp(), java.time.ZoneOffset.UTC),
                     ts,
-                    so.superOverRound()
+                    so.superOverRound(),
+                    parsed.isNonBoundary(ev.inningsNumber(), true, so.superOverRound(), ev.eventSequence())
             );
         }
     }

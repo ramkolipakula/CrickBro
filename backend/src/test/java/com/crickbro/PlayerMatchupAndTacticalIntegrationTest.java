@@ -11,11 +11,13 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 
 import java.nio.charset.StandardCharsets;
+import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -36,6 +38,9 @@ class PlayerMatchupAndTacticalIntegrationTest extends PostgresIntegrationTestSup
 
     @Autowired
     private BowlingAllocationPredictor bowlingAllocationPredictor;
+
+    @Autowired
+    private JdbcTemplate jdbcTemplate;
 
     @Test
     void computesAuthenticBatterVsBowlerStatsWithFiltersDedupAndTacticalPrecedents() throws Exception {
@@ -265,6 +270,11 @@ class PlayerMatchupAndTacticalIntegrationTest extends PostgresIntegrationTestSup
                     "dates": ["2024-05-01"],
                     "teams": ["Mumbai", "Chennai"],
                     "venue": "Wankhede Stadium",
+                    "registry": {
+                      "people": {
+                        "JJ Bumrah": "462411b3"
+                      }
+                    },
                     "outcome": { "winner": "Mumbai", "by": { "runs": 12 } }
                   },
                   "innings": [
@@ -344,5 +354,99 @@ class PlayerMatchupAndTacticalIntegrationTest extends PostgresIntegrationTestSup
         BowlingAllocationPredictor.PatternContext ctx = bowlingAllocationPredictor.loadHistoricalPatternContext(deathSituation, 19);
         assertThat(ctx.phaseSampleSize()).isGreaterThan(0);
         assertThat(ctx.strikeBowlerDeathShare()).isGreaterThan(0.0);
+    }
+
+    @Test
+    void unkeyedDuplicateBowlerRemainsExplicitlyAmbiguousWithoutSilentMerge() throws Exception {
+        String matchWithoutRegistry = """
+                {
+                  "info": {
+                    "match_type": "T20",
+                    "overs": 1,
+                    "season": "2024",
+                    "event": { "name": "Ambiguity Check Cup" },
+                    "dates": ["2024-06-01"],
+                    "teams": ["Iso Alpha", "Iso Beta"],
+                    "venue": "Iso Ground",
+                    "outcome": { "winner": "Iso Alpha", "by": { "runs": 5 } }
+                  },
+                  "innings": [
+                    {
+                      "team": "Iso Alpha",
+                      "overs": [
+                        {
+                          "over": 0,
+                          "deliveries": [
+                            { "batter": "ZZ TestBatter", "non_striker": "ZZ TestPartner", "bowler": "ZZ TestBowler", "runs": { "batter": 1, "extras": 0, "total": 1 } }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+                """;
+        String matchWithRegistry = """
+                {
+                  "info": {
+                    "match_type": "T20",
+                    "overs": 1,
+                    "season": "2024",
+                    "event": { "name": "Ambiguity Check Cup" },
+                    "dates": ["2024-06-02"],
+                    "teams": ["Iso Alpha", "Iso Beta"],
+                    "venue": "Iso Ground",
+                    "registry": {
+                      "people": {
+                        "ZZ TestBowler": "zz88test"
+                      }
+                    },
+                    "outcome": { "winner": "Iso Alpha", "by": { "runs": 6 } }
+                  },
+                  "innings": [
+                    {
+                      "team": "Iso Alpha",
+                      "overs": [
+                        {
+                          "over": 0,
+                          "deliveries": [
+                            { "batter": "ZZ TestBatter", "non_striker": "ZZ TestPartner", "bowler": "ZZ TestBowler", "runs": { "batter": 2, "extras": 0, "total": 2 } }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+                """;
+
+        UUID m1 = null;
+        UUID m2 = null;
+        try {
+            MvcResult r1 = mockMvc.perform(multipart("/api/historical/import/batch")
+                            .file(new MockMultipartFile("files", "iso-unkeyed.json", "application/json", matchWithoutRegistry.getBytes(StandardCharsets.UTF_8)))
+                            .header("Authorization", JwtTestHelper.defaultBearerToken()))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.importedCount").value(1))
+                    .andReturn();
+            m1 = UUID.fromString(objectMapper.readTree(r1.getResponse().getContentAsString()).get("importedMatches").get(0).get("matchId").asText());
+
+            MvcResult r2 = mockMvc.perform(multipart("/api/historical/import/batch")
+                            .file(new MockMultipartFile("files", "iso-keyed.json", "application/json", matchWithRegistry.getBytes(StandardCharsets.UTF_8)))
+                            .header("Authorization", JwtTestHelper.defaultBearerToken()))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.importedCount").value(1))
+                    .andReturn();
+            m2 = UUID.fromString(objectMapper.readTree(r2.getResponse().getContentAsString()).get("importedMatches").get(0).get("matchId").asText());
+
+            mockMvc.perform(get("/api/historical/matchups")
+                            .param("batter", "ZZ TestBatter")
+                            .param("bowler", "ZZ TestBowler"))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.hasHistoricalData").value(false))
+                    .andExpect(jsonPath("$.ambiguousBowlerCandidates.length()").value(2));
+        } finally {
+            if (m1 != null) jdbcTemplate.update("DELETE FROM matches WHERE id = ?", m1);
+            if (m2 != null) jdbcTemplate.update("DELETE FROM matches WHERE id = ?", m2);
+            jdbcTemplate.update("DELETE FROM players WHERE normalized_name IN ('zz testbowler', 'zz testbatter', 'zz testpartner')");
+        }
     }
 }

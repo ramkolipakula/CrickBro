@@ -43,6 +43,14 @@ public final class CricsheetReconciliationAdapter {
     public static final Set<String> TRACKED_BUCKETS = Set.of(
             "IPL", "T20I", "ODI", WOMENS_BUCKET, T20_DOMESTIC_BUCKET, ODM_BUCKET, TEST_BUCKET, MDM_BUCKET, UNKNOWN_FORMAT
     );
+    /**
+     * Demonstrably non-scoring Cricsheet {@code info.missing} metadata keys verified across
+     * IPL/T20I/ODI archives. Omissions are recorded as provenance warnings without quarantining.
+     * Scoring-critical or unknown keys remain strictly quarantined.
+     */
+    public static final Set<String> NON_SCORING_MISSING_METADATA_FIELDS = Set.of(
+            "umpires", "player_of_match", "reviews", "powerplays"
+    );
 
     /**
      * Mutually exclusive terminal record statuses in deterministic precedence order:
@@ -178,6 +186,9 @@ public final class CricsheetReconciliationAdapter {
         private final List<String> mlEligibleMatchIds = new ArrayList<>();
         private final List<String> preservedExcludedMatchIds = new ArrayList<>();
         private final Map<String, List<String>> preservedExclusionReasons = new LinkedHashMap<>();
+        private final java.util.Set<String> cricsheetDataVersions = new java.util.TreeSet<>();
+        private final Map<String, Integer> metadataWarningCounts = new java.util.TreeMap<>();
+        private final List<Map<String, Object>> metadataWarningsByMatch = new ArrayList<>();
         private int duplicateConflicts;
 
         public QualityReport() {
@@ -235,6 +246,24 @@ public final class CricsheetReconciliationAdapter {
         public List<String> getMlEligibleMatchIds() { return Collections.unmodifiableList(mlEligibleMatchIds); }
         public List<String> getPreservedExcludedMatchIds() { return Collections.unmodifiableList(preservedExcludedMatchIds); }
         public Map<String, List<String>> getPreservedExclusionReasons() { return Collections.unmodifiableMap(preservedExclusionReasons); }
+        public void recordProvenanceMetadata(String dataVersion, String sourceFilename, UUID matchId, String canonicalMatchKey, List<String> warnings) {
+            if (dataVersion != null && !dataVersion.isBlank()) {
+                cricsheetDataVersions.add(dataVersion.trim());
+            }
+            if (warnings != null && !warnings.isEmpty()) {
+                for (String w : warnings) {
+                    if (w != null && !w.isBlank()) {
+                        metadataWarningCounts.merge(w, 1, Integer::sum);
+                    }
+                }
+                Map<String, Object> entry = new LinkedHashMap<>();
+                entry.put("sourceFilename", sourceFilename);
+                entry.put("matchId", matchId != null ? matchId.toString() : null);
+                entry.put("canonicalMatchKey", canonicalMatchKey);
+                entry.put("warnings", List.copyOf(warnings));
+                metadataWarningsByMatch.add(entry);
+            }
+        }
         public int getDuplicateConflicts() { return duplicateConflicts; }
         public FormatBucketCounts getOverall() { return overall; }
         public Map<String, FormatBucketCounts> getByFormat() { return Collections.unmodifiableMap(byFormat); }
@@ -266,6 +295,13 @@ public final class CricsheetReconciliationAdapter {
             root.put("reconciledMatchBuckets", new LinkedHashMap<>(reconciledMatchBuckets));
             root.put("mlEligibleMatches", mlEligibleMatchIds.size());
             root.put("mlEligibleMatchIds", List.copyOf(mlEligibleMatchIds));
+            root.put("coverageSchemaVersion", 1);
+            root.put("parserVersion", "cricsheet-parser-v2");
+            root.put("cricsheetDataVersion", List.copyOf(cricsheetDataVersions));
+            Map<String, Object> warningsObj = new LinkedHashMap<>();
+            warningsObj.put("warningCounts", new java.util.TreeMap<>(metadataWarningCounts));
+            warningsObj.put("byMatch", List.copyOf(metadataWarningsByMatch));
+            root.put("metadataWarnings", warningsObj);
             return root;
         }
     }
@@ -474,6 +510,41 @@ public final class CricsheetReconciliationAdapter {
         return reconcileWithReplayedState(parsed, replayed);
     }
 
+    /**
+     * Public pre-flight guard evaluation so callers (e.g., OfflineArchiveHarness, HistoricalIngestionService)
+     * reject unsupported D/L, revised-overs, non-6-ball, missing-date, and scoring-critical info.missing
+     * records BEFORE entering MatchEngine replay.
+     */
+    public List<String> evaluatePreFlightGuards(ParsedCricsheetMatch parsed, String bucket) {
+        if (parsed == null) {
+            return List.of();
+        }
+        return runPreFlightGuards(parsed, bucket != null ? bucket : UNKNOWN_FORMAT);
+    }
+
+    /**
+     * Extracts deterministic provenance warnings for whitelisted non-scoring {@code info.missing}
+     * omissions (never returns scoring-critical keys).
+     */
+    public List<String> extractNonScoringMissingWarnings(ParsedCricsheetMatch parsed) {
+        if (parsed == null || parsed.metadata() == null || !parsed.metadata().missingDataFlagged()) {
+            return List.of();
+        }
+        List<String> fields = parsed.metadata().missingFields();
+        if (fields == null || fields.isEmpty()) {
+            return List.of();
+        }
+        List<String> warnings = new ArrayList<>();
+        for (String f : fields) {
+            String norm = f != null ? f.trim().toLowerCase(Locale.ROOT) : "";
+            if (!norm.isEmpty() && NON_SCORING_MISSING_METADATA_FIELDS.contains(norm)) {
+                warnings.add("Non-scoring metadata omitted in info.missing: " + norm);
+            }
+        }
+        Collections.sort(warnings);
+        return List.copyOf(warnings);
+    }
+
     private List<String> runPreFlightGuards(ParsedCricsheetMatch parsed, String bucket) {
         CricsheetMetadata meta = parsed.metadata();
         List<String> unsupportedReasons = new ArrayList<>();
@@ -487,20 +558,41 @@ public final class CricsheetReconciliationAdapter {
             unsupportedReasons.add("Missing info.dates on match with deliveries; cannot persist ball_events without fabricating event_timestamp (NOT NULL in V1)");
         }
         if (meta != null && meta.missingDataFlagged()) {
-            String fields = meta.missingFields() != null && !meta.missingFields().isEmpty()
-                    ? String.join(", ", meta.missingFields())
-                    : "unspecified";
-            unsupportedReasons.add("Cricsheet info.missing flags incomplete source data: " + fields);
+            List<String> missing = meta.missingFields() != null ? meta.missingFields() : List.of();
+            List<String> criticalMissing = new ArrayList<>();
+            for (String f : missing) {
+                String norm = f != null ? f.trim().toLowerCase(Locale.ROOT) : "";
+                if (norm.isEmpty() || !NON_SCORING_MISSING_METADATA_FIELDS.contains(norm)) {
+                    criticalMissing.add(f != null && !f.isBlank() ? f : "unspecified");
+                }
+            }
+            if (missing.isEmpty() || !criticalMissing.isEmpty()) {
+                String fields = !criticalMissing.isEmpty()
+                        ? String.join(", ", criticalMissing)
+                        : "unspecified";
+                unsupportedReasons.add("Cricsheet info.missing flags incomplete source data: " + fields);
+            }
         }
         if (meta != null && meta.outcomeMethod() != null && !meta.outcomeMethod().isBlank()) {
             unsupportedReasons.add("Adjusted-method match (" + meta.outcomeMethod()
                     + ") cannot be represented accurately without per-innings revised-overs schema support");
         }
         if (parsed.format() != MatchFormat.TEST && parsed.inningsMetadata() != null && parsed.oversPerInnings() != null) {
+            int scheduledMaxBalls = parsed.oversPerInnings() * 6;
             for (ParsedInningsMeta innMeta : parsed.inningsMetadata()) {
-                if (!innMeta.isSuperOver() && innMeta.targetOvers() != null) {
-                    if (!Double.isFinite(innMeta.targetOvers())
-                            || Math.abs(innMeta.targetOvers() - parsed.oversPerInnings()) > 1e-9) {
+                if (!innMeta.isSuperOver()) {
+                    if (innMeta.revisedMaxLegalBalls() != null) {
+                        if (innMeta.revisedMaxLegalBalls() != scheduledMaxBalls) {
+                            unsupportedReasons.add("Innings " + innMeta.inningsNumber()
+                                    + " has revised target.overs=" + innMeta.targetOvers()
+                                    + " (" + innMeta.revisedMaxLegalBalls() + " legal balls)"
+                                    + " differing from info.overs=" + parsed.oversPerInnings()
+                                    + " (" + scheduledMaxBalls + " legal balls)"
+                                    + " (unrepresentable in current ML features)");
+                        }
+                    } else if (innMeta.targetOvers() != null
+                            && (!Double.isFinite(innMeta.targetOvers())
+                                || Math.abs(innMeta.targetOvers() - parsed.oversPerInnings()) > 1e-9)) {
                         unsupportedReasons.add("Innings " + innMeta.inningsNumber()
                                 + " has revised target.overs=" + innMeta.targetOvers()
                                 + " differing from info.overs=" + parsed.oversPerInnings()
@@ -937,10 +1029,10 @@ public final class CricsheetReconciliationAdapter {
             preservedReasons.add("Valid absent_hurt all-out match (teamWickets + absent_hurt >= 10); preserved without marking RECONCILED because MatchEngine requires 10 team wickets");
         }
         if (hasReplacements) {
-            preservedReasons.add("Match contains deliveries[].replacements (count=" + totalReplacements + ") unmodeled in V1-V10 schema; preserved but excluded from ML-eligible reconciled IDs");
+            preservedReasons.add("Match contains deliveries[].replacements (count=" + totalReplacements + ") persisted in V12 match_replacements; excluded from wp-features-v1 ML-eligible reconciled IDs");
         }
         if (hasNonBoundaryRuns) {
-            preservedReasons.add("Match contains runs.non_boundary deliveries (count=" + totalNonBoundary + ") unmodeled in V1-V10 schema; preserved but excluded from ML-eligible reconciled IDs");
+            preservedReasons.add("Match contains runs.non_boundary deliveries (count=" + totalNonBoundary + ") persisted in V12 ball_events.non_boundary; excluded from wp-features-v1 ML-eligible reconciled IDs");
         }
         if (!preservedReasons.isEmpty()) {
             return ReconciliationResult.of(RecordStatus.EXCLUDED, bucket, true, preservedReasons, List.of());

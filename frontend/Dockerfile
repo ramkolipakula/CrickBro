@@ -49,7 +49,11 @@ RUN flutter build web --release --no-pub \
     --dart-define=SUPABASE_URL="$SUPABASE_URL" \
     --dart-define=SUPABASE_ANON_KEY="$SUPABASE_ANON_KEY"
 
-FROM nginxinc/nginx-unprivileged:1.30-alpine3.24-slim@sha256:5d8bb9437d74a600ec5dbf90c035451c724dc33eac8d3a71078f6f8612c345f6 AS runtime
+# Official maintained unprivileged Nginx repo (migrated from archived nginxinc/nginx-unprivileged).
+# 1.30.9-alpine3.24-slim resolves CVE-2026-113425, CVE-2026-121810, CVE-2026-123007, CVE-2026-123633,
+# CVE-2026-118899, and CVE-2026-123634 (all fixed in >= 1.30.7-r0).
+# Digest verified via Docker Hub Registry API on 2026-12-28 (8 archs incl. linux/amd64, linux/arm64).
+FROM nginx/nginx-unprivileged:1.30.9-alpine3.24-slim@sha256:724b24441f3c0fd23b91bfcdb046038729a8662826745c1ef6e450fea87573c9 AS runtime
 USER root
 RUN apk update && apk upgrade --no-cache
 USER 101

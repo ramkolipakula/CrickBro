@@ -199,7 +199,7 @@ def test_backward_compatible_startup_env_vars_and_ml_disabled_guard(tmp_path: Pa
     env["CRICKBRO_PF_SHA256"] = pf_sha
     env["PYTHONPATH"] = str(Path(__file__).resolve().parents[1] / "src")
 
-    proc = subprocess.run([sys.executable, "-c", script], env=env, capture_output=True, text=True, check=False)
+    proc = subprocess.run([sys.executable, "-c", script], env=env, stdin=subprocess.DEVNULL, capture_output=True, text=True, check=False)
     assert proc.returncode == 0, f"Subprocess failed:\nSTDOUT: {proc.stdout}\nSTDERR: {proc.stderr}"
 
 
@@ -289,7 +289,7 @@ def test_legacy_startup_env_vars_for_bowling_and_promotion_gate_fail_closed(tmp_
     env_ok["CRICKBRO_BO_ARTIFACT"] = str(bo_ok_dir / "model.joblib")
     env_ok["CRICKBRO_BO_SHA256"] = bo_ok_sha
     env_ok["PYTHONPATH"] = str(Path(__file__).resolve().parents[1] / "src")
-    proc_ok = subprocess.run([sys.executable, "-c", ok_script], env=env_ok, capture_output=True, text=True, check=False)
+    proc_ok = subprocess.run([sys.executable, "-c", ok_script], env=env_ok, stdin=subprocess.DEVNULL, capture_output=True, text=True, check=False)
     assert proc_ok.returncode == 0, f"BI/BO startup failed:\nSTDOUT: {proc_ok.stdout}\nSTDERR: {proc_ok.stderr}"
 
     # 2. Promoted=True with gates_passed=False MUST FAIL CLOSED at startup for WP, BI, BO!
@@ -320,5 +320,5 @@ def test_legacy_startup_env_vars_for_bowling_and_promotion_gate_fail_closed(tmp_
     env_fail["CRICKBRO_BO_ARTIFACT"] = str(bo_gfail_dir / "model.joblib")
     env_fail["CRICKBRO_BO_SHA256"] = bo_gfail_sha
     env_fail["PYTHONPATH"] = str(Path(__file__).resolve().parents[1] / "src")
-    proc_fail = subprocess.run([sys.executable, "-c", fail_script], env=env_fail, capture_output=True, text=True, check=False)
+    proc_fail = subprocess.run([sys.executable, "-c", fail_script], env=env_fail, stdin=subprocess.DEVNULL, capture_output=True, text=True, check=False)
     assert proc_fail.returncode == 0, f"Fail-closed gate check failed:\nSTDOUT: {proc_fail.stdout}\nSTDERR: {proc_fail.stderr}"

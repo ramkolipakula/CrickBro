@@ -44,7 +44,7 @@ class FeedStatusBanner extends StatelessWidget {
         fg = CrickColors.warning;
         break;
       case DataFeedStatus.offlineSample:
-        label = 'Offline sample preview · Connect backend on port 8080 for live data';
+        label = 'Offline sample preview · Connect to CrickBro backend for live data';
         bg = CrickColors.crimsonTint;
         fg = CrickColors.crimsonTintText;
         break;

@@ -39,6 +39,7 @@ if ($TargetSchema -notmatch '^[a-zA-Z_][a-zA-Z0-9_]*$') {
 
 $preflightScript = Join-Path $PSScriptRoot "supabase_preflight.ps1"
 $migLibpq = & $preflightScript -TestConvertJdbcUrl $migUrl
+if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($migLibpq)) { throw "FLYWAY CHECK BLOCKED: JDBC URL conversion failed (exit=$LASTEXITCODE)." }
 
 if (-not ("CrickBroFlywayCrc32" -as [type])) {
     Add-Type -TypeDefinition @"
@@ -119,7 +120,8 @@ try {
     if ($state -eq "ABSENT") {
         Write-Host ("FRESH_DATABASE - ALL MIGRATIONS PENDING ({0}.flyway_schema_history does not exist)." -f $TargetSchema)
         Write-Host "[PASS] Read-only Flyway history check completed (exit=0)."
-        return
+        $global:LASTEXITCODE = 0
+        exit 0
     }
 
     $selectSql = ("BEGIN TRANSACTION READ ONLY; SELECT concat_ws('|', installed_rank::text, COALESCE(version,''), COALESCE(description,''), COALESCE(type,''), COALESCE(checksum::text,''), COALESCE(installed_by,''), COALESCE(installed_on::text,''), success::text) FROM {0}.flyway_schema_history ORDER BY installed_rank; COMMIT;" -f $TargetSchema)
@@ -154,7 +156,7 @@ try {
         $seenVersions[$ver] = $true
 
         if (-not $expected.ContainsKey($ver)) {
-            $errors.Add("UNEXPECTED_VERSION: version=$ver ($desc) is not in local V1-V10")
+            $errors.Add("UNEXPECTED_VERSION: version=$ver ($desc) is not in local V1-V$($expected.Count)")
         } else {
             $exp = $expected[$ver]
             if ($type -ne 'SQL') {
@@ -177,8 +179,10 @@ try {
         throw "FLYWAY HISTORY AUDIT FAILED ($($errors.Count) issue(s) detected)"
     }
 
-    Write-Host "[PASS] Flyway history verified: $installedCount/$($expected.Count) migrations match V1-V10 checksums, types, and success=true (exit=0)."
+    Write-Host "[PASS] Flyway history verified: $installedCount/$($expected.Count) migrations match V1-V$($expected.Count) checksums, types, and success=true (exit=0)."
 } finally {
     if ($null -eq $prevPw) { Remove-Item Env:PGPASSWORD -ErrorAction SilentlyContinue } else { $env:PGPASSWORD = $prevPw }
     if ($null -eq $prevTo) { Remove-Item Env:PGCONNECT_TIMEOUT -ErrorAction SilentlyContinue } else { $env:PGCONNECT_TIMEOUT = $prevTo }
 }
+$global:LASTEXITCODE = 0
+exit 0

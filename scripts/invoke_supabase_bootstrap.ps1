@@ -36,6 +36,7 @@ $bootstrapSql = Join-Path $PSScriptRoot "supabase_bootstrap_roles.sql"
 if (-not (Test-Path $bootstrapSql)) { throw "Missing $bootstrapSql" }
 
 $libpqUrl = & $preflightScript -TestConvertJdbcUrl $migUrl
+if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($libpqUrl)) { throw "BOOTSTRAP BLOCKED: JDBC URL conversion failed (exit=$LASTEXITCODE)." }
 
 function ConvertTo-PsqlQuotedLiteral {
     param([string]$Value)
@@ -97,3 +98,5 @@ try {
     Remove-Item Env:PGPASSWORD -ErrorAction SilentlyContinue
     Remove-Item Env:PGCONNECT_TIMEOUT -ErrorAction SilentlyContinue
 }
+$global:LASTEXITCODE = 0
+exit 0

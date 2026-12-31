@@ -29,6 +29,7 @@ if ($migUser -ne "postgres.$ExpectedProjectRef") {
 
 $preflightScript = Join-Path $PSScriptRoot "supabase_preflight.ps1"
 $migLibpq = & $preflightScript -TestConvertJdbcUrl $migUrl
+if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($migLibpq)) { throw "ROTATION BLOCKED: JDBC URL conversion failed (exit=$LASTEXITCODE)." }
 
 $appSec = Read-Host -Prompt "New crickbro_app password (min 16 chars)" -AsSecureString
 $mlSec  = Read-Host -Prompt "New crickbro_ml_ro password (min 16 chars)" -AsSecureString
@@ -77,3 +78,5 @@ END `$`$;
     if ($null -eq $prevPgPass) { Remove-Item Env:PGPASSWORD -ErrorAction SilentlyContinue } else { $env:PGPASSWORD = $prevPgPass }
     if ($null -eq $prevPgTimeout) { Remove-Item Env:PGCONNECT_TIMEOUT -ErrorAction SilentlyContinue } else { $env:PGCONNECT_TIMEOUT = $prevPgTimeout }
 }
+$global:LASTEXITCODE = 0
+exit 0

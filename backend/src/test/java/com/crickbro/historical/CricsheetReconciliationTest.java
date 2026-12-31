@@ -786,19 +786,60 @@ class CricsheetReconciliationTest {
         );
         assertEquals(RecordStatus.UNSUPPORTED_EVENT, adapter.reconcileWithReplayedState(invalidDateZeroBalls, completedState).status());
 
-        // 5. info.missing -> UNSUPPORTED_EVENT (with missing field keys)
+        // 5. Scoring-critical info.missing -> UNSUPPORTED_EVENT; whitelisted non-scoring info.missing -> RECONCILED with warnings
         ParsedCricsheetMatch missingFlagged = new ParsedCricsheetMatch(
                 "TeamA", "TeamB", "TeamA", "Wankhede", LocalDate.of(2025, 4, 1),
                 1, MatchFormat.T20, "Indian Premier League", "2025", "1", null,
                 MatchOutcomeType.WIN, "TeamA", "TeamA won by 5 runs",
                 Map.of(), Map.of(), okInnMeta, "sha", completeEvents,
                 List.of(), List.of(), List.of(), null, null, null,
-                new CricsheetMetadata("1.1.0", "2025-04-01", 1, "T20", "club", "male", "Mumbai", 6, null, null, 5, null, null, true, false, List.of("powerplays"), null),
+                new CricsheetMetadata("1.1.0", "2025-04-01", 1, "T20", "club", "male", "Mumbai", 6, null, null, 5, null, null, true, false, List.of("innings"), null),
                 okRaw, Map.of()
         );
         ReconciliationResult mfRes = adapter.reconcileWithReplayedState(missingFlagged, completedState);
         assertEquals(RecordStatus.UNSUPPORTED_EVENT, mfRes.status());
-        assertTrue(mfRes.reasons().stream().anyMatch(r -> r.contains("powerplays")));
+        assertTrue(mfRes.reasons().stream().anyMatch(r -> r.contains("innings")));
+
+        // Positive tests: all 4 whitelisted non-scoring fields reconcile cleanly with explicit warning provenance
+        for (String nonScoringKey : List.of("umpires", "player_of_match", "reviews", "powerplays")) {
+            ParsedCricsheetMatch nsMatch = new ParsedCricsheetMatch(
+                    "TeamA", "TeamB", "TeamA", "Wankhede", LocalDate.of(2025, 4, 1),
+                    1, MatchFormat.T20, "Indian Premier League", "2025", "1", null,
+                    MatchOutcomeType.WIN, "TeamA", "TeamA won by 5 runs",
+                    Map.of(), Map.of(), okInnMeta, "sha", completeEvents,
+                    List.of(), List.of(), List.of(), null, null, null,
+                    new CricsheetMetadata("1.3.0", "2025-04-01", 1, "T20", "club", "male", "Mumbai", 6, null, null, 5, null, null, true, false, List.of(nonScoringKey), null),
+                    okRaw, Map.of()
+            );
+            assertEquals(RecordStatus.RECONCILED, adapter.reconcileWithReplayedState(nsMatch, completedState).status());
+            assertTrue(adapter.extractNonScoringMissingWarnings(nsMatch).stream().anyMatch(w -> w.contains(nonScoringKey)));
+        }
+
+        // Negative tests: scoring-critical, unknown, empty, and mixed [non-scoring + scoring] stay UNSUPPORTED_EVENT
+        for (List<String> badFields : List.of(
+                List.<String>of(),
+                List.of("deliveries"),
+                List.of("outcome"),
+                List.of("dates"),
+                List.of("teams"),
+                List.of("overs"),
+                List.of("balls_per_over"),
+                List.of("players"),
+                List.of("registry"),
+                List.of("unknown_key"),
+                List.of("umpires", "innings")
+        )) {
+            ParsedCricsheetMatch badMiss = new ParsedCricsheetMatch(
+                    "TeamA", "TeamB", "TeamA", "Wankhede", LocalDate.of(2025, 4, 1),
+                    1, MatchFormat.T20, "Indian Premier League", "2025", "1", null,
+                    MatchOutcomeType.WIN, "TeamA", "TeamA won by 5 runs",
+                    Map.of(), Map.of(), okInnMeta, "sha", completeEvents,
+                    List.of(), List.of(), List.of(), null, null, null,
+                    new CricsheetMetadata("1.3.0", "2025-04-01", 1, "T20", "club", "male", "Mumbai", 6, null, null, 5, null, null, true, false, badFields, null),
+                    okRaw, Map.of()
+            );
+            assertEquals(RecordStatus.UNSUPPORTED_EVENT, adapter.reconcileWithReplayedState(badMiss, completedState).status());
+        }
 
         // 6. replacements & non_boundary -> validated via replay FIRST, then preserved as EXCLUDED (not RECONCILED)
         Map<Integer, RawInningsSummary> repNbRaw = Map.of(

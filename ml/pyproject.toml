@@ -6,7 +6,7 @@ build-backend = "setuptools.build_meta"
 name = "crickbro-ml"
 version = "0.1.0"
 description = "CrickBro Stage 2 Python ML training, evaluation, and FastAPI inference service"
-requires-python = ">=3.11"
+requires-python = ">=3.12"
 dependencies = [
     "fastapi>=0.115.0",
     "uvicorn[standard]>=0.30.0",

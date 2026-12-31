@@ -29,13 +29,28 @@ _CANONICAL_MATCH_ELIGIBILITY_WHERE = """m.canonical_archive = TRUE
   AND UPPER(COALESCE(m.source, '')) <> 'MANUAL'
   AND m.match_date IS NOT NULL
   AND m.outcome_type = 'WIN'
+  AND m.outcome_method IS NULL
   AND NULLIF(TRIM(COALESCE(m.winner_team, '')), '') IS NOT NULL
   AND LOWER(TRIM(m.winner_team)) IN (LOWER(TRIM(m.team_a)), LOWER(TRIM(m.team_b)))
+  AND NOT EXISTS (
+      SELECT 1 FROM innings ri
+      WHERE ri.match_id = m.id AND ri.revised_max_legal_balls IS NOT NULL
+  )
+  AND NOT EXISTS (
+      SELECT 1 FROM match_replacements mr
+      WHERE mr.match_id = m.id
+  )
+  AND NOT EXISTS (
+      SELECT 1 FROM ball_events nb
+      WHERE nb.match_id = m.id AND nb.non_boundary = TRUE
+  )
   AND EXISTS (
       SELECT 1
       FROM dataset_versions dv
       WHERE dv.source_name = 'CRICSHEET'
         AND dv.coverage_json IS NOT NULL
+        AND dv.coverage_json ~ '^[[:space:]]*[{]'
+        AND jsonb_typeof(dv.coverage_json::jsonb -> 'reconciledMatchIds') = 'array'
         AND (dv.coverage_json::jsonb -> 'reconciledMatchIds') ? m.id::text
   )"""
 
@@ -75,14 +90,31 @@ WHERE m.canonical_archive = TRUE
   AND UPPER(COALESCE(m.source, '')) <> 'MANUAL'
   AND m.match_date IS NOT NULL
   AND m.outcome_type = 'WIN'
+  AND m.outcome_method IS NULL
   AND NULLIF(TRIM(COALESCE(m.winner_team, '')), '') IS NOT NULL
   AND LOWER(TRIM(m.winner_team)) IN (LOWER(TRIM(m.team_a)), LOWER(TRIM(m.team_b)))
   AND b.is_super_over = FALSE
+  AND b.non_boundary = FALSE
+  AND i.revised_max_legal_balls IS NULL
+  AND NOT EXISTS (
+      SELECT 1 FROM innings ri
+      WHERE ri.match_id = m.id AND ri.revised_max_legal_balls IS NOT NULL
+  )
+  AND NOT EXISTS (
+      SELECT 1 FROM match_replacements mr
+      WHERE mr.match_id = m.id
+  )
+  AND NOT EXISTS (
+      SELECT 1 FROM ball_events nb
+      WHERE nb.match_id = m.id AND nb.non_boundary = TRUE
+  )
   AND EXISTS (
       SELECT 1
       FROM dataset_versions dv
       WHERE dv.source_name = 'CRICSHEET'
         AND dv.coverage_json IS NOT NULL
+        AND dv.coverage_json ~ '^[[:space:]]*[{]'
+        AND jsonb_typeof(dv.coverage_json::jsonb -> 'reconciledMatchIds') = 'array'
         AND (dv.coverage_json::jsonb -> 'reconciledMatchIds') ? m.id::text
   )
 ORDER BY m.match_date ASC, m.id ASC, b.innings_number ASC, b.event_sequence ASC
@@ -239,15 +271,34 @@ WHERE m.canonical_archive = TRUE
   AND UPPER(COALESCE(m.source, '')) <> 'MANUAL'
   AND m.match_date IS NOT NULL
   AND m.outcome_type = 'WIN'
+  AND m.outcome_method IS NULL
   AND NULLIF(TRIM(COALESCE(m.winner_team, '')), '') IS NOT NULL
   AND LOWER(TRIM(m.winner_team)) IN (LOWER(TRIM(m.team_a)), LOWER(TRIM(m.team_b)))
   AND b.is_super_over = FALSE
+  AND b.non_boundary = FALSE
+  AND i.revised_max_legal_balls IS NULL
   AND m.format IN ('T20', 'ODI')
+  AND NULLIF(TRIM(COALESCE(b.batter, '')), '') IS NOT NULL
+  AND NULLIF(TRIM(COALESCE(b.bowler, '')), '') IS NOT NULL
+  AND NOT EXISTS (
+      SELECT 1 FROM innings ri
+      WHERE ri.match_id = m.id AND ri.revised_max_legal_balls IS NOT NULL
+  )
+  AND NOT EXISTS (
+      SELECT 1 FROM match_replacements mr
+      WHERE mr.match_id = m.id
+  )
+  AND NOT EXISTS (
+      SELECT 1 FROM ball_events nb
+      WHERE nb.match_id = m.id AND nb.non_boundary = TRUE
+  )
   AND EXISTS (
       SELECT 1
       FROM dataset_versions dv
       WHERE dv.source_name = 'CRICSHEET'
         AND dv.coverage_json IS NOT NULL
+        AND dv.coverage_json ~ '^[[:space:]]*[{]'
+        AND jsonb_typeof(dv.coverage_json::jsonb -> 'reconciledMatchIds') = 'array'
         AND (dv.coverage_json::jsonb -> 'reconciledMatchIds') ? m.id::text
   )
 ORDER BY m.match_date ASC, m.id ASC, b.innings_number ASC, b.over_number ASC, b.event_sequence ASC
@@ -310,6 +361,8 @@ def _fetch_reconciled_dataset_metadata_on_conn(conn: Any) -> dict[str, Any]:
     FROM dataset_versions
     WHERE source_name = 'CRICSHEET'
       AND coverage_json IS NOT NULL
+      AND coverage_json ~ '^[[:space:]]*[{]'
+      AND jsonb_typeof(coverage_json::jsonb -> 'reconciledMatchIds') = 'array'
     ORDER BY created_at ASC, id ASC
     """
     live_sql = """
@@ -320,8 +373,21 @@ def _fetch_reconciled_dataset_metadata_on_conn(conn: Any) -> dict[str, Any]:
       AND UPPER(COALESCE(m.source, '')) <> 'MANUAL'
       AND m.match_date IS NOT NULL
       AND m.outcome_type = 'WIN'
+      AND m.outcome_method IS NULL
       AND NULLIF(TRIM(COALESCE(m.winner_team, '')), '') IS NOT NULL
       AND LOWER(TRIM(m.winner_team)) IN (LOWER(TRIM(m.team_a)), LOWER(TRIM(m.team_b)))
+      AND NOT EXISTS (
+          SELECT 1 FROM innings ri
+          WHERE ri.match_id = m.id AND ri.revised_max_legal_balls IS NOT NULL
+      )
+      AND NOT EXISTS (
+          SELECT 1 FROM match_replacements mr
+          WHERE mr.match_id = m.id
+      )
+      AND NOT EXISTS (
+          SELECT 1 FROM ball_events nb
+          WHERE nb.match_id = m.id AND nb.non_boundary = TRUE
+      )
       AND m.id::text = ANY(%s)
     """
     dataset_version_ids: list[str] = []

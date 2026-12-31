@@ -161,3 +161,5 @@ try {
     Remove-Item Env:PGPASSWORD -ErrorAction SilentlyContinue
     Remove-Item Env:PGCONNECT_TIMEOUT -ErrorAction SilentlyContinue
 }
+$global:LASTEXITCODE = 0
+exit 0

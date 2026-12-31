@@ -4,6 +4,7 @@ import 'package:crickbro/features/streaming/fan_connect_panel.dart';
 import 'package:crickbro/state/app_state.dart';
 import 'package:crickbro/widgets/crick_card.dart';
 import 'package:crickbro/widgets/segmented_tabs.dart';
+import 'package:crickbro/widgets/state_feedback.dart';
 import 'package:flutter/material.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:provider/provider.dart';
@@ -29,8 +30,11 @@ class _StreamingScreenState extends State<StreamingScreen> {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted && context.read<AppState>().streamingHub == null) {
-        context.read<AppState>().loadStreamingHub();
+      if (mounted) {
+        final state = context.read<AppState>();
+        if (state.streamingHub == null && !state.streamingHubLoading && state.streamingHubError == null) {
+          state.loadStreamingHub();
+        }
       }
     });
   }
@@ -66,17 +70,54 @@ class _StreamingScreenState extends State<StreamingScreen> {
           Expanded(
             child: _sectionIndex == 0
                 ? const FanConnectPanel()
-                : _buildWatchLiveView(context, hub),
+                : _buildWatchLiveView(context, state, hub),
           ),
         ],
       ),
     );
   }
 
-  Widget _buildWatchLiveView(BuildContext context, StreamingHubModel? hub) {
-    if (hub == null) {
+  Widget _buildWatchLiveView(
+    BuildContext context,
+    AppState state,
+    StreamingHubModel? hub,
+  ) {
+    if (state.streamingHubLoading) {
       return const Center(
         child: CircularProgressIndicator(color: CrickColors.crimson),
+      );
+    }
+    if (state.streamingHubError != null) {
+      return ListView(
+        padding: const EdgeInsets.all(CrickSpacing.lg),
+        children: [
+          CrickCard(
+            padding: const EdgeInsets.all(CrickSpacing.lg),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('Streaming hub unavailable', style: Theme.of(context).textTheme.titleMedium),
+                const SizedBox(height: CrickSpacing.sm),
+                Text(state.streamingHubError!, style: Theme.of(context).textTheme.bodyMedium),
+                const SizedBox(height: CrickSpacing.md),
+                OutlinedButton.icon(
+                  onPressed: () => state.loadStreamingHub(),
+                  icon: const Icon(LucideIcons.refreshCw, size: 15),
+                  label: const Text('Retry'),
+                ),
+              ],
+            ),
+          ),
+        ],
+      );
+    }
+    if (hub == null) {
+      return const Padding(
+        padding: EdgeInsets.all(CrickSpacing.lg),
+        child: EmptyStateCard(
+          title: 'No streams loaded',
+          message: 'Live streams and highlights will appear once the backend responds.',
+        ),
       );
     }
 
@@ -164,6 +205,24 @@ class _StreamingScreenState extends State<StreamingScreen> {
           onAction: widget.onOpenHighlights,
         ),
         const SizedBox(height: CrickSpacing.sm),
+        if (hub.highlights.isEmpty)
+          const CrickCard(
+            padding: EdgeInsets.all(CrickSpacing.lg),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'No match highlights published',
+                  style: TextStyle(fontWeight: FontWeight.w600),
+                ),
+                SizedBox(height: 4),
+                Text(
+                  'Video highlights require configured media storage / LiveKit credentials.',
+                  style: TextStyle(fontSize: 13, color: CrickColors.inkSecondary),
+                ),
+              ],
+            ),
+          ),
         ...hub.highlights.map(
           (h) => Padding(
             padding: const EdgeInsets.only(bottom: CrickSpacing.sm),

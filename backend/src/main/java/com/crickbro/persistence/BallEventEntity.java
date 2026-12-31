@@ -92,6 +92,9 @@ public class BallEventEntity {
     @Column(name = "legal_delivery", nullable = false)
     private boolean legalDelivery;
 
+    @Column(name = "non_boundary", nullable = false)
+    private boolean nonBoundary = false;
+
     @Column(name = "wicket", nullable = false)
     private boolean wicket;
 
@@ -212,6 +215,8 @@ public class BallEventEntity {
     public int getPenaltyRuns() { return penaltyRuns; }
     public int getTotalRuns() { return totalRuns; }
     public boolean isLegalDelivery() { return legalDelivery; }
+    public boolean isNonBoundary() { return nonBoundary; }
+    public void setNonBoundary(boolean nonBoundary) { this.nonBoundary = nonBoundary; }
     public boolean isWicket() { return wicket; }
     public DismissalType getDismissalType() { return dismissalType; }
     public String getDismissedBatter() { return dismissedBatter; }

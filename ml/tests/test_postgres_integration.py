@@ -123,12 +123,14 @@ def disposable_pg(tmp_path_factory: pytest.TempPathFactory):
     initdb = _find_pg_bin("initdb")
     pg_ctl = _find_pg_bin("pg_ctl")
     if not initdb or not pg_ctl:
+        if os.getenv("CRICKBRO_REQUIRE_PG_TESTS", "").strip().lower() in ("1", "true", "yes"):
+            pytest.fail("CRICKBRO_REQUIRE_PG_TESTS is enabled, but PostgreSQL binaries (initdb/pg_ctl) are not available")
         pytest.skip("Local PostgreSQL binaries (initdb/pg_ctl) not available")
 
     repo_root = Path(__file__).resolve().parents[2]
     migrations_dir = repo_root / "backend" / "src" / "main" / "resources" / "db" / "migration"
     migrations = sorted(migrations_dir.glob("V*__*.sql"), key=_migration_sort_key)
-    assert [m.name.split("__")[0] for m in migrations] == [f"V{i}" for i in range(1, 11)]
+    assert [m.name.split("__")[0] for m in migrations] == [f"V{i}" for i in range(1, 13)]
 
     base_dir = tmp_path_factory.mktemp("crickbro_pg_it")
     data_dir = base_dir / "data"
@@ -138,7 +140,7 @@ def disposable_pg(tmp_path_factory: pytest.TempPathFactory):
     pw_file.write_text(admin_pw, encoding="utf-8")
 
     try:
-        subprocess.run(
+        init_res = subprocess.run(
             [
                 initdb,
                 "-D",
@@ -151,26 +153,69 @@ def disposable_pg(tmp_path_factory: pytest.TempPathFactory):
                 "--encoding=UTF8",
                 "--no-locale",
             ],
-            check=True,
+            check=False,
+            stdin=subprocess.DEVNULL,
             capture_output=True,
             text=True,
         )
+        if init_res.returncode != 0:
+            raise RuntimeError(
+                f"initdb failed (rc={init_res.returncode})\nstdout:\n{init_res.stdout}\nstderr:\n{init_res.stderr}"
+            )
     finally:
         pw_file.unlink(missing_ok=True)
 
     port = _free_port()
     pg_conf = data_dir / "postgresql.conf"
+    extra_conf = [
+        "",
+        "listen_addresses = '127.0.0.1'",
+        f"port = {port}",
+        "password_encryption = 'scram-sha-256'",
+    ]
+    if os.name != "nt":
+        # Ubuntu/Debian packaged PostgreSQL defaults unix_socket_directories to /var/run/postgresql,
+        # which is not writable by unprivileged CI runner users.
+        sock_dir = base_dir / "sock"
+        sock_dir_str = str(sock_dir)
+        if len(sock_dir_str) < 90:
+            sock_dir.mkdir(mode=0o700, exist_ok=True)
+            escaped_sock = sock_dir_str.replace("'", "''")
+            extra_conf.append(f"unix_socket_directories = '{escaped_sock}'")
+        else:
+            extra_conf.append("unix_socket_directories = ''")
     with pg_conf.open("a", encoding="utf-8") as f:
-        f.write(f"\nlisten_addresses = '127.0.0.1'\nport = {port}\npassword_encryption = 'scram-sha-256'\n")
+        f.write("\n".join(extra_conf) + "\n")
 
-    subprocess.run(
-        [pg_ctl, "-D", str(data_dir), "-l", str(log_file), "-w", "start"],
-        check=True,
-        stdin=subprocess.DEVNULL,
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL,
-        timeout=30,
-    )
+    # Redirect pg_ctl stdout/stderr to a regular file (NOT a pipe!) so Windows child postgres.exe
+    # inheriting descriptors cannot block subprocess.run() waiting for EOF on a pipe.
+    pg_ctl_log = base_dir / "pg_ctl_start.log"
+    try:
+        with pg_ctl_log.open("w", encoding="utf-8") as ctl_f:
+            start_res = subprocess.run(
+                [pg_ctl, "-D", str(data_dir), "-l", str(log_file), "-w", "start"],
+                check=False,
+                stdin=subprocess.DEVNULL,
+                stdout=ctl_f,
+                stderr=subprocess.STDOUT,
+                timeout=30,
+            )
+        if start_res.returncode != 0:
+            ctl_text = pg_ctl_log.read_text(encoding="utf-8", errors="replace") if pg_ctl_log.exists() else ""
+            pg_log_text = log_file.read_text(encoding="utf-8", errors="replace") if log_file.exists() else ""
+            raise RuntimeError(
+                f"Disposable PostgreSQL pg_ctl start failed (rc={start_res.returncode})\n"
+                f"pg_ctl output:\n{ctl_text}\n"
+                f"postgres.log ({log_file}):\n{pg_log_text}"
+            )
+    except subprocess.TimeoutExpired as exc:
+        ctl_text = pg_ctl_log.read_text(encoding="utf-8", errors="replace") if pg_ctl_log.exists() else ""
+        pg_log_text = log_file.read_text(encoding="utf-8", errors="replace") if log_file.exists() else ""
+        raise RuntimeError(
+            f"Disposable PostgreSQL pg_ctl start timed out: {exc}\n"
+            f"pg_ctl output:\n{ctl_text}\n"
+            f"postgres.log ({log_file}):\n{pg_log_text}"
+        ) from exc
 
     passwords = {
         "postgres": admin_pw,
@@ -229,6 +274,7 @@ def disposable_pg(tmp_path_factory: pytest.TempPathFactory):
                     "dataset_versions",
                     "ml_model_versions",
                     "ml_evaluations",
+                    "match_replacements",
                 ):
                     cur.execute(f"GRANT SELECT ON TABLE crickbro.{tbl} TO crickbro_ml_ro")
 
@@ -429,17 +475,30 @@ def disposable_pg(tmp_path_factory: pytest.TempPathFactory):
             "hba_methods": hba_methods,
         }
     finally:
-        subprocess.run(
-            [pg_ctl, "-D", str(data_dir), "-m", "fast", "-w", "stop"],
-            stdin=subprocess.DEVNULL,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-            timeout=30,
-        )
+        try:
+            subprocess.run(
+                [pg_ctl, "-D", str(data_dir), "-m", "fast", "-w", "stop"],
+                check=False,
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                timeout=30,
+            )
+        except Exception:
+            pass
 
 
 def test_real_pg_read_only_connection_scram_and_write_enforcement(disposable_pg, monkeypatch: pytest.MonkeyPatch) -> None:
-    assert "PostgreSQL 17" in disposable_pg["pg_version"]
+    expected_major = (os.getenv("CRICKBRO_EXPECTED_PG_MAJOR") or "").strip()
+    pg_version = disposable_pg["pg_version"]
+    if expected_major:
+        assert f"PostgreSQL {expected_major}" in pg_version, (
+            f"Expected PostgreSQL {expected_major}, got {pg_version!r}"
+        )
+    else:
+        assert re.search(r"PostgreSQL (16|17)\b", pg_version), (
+            f"Unsupported PostgreSQL major version: {pg_version!r} (expected 16 or 17)"
+        )
     assert disposable_pg["password_encryption"] == "scram-sha-256"
     assert disposable_pg["hba_methods"] == ["scram-sha-256"]
 
@@ -570,3 +629,119 @@ def test_real_pg_snapshot_ball_and_bowling_parity_and_repeatable_read_isolation(
     fresh_rows, fresh_meta = db_mod.fetch_canonical_dataset_snapshot(ro_dsn)
     assert sorted(r["match_id"] for r in fresh_rows) == sorted([ids["eligible"], late_match_id])
     assert fresh_meta["actual_selected_match_count"] == 2
+
+
+def test_real_pg_tier2_exclusions_block_poisoned_reconciled_ids(
+    disposable_pg, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Defense-in-depth (AUD-M2): even if a match UUID is wrongly placed in reconciledMatchIds,
+    SQL MUST exclude replacements, non_boundary, outcome_method, and revised_max_legal_balls.
+    """
+    monkeypatch.setenv("CRICKBRO_DB_SCHEMA", "crickbro")
+    monkeypatch.delenv("CRICKBRO_ML_EXPECTED_ROLE", raising=False)
+    ro_dsn = disposable_pg["dsn"]("crickbro_ml_ro")
+
+    poison_rep = str(uuid.uuid4())
+    poison_nb = str(uuid.uuid4())
+    poison_method = str(uuid.uuid4())
+    poison_awarded = str(uuid.uuid4())
+    poison_revised = str(uuid.uuid4())
+    poison_no_result = str(uuid.uuid4())
+    poison_manual = str(uuid.uuid4())
+    poison_blank_batter = str(uuid.uuid4())
+    poison_ids = [
+        poison_rep, poison_nb, poison_method, poison_awarded,
+        poison_revised, poison_no_result, poison_manual, poison_blank_batter,
+    ]
+
+    writer = psycopg2.connect(disposable_pg["dsn"]("postgres"))
+    try:
+        with writer.cursor() as cur:
+            for mid in poison_ids:
+                _insert_match_fixture(
+                    cur,
+                    match_id=mid,
+                    fmt="T20",
+                    team_a="PoisonA",
+                    team_b="PoisonB",
+                    outcome_type="WIN",
+                    winner_team="PoisonA",
+                    match_date=date(2025, 5, 1),
+                )
+            cur.execute(
+                """
+                INSERT INTO crickbro.match_replacements (
+                    id, match_id, innings_number, is_super_over, super_over_round,
+                    event_sequence, replacement_index, scope, reason, player_in_name, created_at
+                ) VALUES (%s, %s, 1, FALSE, 0, 1, 0, 'MATCH', 'impact_player', 'SubIn', NOW())
+                """,
+                (str(uuid.uuid4()), poison_rep),
+            )
+            cur.execute(
+                "UPDATE crickbro.ball_events SET non_boundary = TRUE WHERE match_id = %s",
+                (poison_nb,),
+            )
+            cur.execute(
+                "UPDATE crickbro.matches SET outcome_method = 'D/L' WHERE id = %s",
+                (poison_method,),
+            )
+            cur.execute(
+                "UPDATE crickbro.matches SET outcome_method = 'Awarded' WHERE id = %s",
+                (poison_awarded,),
+            )
+            cur.execute(
+                "UPDATE crickbro.innings SET revised_max_legal_balls = 56 WHERE match_id = %s",
+                (poison_revised,),
+            )
+            cur.execute(
+                "UPDATE crickbro.matches SET outcome_type = 'NO_RESULT', winner_team = NULL WHERE id = %s",
+                (poison_no_result,),
+            )
+            cur.execute(
+                "UPDATE crickbro.matches SET source = 'MANUAL' WHERE id = %s",
+                (poison_manual,),
+            )
+            cur.execute(
+                "UPDATE crickbro.ball_events SET batter = '   ' WHERE match_id = %s",
+                (poison_blank_batter,),
+            )
+            # Non-JSON coverage_json row MUST NOT break metadata or snapshot queries
+            cur.execute(
+                """
+                INSERT INTO crickbro.dataset_versions (
+                    id, version_tag, source_name, manifest_sha256, matches_count,
+                    ball_events_count, super_over_innings_count, coverage_json, created_at
+                ) VALUES (%s, 'it-dv-badjson', 'CRICSHEET', %s, 0, 0, 0, 'not-json{{{', NOW())
+                """,
+                (str(uuid.uuid4()), "5" * 64),
+            )
+            cur.execute(
+                """
+                INSERT INTO crickbro.dataset_versions (
+                    id, version_tag, source_name, manifest_sha256, matches_count,
+                    ball_events_count, super_over_innings_count, coverage_json, created_at
+                ) VALUES (%s, 'it-dv-poison', 'CRICSHEET', %s, 8, 8, 0, %s, NOW())
+                """,
+                (
+                    str(uuid.uuid4()),
+                    "4" * 64,
+                    json.dumps({
+                        "reconciledMatchIds": poison_ids,
+                        "reconciledMatchBuckets": {mid: "IPL" for mid in poison_ids},
+                    }),
+                ),
+            )
+        writer.commit()
+    finally:
+        writer.close()
+
+    snap_rows, _ = db_mod.fetch_canonical_dataset_snapshot(ro_dsn)
+    bowl_rows = db_mod.fetch_canonical_bowling_rows(ro_dsn)
+    meta = db_mod.fetch_reconciled_dataset_metadata(ro_dsn)
+    snap_ids = {r["match_id"] for r in snap_rows}
+    bowl_ids = {r["match_id"] for r in bowl_rows}
+    for pid in (poison_rep, poison_nb, poison_method, poison_awarded, poison_revised, poison_no_result, poison_manual):
+        assert pid not in snap_ids, f"Poisoned match {pid} leaked into CANONICAL_SNAPSHOT_SQL"
+    for pid in poison_ids:
+        assert pid not in bowl_ids, f"Poisoned match {pid} leaked into CANONICAL_BOWLING_OVER_SQL"
+    assert meta["excluded_from_live_count"] >= 7

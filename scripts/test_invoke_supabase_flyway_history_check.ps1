@@ -34,13 +34,16 @@ $probe = Run-Invoker
 if ($probe.Code -ne 0 -or $probe.Out -notmatch "FRESH_DATABASE") { throw "FAIL: Absent history test failed" }
 Write-Host "[PASS] 1/12 Absent history (FRESH_DATABASE) + secret non-disclosure + env restoration"
 
+$migrationDir = Join-Path (Split-Path $PSScriptRoot -Parent) "backend\src\main\resources\db\migration"
+$localMigCount = (Get-ChildItem -Path $migrationDir -Filter "V*.sql").Count
+if ($localMigCount -lt 10) { throw "FAIL: expected at least 10 local migrations, got $localMigCount" }
 $crcMap = @{}
 foreach ($line in ($probe.Out -split "`r?`n")) {
     if ($line -match 'V(\d+): .+ \(flyway_crc32=(-?\d+)\)') {
         $crcMap[$matches[1]] = $matches[2]
     }
 }
-if ($crcMap.Count -ne 10) { throw "FAIL: expected 10 local V1-V10 checksums, got $($crcMap.Count)" }
+if ($crcMap.Count -ne $localMigCount) { throw "FAIL: expected $localMigCount local V1-V$localMigCount checksums, got $($crcMap.Count)" }
 
 # Mock psql that returns PRESENT on probe (-tAc) and $mockRowsFile on select (-tAF)
 $psqlScript = @"
@@ -58,7 +61,7 @@ Set-Content -Path $mockPsql -Value $psqlScript -Encoding ASCII
 function Write-ValidRows {
     param([string]$SkipVersion = "", [string]$BadChecksumVersion = "", [string]$FailVersion = "", [string]$DupVersion = "", [switch]$AddUnexpected)
     $lines = New-Object System.Collections.Generic.List[string]
-    for ($i = 1; $i -le 10; $i++) {
+    for ($i = 1; $i -le $localMigCount; $i++) {
         $v = "$i"
         if ($v -eq $SkipVersion) { continue }
         $c = if ($v -eq $BadChecksumVersion) { "999999" } else { $crcMap[$v] }
@@ -69,17 +72,18 @@ function Write-ValidRows {
         }
     }
     if ($AddUnexpected) {
-        $lines.Add("11|11|unexpected|SQL|12345|postgres|2026-12-17|t")
+        $unexpectedVer = $localMigCount + 1
+        $lines.Add("$unexpectedVer|$unexpectedVer|unexpected|SQL|12345|postgres|2026-12-17|t")
     }
     Set-Content -Path $mockRowsFile -Value ($lines -join "`r`n") -Encoding ASCII
 }
 
 try {
-    # 2. Matching V1-V10
+    # 2. Matching V1-V$localMigCount
     Reset-TestEnv; Write-ValidRows
     $r = Run-Invoker
-    if ($r.Code -ne 0 -or $r.Out -notmatch "10/10 migrations match") { throw "FAIL: Matching V1-V10 failed: $($r.Out)" }
-    Write-Host "[PASS] 2/12 Matching V1-V10 history"
+    if ($r.Code -ne 0 -or $r.Out -notmatch "$localMigCount/$localMigCount migrations match") { throw "FAIL: Matching V1-V$localMigCount failed: $($r.Out)" }
+    Write-Host "[PASS] 2/12 Matching V1-V$localMigCount history"
 
     # 3. Checksum mismatch
     Reset-TestEnv; Write-ValidRows -BadChecksumVersion "5"
@@ -95,9 +99,10 @@ try {
 
     # 5. Unexpected migration
     Reset-TestEnv; Write-ValidRows -AddUnexpected
+    $unexpectedVer = $localMigCount + 1
     $r = Run-Invoker
-    if ($r.Code -eq 0 -or $r.Out -notmatch "UNEXPECTED_VERSION: version=11") { throw "FAIL: Unexpected migration not caught" }
-    Write-Host "[PASS] 5/12 Unexpected migration detected"
+    if ($r.Code -eq 0 -or $r.Out -notmatch "UNEXPECTED_VERSION: version=$unexpectedVer") { throw "FAIL: Unexpected migration not caught" }
+    Write-Host "[PASS] 5/12 Unexpected migration (V$unexpectedVer) detected"
 
     # 6. Failed migration
     Reset-TestEnv; Write-ValidRows -FailVersion "3"
@@ -140,3 +145,5 @@ try {
 }
 
 Write-Host "=== All 12 invoke_supabase_flyway_history_check offline tests PASSED ==="
+$global:LASTEXITCODE = 0
+exit 0

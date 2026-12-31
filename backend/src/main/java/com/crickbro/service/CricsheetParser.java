@@ -38,8 +38,9 @@ public class CricsheetParser {
 
     public static final int DEFAULT_BALLS_PER_OVER = 6;
     public static final int MAX_EXTERNAL_MATCH_ID_LENGTH = 120;
-    private static final Pattern NUMERIC_MATCH_ID_PATTERN = Pattern.compile("^[0-9]+$");
-    private static final Pattern LEADING_NUMERIC_PREFIX_PATTERN = Pattern.compile("^([0-9]{4,})[_\\-. ].+$");
+    private static final Pattern NUMERIC_MATCH_ID_PATTERN = Pattern.compile("^[1-9][0-9]*$");
+    private static final Pattern LEADING_ZERO_NUMERIC_PATTERN = Pattern.compile("^0[0-9]+$");
+    private static final Pattern LEADING_NUMERIC_PREFIX_PATTERN = Pattern.compile("(?i)^([1-9][0-9]{4,})_(?:v|rev)[1-9][0-9]*$");
     private static final ObjectMapper CANONICAL_MAPPER = new ObjectMapper();
 
     private final ObjectMapper objectMapper;
@@ -244,6 +245,8 @@ public class CricsheetParser {
         List<ParsedInningsMeta> inningsMetadata = new ArrayList<>();
         Map<Integer, RawInningsSummary> rawInningsSummaries = new LinkedHashMap<>();
         List<BallEvent> events = new ArrayList<>();
+        List<ParsedReplacement> replacements = new ArrayList<>();
+        java.util.Set<DeliveryKey> nonBoundaryDeliveries = new java.util.LinkedHashSet<>();
         Instant baseTimestamp = matchDate != null
                 ? matchDate.atStartOfDay().toInstant(java.time.ZoneOffset.UTC)
                 : null;
@@ -266,10 +269,11 @@ public class CricsheetParser {
             Integer targetRuns = innNode.path("target").hasNonNull("runs")
                     ? innNode.path("target").path("runs").asInt()
                     : null;
-            Double targetOvers = parseTargetOvers(innNode.path("target").path("overs"));
+            Integer revisedMaxLegalBalls = parseTargetOversToLegalBalls(innNode.path("target").path("overs"));
+            Double targetOvers = legalBallsToDisplayOvers(revisedMaxLegalBalls);
 
             inningsMetadata.add(new ParsedInningsMeta(
-                    inningsNumber, innBattingTeam, innBowlingTeam, declared, forfeited, followOn, targetRuns, false, 0, targetOvers));
+                    inningsNumber, innBattingTeam, innBowlingTeam, declared, forfeited, followOn, targetRuns, false, 0, targetOvers, revisedMaxLegalBalls));
             rawInningsSummaries.put(inningsNumber, computeRawInningsSummary(innNode, inningsNumber, false, 0, innBattingTeam));
 
             JsonNode oversNode = innNode.path("overs");
@@ -318,6 +322,12 @@ public class CricsheetParser {
                 if (runsNode.has("total") && runsNode.get("total").asInt(-1) != batterRuns + extrasTotal) {
                     throw new IllegalArgumentException("Cricsheet delivery runs.total does not equal batter + extras");
                 }
+                if (parseNonBoundaryFlag(runsNode)) {
+                    nonBoundaryDeliveries.add(new DeliveryKey(inningsNumber, false, 0, seq));
+                }
+                replacements.addAll(parseDeliveryReplacements(
+                        del.path("replacements"), inningsNumber, false, 0, seq, teamA, teamB
+                ));
 
                 ExtrasBreakdown extras = resolveExtrasBreakdown(del.path("extras"), extrasTotal);
                 boolean legalDelivery = extras.primaryType().isLegalDelivery();
@@ -380,7 +390,9 @@ public class CricsheetParser {
 
         List<ParsedInningsMeta> superOverMeta = parseSuperOverMetadata(superOverInnings, teamA, teamB);
         Map<Integer, RawInningsSummary> rawSuperOverSummaries = parseRawSuperOverSummaries(superOverInnings);
-        List<ParsedSuperOverEvent> superOverDeliveries = parseSuperOverEvents(superOverInnings, matchId, baseTimestamp, effectiveBpo);
+        List<ParsedSuperOverEvent> superOverDeliveries = parseSuperOverEvents(
+                superOverInnings, matchId, baseTimestamp, effectiveBpo, teamA, teamB, replacements, nonBoundaryDeliveries
+        );
         List<BallEvent> superOverEvents = superOverDeliveries.stream().map(ParsedSuperOverEvent::event).toList();
 
         return new ParsedCricsheetMatch(
@@ -411,7 +423,9 @@ public class CricsheetParser {
                 playerOfMatch,
                 metadata,
                 Collections.unmodifiableMap(rawInningsSummaries),
-                Collections.unmodifiableMap(rawSuperOverSummaries)
+                Collections.unmodifiableMap(rawSuperOverSummaries),
+                List.copyOf(replacements),
+                Collections.unmodifiableSet(new java.util.LinkedHashSet<>(nonBoundaryDeliveries))
         );
     }
 
@@ -517,6 +531,11 @@ public class CricsheetParser {
             throw new IllegalArgumentException(
                     "Canonical match identifier exceeds maximum length of " + MAX_EXTERNAL_MATCH_ID_LENGTH
                             + " characters (refusing unsafe truncation): " + baseName.substring(0, 32) + "..."
+            );
+        }
+        if (LEADING_ZERO_NUMERIC_PATTERN.matcher(baseName).matches()) {
+            throw new IllegalArgumentException(
+                    "Ambiguous leading-zero numeric Cricsheet match identifier rejected: " + baseName
             );
         }
         if (NUMERIC_MATCH_ID_PATTERN.matcher(baseName).matches()) {
@@ -632,18 +651,30 @@ public class CricsheetParser {
         if (!hasNonEmptyNode(missingNode)) {
             return List.of();
         }
-        List<String> fields = new ArrayList<>();
+        java.util.Set<String> fields = new java.util.TreeSet<>();
         if (missingNode.isObject()) {
             var it = missingNode.fieldNames();
             while (it.hasNext()) {
-                fields.add(it.next());
+                String k = trimToNull(it.next());
+                if (k != null) {
+                    fields.add(k);
+                }
             }
-            Collections.sort(fields);
         } else if (missingNode.isArray()) {
             for (JsonNode item : missingNode) {
-                String txt = trimToNull(item.asText());
-                if (txt != null) {
-                    fields.add(txt);
+                if (item.isObject()) {
+                    var it = item.fieldNames();
+                    while (it.hasNext()) {
+                        String k = trimToNull(it.next());
+                        if (k != null) {
+                            fields.add(k);
+                        }
+                    }
+                } else {
+                    String txt = trimToNull(item.asText());
+                    if (txt != null) {
+                        fields.add(txt);
+                    }
                 }
             }
         } else {
@@ -653,24 +684,71 @@ public class CricsheetParser {
         return List.copyOf(fields);
     }
 
-    private static Double parseTargetOvers(JsonNode oversNode) {
+    private static final Pattern CRICKET_OVERS_PATTERN = Pattern.compile("^([0-9]+)(?:\\.([0-5]|0+))?$");
+    private static final int MAX_REVISED_LEGAL_BALLS = 600;
+    public static final java.util.Set<String> APPROVED_OUTCOME_METHODS = java.util.Set.of("D/L", "Awarded");
+
+    public static boolean isApprovedOutcomeMethod(String method) {
+        return method != null && APPROVED_OUTCOME_METHODS.contains(method);
+    }
+
+    /**
+     * Exact non-floating-point cricket overs notation parser -> integer legal balls.
+     * Examples: 9.2 -> 56, 9.5 -> 59, 10.0 -> 60, 10 -> 60. Rejects 9.6, negatives,
+     * zero, >600 balls, NaN/Infinity, and multi-decimal fractions.
+     */
+    public static Integer parseTargetOversToLegalBalls(JsonNode oversNode) {
         if (oversNode == null || oversNode.isMissingNode() || oversNode.isNull()) {
             return null;
         }
+        String raw;
         if (oversNode.isNumber()) {
-            double val = oversNode.asDouble();
-            return Double.isFinite(val) ? val : null;
+            if (!oversNode.isIntegralNumber() && !oversNode.isBigDecimal() && !oversNode.isDouble() && !oversNode.isFloat() && !oversNode.isBigInteger()) {
+                throw new IllegalArgumentException("Unsupported numeric target.overs node: " + oversNode.asText());
+            }
+            java.math.BigDecimal bd = oversNode.decimalValue();
+            raw = bd.toPlainString();
+        } else {
+            raw = trimToNull(oversNode.asText());
+            if (raw == null) {
+                return null;
+            }
         }
-        String raw = trimToNull(oversNode.asText());
-        if (raw == null) {
+        if (raw.startsWith("+") || raw.startsWith("-")) {
+            throw new IllegalArgumentException("Invalid cricket overs notation (signed value): " + raw);
+        }
+        var m = CRICKET_OVERS_PATTERN.matcher(raw);
+        if (!m.matches()) {
+            throw new IllegalArgumentException("Invalid cricket overs notation (ball digit must be 0..5): " + raw);
+        }
+        long overs = Long.parseLong(m.group(1));
+        String frac = m.group(2);
+        int balls = 0;
+        if (frac != null && !frac.isEmpty()) {
+            if (frac.chars().allMatch(ch -> ch == '0')) {
+                balls = 0;
+            } else if (frac.length() == 1) {
+                balls = Integer.parseInt(frac);
+            } else {
+                throw new IllegalArgumentException("Invalid cricket overs notation: " + raw);
+            }
+        }
+        long totalBalls = overs * 6L + balls;
+        if (totalBalls < 1L || totalBalls > MAX_REVISED_LEGAL_BALLS) {
+            throw new IllegalArgumentException("Revised legal balls out of supported range [1..600]: " + totalBalls + " (from " + raw + ")");
+        }
+        return (int) totalBalls;
+    }
+
+    private static Double parseTargetOvers(JsonNode oversNode) {
+        Integer legalBalls = parseTargetOversToLegalBalls(oversNode);
+        if (legalBalls == null) {
             return null;
         }
-        try {
-            double val = Double.parseDouble(raw);
-            return Double.isFinite(val) ? val : null;
-        } catch (NumberFormatException ignored) {
-            return Double.NaN;
-        }
+        // Exact cricket decimal representation (e.g. 56 -> "9.2") built from integer arithmetic only.
+        int overs = legalBalls / 6;
+        int balls = legalBalls % 6;
+        return balls == 0 ? (double) overs : Double.valueOf(overs + "." + balls);
     }
 
     private static boolean hasPositivePenaltyRuns(JsonNode node) {
@@ -1010,6 +1088,15 @@ public class CricsheetParser {
         }
     }
 
+    private static Double legalBallsToDisplayOvers(Integer legalBalls) {
+        if (legalBalls == null) {
+            return null;
+        }
+        int overs = legalBalls / 6;
+        int balls = legalBalls % 6;
+        return balls == 0 ? (double) overs : Double.valueOf(overs + "." + balls);
+    }
+
     public record ParsedInningsMeta(
             int inningsNumber,
             String battingTeam,
@@ -1020,8 +1107,25 @@ public class CricsheetParser {
             Integer targetRuns,
             boolean isSuperOver,
             int superOverRound,
-            Double targetOvers
+            Double targetOvers,
+            Integer revisedMaxLegalBalls
     ) {
+        public ParsedInningsMeta(
+                int inningsNumber,
+                String battingTeam,
+                String bowlingTeam,
+                boolean declared,
+                boolean forfeited,
+                boolean followOn,
+                Integer targetRuns,
+                boolean isSuperOver,
+                int superOverRound,
+                Double targetOvers
+        ) {
+            this(inningsNumber, battingTeam, bowlingTeam, declared, forfeited, followOn,
+                    targetRuns, isSuperOver, superOverRound, targetOvers, null);
+        }
+
         public ParsedInningsMeta(
                 int inningsNumber,
                 String battingTeam,
@@ -1031,7 +1135,7 @@ public class CricsheetParser {
                 boolean followOn,
                 Integer targetRuns
         ) {
-            this(inningsNumber, battingTeam, bowlingTeam, declared, forfeited, followOn, targetRuns, false, 0, null);
+            this(inningsNumber, battingTeam, bowlingTeam, declared, forfeited, followOn, targetRuns, false, 0, null, null);
         }
 
         public ParsedInningsMeta(
@@ -1050,6 +1154,125 @@ public class CricsheetParser {
     }
 
     public record ParsedSuperOverEvent(int superOverRound, BallEvent event) {
+    }
+
+    public record DeliveryKey(int inningsNumber, boolean isSuperOver, int superOverRound, int eventSequence) {
+    }
+
+    public record ParsedReplacement(
+            int inningsNumber,
+            boolean isSuperOver,
+            int superOverRound,
+            int eventSequence,
+            int replacementIndex,
+            String scope,
+            String reason,
+            String roleName,
+            String teamName,
+            String playerInName,
+            String playerOutName
+    ) {
+    }
+
+    private static boolean parseNonBoundaryFlag(JsonNode runsNode) {
+        if (runsNode == null || !runsNode.has("non_boundary") || runsNode.get("non_boundary").isNull()) {
+            return false;
+        }
+        JsonNode nb = runsNode.get("non_boundary");
+        if (!nb.isBoolean()) {
+            throw new IllegalArgumentException("Cricsheet delivery runs.non_boundary must be a boolean");
+        }
+        return nb.booleanValue();
+    }
+
+    private static List<ParsedReplacement> parseDeliveryReplacements(
+            JsonNode replacementsNode,
+            int inningsNumber,
+            boolean isSuperOver,
+            int superOverRound,
+            int eventSequence,
+            String teamA,
+            String teamB
+    ) {
+        if (replacementsNode == null || replacementsNode.isMissingNode() || replacementsNode.isNull()) {
+            return List.of();
+        }
+        if (!replacementsNode.isObject()) {
+            throw new IllegalArgumentException("Cricsheet delivery 'replacements' must be an object");
+        }
+        if (replacementsNode.isEmpty()) {
+            return List.of();
+        }
+        TreeMap<String, JsonNode> sortedScopes = new TreeMap<>();
+        var it = replacementsNode.fields();
+        while (it.hasNext()) {
+            var e = it.next();
+            String normScope = e.getKey() != null ? e.getKey().trim().toLowerCase(Locale.ROOT) : "";
+            if (!"match".equals(normScope) && !"role".equals(normScope)) {
+                throw new IllegalArgumentException("Unsupported Cricsheet replacement scope: " + e.getKey());
+            }
+            if (sortedScopes.put(normScope, e.getValue()) != null) {
+                throw new IllegalArgumentException("Duplicate Cricsheet replacement scope key: " + e.getKey());
+            }
+        }
+        List<ParsedReplacement> parsed = new ArrayList<>();
+        int idx = 0;
+        for (Map.Entry<String, JsonNode> scopeEntry : sortedScopes.entrySet()) {
+            String scopeUpper = "role".equals(scopeEntry.getKey()) ? "ROLE" : "MATCH";
+            JsonNode arr = scopeEntry.getValue();
+            if (!arr.isArray()) {
+                throw new IllegalArgumentException("Cricsheet replacements." + scopeEntry.getKey() + " must be an array");
+            }
+            for (JsonNode item : arr) {
+                if (!item.isObject()) {
+                    throw new IllegalArgumentException("Cricsheet replacement entry must be an object");
+                }
+                String playerIn = item.hasNonNull("in") ? trimToNull(item.get("in").asText()) : null;
+                if (playerIn == null) {
+                    throw new IllegalArgumentException("Cricsheet replacement entry missing required 'in' player");
+                }
+                if (playerIn.length() > 120) {
+                    throw new IllegalArgumentException("Cricsheet replacement 'in' player name exceeds 120 characters");
+                }
+                String playerOut = item.hasNonNull("out") ? trimToNull(item.get("out").asText()) : null;
+                if (playerOut != null && playerOut.length() > 120) {
+                    throw new IllegalArgumentException("Cricsheet replacement 'out' player name exceeds 120 characters");
+                }
+                String reason = item.hasNonNull("reason") ? lowerTrimToNull(item.get("reason").asText()) : null;
+                if (reason == null) {
+                    throw new IllegalArgumentException("Cricsheet replacement entry missing required 'reason'");
+                }
+                if (reason.length() > 80) {
+                    throw new IllegalArgumentException("Cricsheet replacement 'reason' exceeds 80 characters");
+                }
+                String roleName = null;
+                if ("ROLE".equals(scopeUpper)) {
+                    roleName = item.hasNonNull("role") ? lowerTrimToNull(item.get("role").asText()) : null;
+                    if (roleName == null) {
+                        throw new IllegalArgumentException("Cricsheet ROLE replacement missing required 'role'");
+                    }
+                    if (roleName.length() > 32) {
+                        throw new IllegalArgumentException("Cricsheet replacement 'role' exceeds 32 characters");
+                    }
+                } else if (item.hasNonNull("role") && trimToNull(item.get("role").asText()) != null) {
+                    throw new IllegalArgumentException("Cricsheet MATCH replacement must not specify 'role'");
+                }
+                String teamName = item.hasNonNull("team") ? trimToNull(item.get("team").asText()) : null;
+                if (teamName != null) {
+                    if (teamName.length() > 120) {
+                        throw new IllegalArgumentException("Cricsheet replacement 'team' exceeds 120 characters");
+                    }
+                    if (!teamName.equalsIgnoreCase(teamA) && !teamName.equalsIgnoreCase(teamB)) {
+                        throw new IllegalArgumentException("Cricsheet replacement 'team' '" + teamName + "' not in info.teams");
+                    }
+                }
+                parsed.add(new ParsedReplacement(
+                        inningsNumber, isSuperOver, superOverRound, eventSequence, idx++,
+                        scopeUpper, reason, roleName, teamName, playerIn, playerOut
+                ));
+            }
+        }
+        return parsed;
     }
 
     private static String trimToNull(String value) {
@@ -1093,8 +1316,59 @@ public class CricsheetParser {
             String playerOfMatch,
             CricsheetMetadata metadata,
             Map<Integer, RawInningsSummary> rawInningsSummaries,
-            Map<Integer, RawInningsSummary> rawSuperOverSummaries
+            Map<Integer, RawInningsSummary> rawSuperOverSummaries,
+            List<ParsedReplacement> replacements,
+            java.util.Set<DeliveryKey> nonBoundaryDeliveries
     ) {
+        public ParsedCricsheetMatch {
+            replacements = replacements != null ? List.copyOf(replacements) : List.of();
+            nonBoundaryDeliveries = nonBoundaryDeliveries != null
+                    ? Collections.unmodifiableSet(new java.util.LinkedHashSet<>(nonBoundaryDeliveries))
+                    : java.util.Set.of();
+        }
+
+        public boolean isNonBoundary(int inningsNumber, boolean isSuperOver, int superOverRound, int eventSequence) {
+            return nonBoundaryDeliveries.contains(new DeliveryKey(inningsNumber, isSuperOver, superOverRound, eventSequence));
+        }
+
+        public ParsedCricsheetMatch(
+                String teamA,
+                String teamB,
+                String battingFirstTeam,
+                String venue,
+                LocalDate matchDate,
+                Integer oversPerInnings,
+                MatchFormat format,
+                String competition,
+                String season,
+                String matchNumber,
+                Integer daysScheduled,
+                MatchOutcomeType outcomeType,
+                String winnerTeam,
+                String resultSummary,
+                Map<String, List<String>> playersByTeam,
+                Map<String, String> registryPeople,
+                List<ParsedInningsMeta> inningsMetadata,
+                String payloadSha256,
+                List<BallEvent> events,
+                List<ParsedInningsMeta> superOverInningsMetadata,
+                List<BallEvent> superOverEvents,
+                List<ParsedSuperOverEvent> superOverDeliveries,
+                String tossWinnerTeam,
+                String tossDecision,
+                String playerOfMatch,
+                CricsheetMetadata metadata,
+                Map<Integer, RawInningsSummary> rawInningsSummaries,
+                Map<Integer, RawInningsSummary> rawSuperOverSummaries
+        ) {
+            this(teamA, teamB, battingFirstTeam, venue, matchDate, oversPerInnings, format, competition, season,
+                    matchNumber, daysScheduled, outcomeType, winnerTeam, resultSummary, playersByTeam,
+                    registryPeople, inningsMetadata, payloadSha256, events,
+                    superOverInningsMetadata, superOverEvents, superOverDeliveries,
+                    tossWinnerTeam, tossDecision, playerOfMatch, metadata,
+                    rawInningsSummaries, rawSuperOverSummaries, List.of(), java.util.Set.of());
+        }
+
         public ParsedCricsheetMatch(
                 String teamA,
                 String teamB,
@@ -1226,7 +1500,16 @@ public class CricsheetParser {
         return map;
     }
 
-    private List<ParsedSuperOverEvent> parseSuperOverEvents(List<JsonNode> superOverInnings, UUID matchId, Instant baseTimestamp, int effectiveBpo) {
+    private List<ParsedSuperOverEvent> parseSuperOverEvents(
+            List<JsonNode> superOverInnings,
+            UUID matchId,
+            Instant baseTimestamp,
+            int effectiveBpo,
+            String teamA,
+            String teamB,
+            List<ParsedReplacement> replacementsOut,
+            java.util.Set<DeliveryKey> nonBoundaryOut
+    ) {
         List<ParsedSuperOverEvent> soEvents = new ArrayList<>();
         int globalOrder = 0;
         for (int idx = 0; idx < superOverInnings.size(); idx++) {
@@ -1278,6 +1561,12 @@ public class CricsheetParser {
                 if (runsNode.has("total") && runsNode.get("total").asInt(-1) != batterRuns + extrasTotal) {
                     throw new IllegalArgumentException("Super Over delivery runs.total does not equal batter + extras");
                 }
+                if (parseNonBoundaryFlag(runsNode)) {
+                    nonBoundaryOut.add(new DeliveryKey(inningsNum, true, round, seq));
+                }
+                replacementsOut.addAll(parseDeliveryReplacements(
+                        d.path("replacements"), inningsNum, true, round, seq, teamA, teamB
+                ));
 
                 ExtrasBreakdown extras = resolveExtrasBreakdown(d.path("extras"), extrasTotal);
                 boolean legalDelivery = extras.primaryType().isLegalDelivery();

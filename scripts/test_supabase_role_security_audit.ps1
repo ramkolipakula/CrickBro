@@ -27,6 +27,7 @@ try {
     $prevEap = $ErrorActionPreference; $ErrorActionPreference = "Continue"
     $out = (& powershell -NoProfile -ExecutionPolicy Bypass -File $invoker 2>&1 | ForEach-Object { $_.ToString() }) -join "`n"
     $code = $LASTEXITCODE
+    $global:LASTEXITCODE = 0
     $ErrorActionPreference = $prevEap
     if ($code -eq 0 -or $out -notmatch "exited with code 3") { throw "FAIL: expected exit 3 propagation, got $code`n$out" }
     if ($out -match "SENTINEL_AUDIT_PW_123456") { throw "FAIL: secret leaked in output" }
@@ -39,3 +40,5 @@ try {
 }
 
 Write-Host "=== All 2 supabase_role_security_audit offline tests PASSED ==="
+$global:LASTEXITCODE = 0
+exit 0
