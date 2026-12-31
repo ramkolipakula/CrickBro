@@ -2,14 +2,8 @@ name: CrickBro Phase 10 Isolated ML Candidate Assessment (Manual Only)
 
 # Isolated workflow to evaluate ML candidate base images and revalidate Phase 8 fixes
 # WITHOUT modifying ml/Dockerfile, ci.yml, release-build.yml, or .trivyignore.
-# Temporary push trigger strictly scoped to release/v1.0.0-rc1 and this workflow file only.
 on:
   workflow_dispatch:
-  push:
-    branches:
-      - release/v1.0.0-rc1
-    paths:
-      - '.github/workflows/ml-candidate-assessment.yml'
 
 permissions:
   contents: read

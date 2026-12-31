@@ -14,12 +14,13 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PIP_DISABLE_PIP_VERSION_CHECK=1
 
 USER root
-COPY pyproject.toml ./
+COPY pyproject.toml requirements-runtime.lock ./
 COPY src/ src/
 
 RUN python -m venv /opt/venv \
     && /opt/venv/bin/pip install --upgrade "pip==26.3.1" "setuptools==84.2.1" "wheel==0.48.0" \
-    && /opt/venv/bin/pip install --no-build-isolation . \
+    && /opt/venv/bin/pip install --require-hashes --no-deps -r requirements-runtime.lock \
+    && /opt/venv/bin/pip install --no-build-isolation --no-deps . \
     && /opt/venv/bin/pip uninstall -y setuptools wheel pip \
     && mkdir -p /app/artifacts
 

@@ -164,10 +164,14 @@ def main() -> int:
 
     # Workflow-specific required checks
     ci_raw = WORKFLOWS["ci.yml"].read_text(encoding="utf-8")
-    for tok in ("./mvnw clean verify", "pytest -v", "flutter test", "flutter analyze", "flutter build web --release", "loopback URL leaked", "1 2 3 4 5 6 7 8 9 10 11 12"):
+    for tok in ("./mvnw clean verify", "pytest -v", "flutter test", "flutter analyze --no-fatal-infos --no-pub", "flutter build web --release", "loopback URL leaked", "1 2 3 4 5 6 7 8 9 10 11 12", "--require-hashes --no-deps -r requirements-dev.lock"):
         if tok not in ci_raw:
             errors.append(f"ci.yml: missing '{tok}'")
-    checks.append("ci.yml: backend, ML, Flutter release + loopback check, V1..V12 contiguous check present")
+    if not re.search(r"uses:\s*subosito/flutter-action@[0-9a-f]{40}\b", ci_raw):
+        errors.append("ci.yml: subosito/flutter-action is not pinned to a 40-char commit SHA")
+    else:
+        checks.append("ci.yml: subosito/flutter-action pinned to immutable 40-char commit SHA")
+    checks.append("ci.yml: backend, ML (hash-pinned), Flutter release + loopback check, V1..V12 contiguous check present")
 
     rel_raw = WORKFLOWS["release-build.yml"].read_text(encoding="utf-8")
     for tok in (
@@ -176,21 +180,43 @@ def main() -> int:
         "trivy-backend",
         "trivy-ml",
         "trivy-web",
+        "trivy-backend.json",
+        "trivy-ml.json",
+        "trivy-web.json",
         "embedded-postgres|zonky",
         "release-artifacts.sha256",
         "actions/upload-artifact@v4",
         "docker build",
         "loopback URL leaked",
         "always()",
+        "application-supabase.yml",
+        "1 2 3 4 5 6 7 8 9 10 11 12",
+        "flutter analyze --no-fatal-infos --no-pub",
+        "--require-hashes --no-deps -r requirements-dev.lock",
+        "release-gate:",
     ):
         if tok not in rel_raw:
             errors.append(f"release-build.yml: missing '{tok}'")
-    # Verify gitleaks-action is pinned to an immutable 40-char commit SHA
+    if "flutter analyze --no-fatal-infos --no-fatal-warnings" in ci_raw or "flutter analyze --no-fatal-infos --no-fatal-warnings" in rel_raw:
+        errors.append("workflows: forbidden --no-fatal-warnings on flutter analyze")
+    # Verify gitleaks-action and flutter-action are pinned to immutable 40-char commit SHAs
     warnings: list[str] = []
     if not re.search(r"uses:\s*gitleaks/gitleaks-action@[0-9a-f]{40}\b", rel_raw):
         errors.append("release-build.yml: gitleaks/gitleaks-action is not pinned to a 40-char commit SHA")
     else:
         checks.append("release-build.yml: gitleaks/gitleaks-action pinned to immutable 40-char commit SHA")
+    if not re.search(r"uses:\s*subosito/flutter-action@[0-9a-f]{40}\b", rel_raw):
+        errors.append("release-build.yml: subosito/flutter-action is not pinned to a 40-char commit SHA")
+    else:
+        checks.append("release-build.yml: subosito/flutter-action pinned to immutable 40-char commit SHA")
+    cand_path = REPO_ROOT / ".github" / "workflows" / "ml-candidate-assessment.yml"
+    if cand_path.exists():
+        cand_data = yaml.safe_load(cand_path.read_text(encoding="utf-8"))
+        cand_on = cand_data.get("on", cand_data.get(True))
+        if isinstance(cand_on, dict) and "push" in cand_on:
+            errors.append("ml-candidate-assessment.yml: temporary push trigger must remain removed")
+        else:
+            checks.append("ml-candidate-assessment.yml: workflow_dispatch-only trigger confirmed")
 
     # Verify ci.yml retains test/coverage reports via actions/upload-artifact@v4
     if "actions/upload-artifact@v4" not in ci_raw:

@@ -61,8 +61,10 @@ jobs:
           python-version: ${{ matrix.python-version }}
       - name: Show Python version
         run: python --version
-      - name: Install Python ML dependencies
-        run: pip install -e ".[dev]"
+      - name: Install Python ML dependencies (hash-pinned lockfile)
+        run: |
+          pip install --require-hashes --no-deps -r requirements-dev.lock
+          pip install --no-deps -e .
       - name: Run Python ML leakage, threshold, and inference tests
         # Real PostgreSQL 16/17 SCRAM integration tests run fail-closed in postgres-matrix on Python 3.12 and 3.15.
         run: pytest -v --junitxml=pytest-junit.xml
@@ -173,7 +175,7 @@ jobs:
           PGPASSWORD="$ML_PW" psql -U crickbro_ml_ro -d postgres -v ON_ERROR_STOP=1 -tAc "SHOW search_path;" | grep -qx "crickbro, public"
           BAD_GRANTS="$(psql -v ON_ERROR_STOP=1 -tAc "SELECT COUNT(*) FROM information_schema.role_table_grants WHERE table_schema='crickbro' AND grantee IN ('PUBLIC','anon','authenticated');")"
           test "$BAD_GRANTS" = "0"
-          cd ml && pip install -e ".[dev]" && pytest -v tests/test_postgres_integration.py
+          cd ml && pip install --require-hashes --no-deps -r requirements-dev.lock && pip install --no-deps -e . && pytest -v tests/test_postgres_integration.py
 
   frontend:
     runs-on: ubuntu-latest
@@ -183,7 +185,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Set up Flutter (pinned to match frontend/Dockerfile)
-        uses: subosito/flutter-action@v2
+        # Pinned to verified upstream commit for subosito/flutter-action v2.24.0 (tag v2, 2026-12-13).
+        uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2.24.0
         with:
           flutter-version: '3.50.4'
           channel: stable
@@ -191,7 +194,8 @@ jobs:
       - name: Install Flutter dependencies
         run: flutter pub get
       - name: Analyze Flutter
-        run: flutter analyze --no-fatal-infos --no-fatal-warnings --no-pub
+        # Existing baseline has 84 info notices and 0 warnings/errors; fail on any warning or error.
+        run: flutter analyze --no-fatal-infos --no-pub
       - name: Run Flutter tests with coverage
         run: flutter test --coverage --no-pub
       - name: Upload Flutter coverage report
